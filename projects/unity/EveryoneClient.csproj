@@ -1,0 +1,189 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
+    <DebugSymbols>false</DebugSymbols>
+    <DebugType>none</DebugType>
+    <RootNamespace>EveryoneClient</RootNamespace>
+    <LangVersion>13.0</LangVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Configurations>BIE_Unity_Cpp_CoreCLR;BIE5_Mono</Configurations>
+    <BaseOutputDir>Builds</BaseOutputDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EditorConfigFiles Remove=".editorconfig" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(Configuration)'=='BIE_Unity_Cpp_CoreCLR'">
+    <TargetFramework>net6</TargetFramework>
+    <OutputPath>$(BaseOutputDir)\EveryoneClient.BepInEx.Unity.IL2CPP.CoreCLR\</OutputPath>
+    <DefineConstants>CPP,BIE,BIE6,BIPUNITY,INTEROP</DefineConstants>
+    <AssemblyName>EveryoneClient.BIE.Unity.IL2CPP.CoreCLR</AssemblyName>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)'=='BIE5_Mono'">
+    <TargetFramework>net35</TargetFramework>
+    <OutputPath>$(BaseOutputDir)\EveryoneClient.BepInEx5.Mono\</OutputPath>
+    <DefineConstants>MONO,BIE,BIE5</DefineConstants>
+    <AssemblyName>EveryoneClient.BIE5.Mono</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="HarmonyX" Version="2.5.2" IncludeAssets="compile" />
+    <PackageReference Include="Microsoft.Unity.Analyzers" Version="1.16.1">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="UniverseLib.Analyzers" Version="1.0.4" IncludeAssets="compile" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Configuration)'=='BIE_Unity_Cpp_CoreCLR'">
+    <PackageReference Include="Il2CppInterop.Common" Version="1.0.0" />
+    <PackageReference Include="Il2CppInterop.Runtime" Version="1.0.0" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)'=='net6'">
+    <Reference Include="mcs">
+      <HintPath>lib\net6\mcs.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)'=='net35' or '$(TargetFramework)'=='net472'">
+    <Reference Include="mcs">
+      <HintPath>lib\net35\mcs.dll</HintPath>
+      <Private>True</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Configuration)'=='BIE5_Mono'">
+    <Reference Include="BepInEx">
+      <HintPath>lib\net35\BepInEx\BepInEx.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Configuration)'=='BIE_Unity_Cpp_CoreCLR'">
+    <Reference Include="BepInEx">
+      <HintPath>lib\net472\BepInEx\build647+\BepInEx.Core.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="BepInEx.IL2CPP">
+      <HintPath>lib\net472\BepInEx\build647+\BepInEx.Unity.IL2CPP.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Configuration)'=='BIE5_Mono'">
+    <Reference Include="UnityEngine">
+      <HintPath>lib\net35\UnityEngine.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>lib\net35\UnityEngine.UI.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Configuration)'=='BIE_Unity_Cpp_CoreCLR'">
+    <Reference Include="Il2Cppmscorlib">
+      <HintPath>lib\interop\Il2Cppmscorlib.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Il2CppSystem.Core">
+      <HintPath>lib\interop\Il2CppSystem.Core.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine">
+      <HintPath>lib\interop\UnityEngine.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.AudioModule">
+      <HintPath>lib\interop\UnityEngine.AudioModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.CoreModule">
+      <HintPath>lib\interop\UnityEngine.CoreModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.PhysicsModule">
+      <HintPath>lib\interop\UnityEngine.PhysicsModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule">
+      <HintPath>lib\interop\UnityEngine.TextRenderingModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UI">
+      <HintPath>lib\interop\UnityEngine.UI.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UIModule">
+      <HintPath>lib\interop\UnityEngine.UIModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath>lib\interop\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Without this, everything in the lib folder would be included in the project. -->
+  <ItemGroup>
+    <Compile Remove="lib\**" />
+    <EmbeddedResource Remove="lib\**" />
+    <None Remove="lib\**" />
+    <Compile Remove="native\**" />
+    <EmbeddedResource Remove="native\**" />
+    <None Remove="native\**" />
+    <Content Remove="native\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\**">
+      <Link>Assets\%(RecursiveDir)%(FileName)%(Extension)</Link>
+      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <Target Name="GenerateVersionFile" BeforeTargets="BeforeBuild">
+    <PropertyGroup>
+      <VersionFile>$(IntermediateOutputPath)EveryoneClientVersion.g.cs</VersionFile>
+      <VersionCode>namespace EveryoneClient { public static partial class EveryoneClientCore { public const string VERSION = "$(Version)"%3B } }</VersionCode>
+    </PropertyGroup>
+
+    <WriteLinesToFile File="$(VersionFile)" Lines="$(VersionCode)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+
+    <ItemGroup>
+      <Compile Include="$(VersionFile)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Ship the shared native library next to the mod, one folder per OS/arch;
+       the mod picks the folder matching the game's process bitness. -->
+  <Target Name="CopyEveryoneClientNative" AfterTargets="Build">
+    <Copy Condition="Exists('$(MSBuildThisFileDirectory)../library/builds/win-x64/everyone_library.dll')"
+          SourceFiles="$(MSBuildThisFileDirectory)../library/builds/win-x64/everyone_library.dll"
+          DestinationFiles="$(OutputPath)native/win-x64/everyone_library.dll"
+          SkipUnchangedFiles="true" />
+    <Copy Condition="Exists('$(MSBuildThisFileDirectory)../library/builds/win-x86/everyone_library.dll')"
+          SourceFiles="$(MSBuildThisFileDirectory)../library/builds/win-x86/everyone_library.dll"
+          DestinationFiles="$(OutputPath)native/win-x86/everyone_library.dll"
+          SkipUnchangedFiles="true" />
+    <Copy Condition="Exists('$(MSBuildThisFileDirectory)../library/builds/linux-x86_64/libeveryone_library.so')"
+          SourceFiles="$(MSBuildThisFileDirectory)../library/builds/linux-x86_64/libeveryone_library.so"
+          DestinationFiles="$(OutputPath)native/linux-x86_64/libeveryone_library.so"
+          SkipUnchangedFiles="true" />
+    <Copy Condition="Exists('$(MSBuildThisFileDirectory)../library/builds/linux-x86/libeveryone_library.so')"
+          SourceFiles="$(MSBuildThisFileDirectory)../library/builds/linux-x86/libeveryone_library.so"
+          DestinationFiles="$(OutputPath)native/linux-x86/libeveryone_library.so"
+          SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

@@ -1,0 +1,963 @@
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <InGameOverlay/RendererDetector.h>
+#include <imgui.h>
+
+#include "debug_log.h"
+
+// C ABI shared with the Rust client (src/overlay.rs). Keep the layout in sync.
+typedef void (*everyone_overlay_submit_fn)(const char *text, void *user);
+typedef void (*everyone_overlay_voice_settings_fn)(int enable_voice,
+                                                   int mute_mic,
+                                                   int noise_suppression,
+                                                   void *user);
+typedef void (*everyone_overlay_mic_selected_fn)(int index, void *user);
+
+typedef void (*everyone_overlay_listener_fn)(int source, void *user);
+
+// Fills the camera basis, remote players, pets and notes for the current
+// frame. Returns the number of players written; the note count is written to
+// `out_note_count`.
+typedef int (*everyone_overlay_frame_fn)(
+    float dt, float *camera_position, float *camera_forward,
+    float *camera_right, float *camera_up, float *camera_scale_x,
+    float *camera_scale_y, float *camera_fov, float *engine_right,
+    float *engine_up, float *engine_forward, float *player_positions,
+    float *player_rotations, char *player_names, float *pet_positions,
+    float *pet_rotations, int *has_pet, float *local_pet_position,
+    float *local_pet_rotation, int *local_has_pet, int max_players,
+    float *note_positions, float *note_rotations, char *note_texts,
+    int *note_revealed, int max_notes, int *out_note_count, int *draw_shapes,
+    void *user);
+
+struct everyone_overlay_callbacks {
+  everyone_overlay_submit_fn on_submit;
+  everyone_overlay_voice_settings_fn on_voice_settings;
+  everyone_overlay_mic_selected_fn on_mic_selected;
+  everyone_overlay_listener_fn on_listener_selected;
+  everyone_overlay_frame_fn get_frame;
+  const char *log_path;
+  void *user;
+};
+
+namespace {
+std::mutex g_mutex;
+
+// Heap-allocated so a normal process exit (which never tears the overlay
+// down) can't run a joinable std::thread destructor and std::terminate the
+// host. The pointer intentionally leaks on exit.
+std::thread *g_worker = nullptr;
+
+std::atomic<bool> g_started{false};
+
+InGameOverlay::RendererHook_t *g_renderer = nullptr;
+
+// Overlay state, guarded by g_mutex. Open means the overlay is drawn and
+// owns keyboard/mouse input; there is exactly one flag so the two can never
+// disagree.
+bool g_open = false;
+// One-shot: focus the message field on the frame after opening.
+bool g_focus = false;
+std::string g_status = "everyone";
+bool g_status_is_error = false;
+// When false the message field is disabled; nothing can be sent.
+bool g_connected = false;
+char g_input[256] = {0};
+
+everyone_overlay_submit_fn g_submit = nullptr;
+void *g_submit_user = nullptr;
+
+everyone_overlay_voice_settings_fn g_voice_settings = nullptr;
+bool g_voice_enabled = false;
+bool g_mute_mic = false;
+bool g_noise_suppression = true;
+
+everyone_overlay_mic_selected_fn g_mic_selected = nullptr;
+std::vector<std::string> g_mic_devices;
+int g_mic_index = 0;
+
+everyone_overlay_frame_fn g_get_frame = nullptr;
+everyone_overlay_listener_fn g_listener_selected = nullptr;
+int g_listener_source = 0;
+
+constexpr int kMaxPlayers = 64;
+constexpr int kNameCapacity = 128;
+constexpr int kMaxNotes = 64;
+constexpr int kNoteTextCapacity = 256;
+
+constexpr float kTextScale = 1.5f;
+constexpr float kWorldTextScale = 2.0f;
+constexpr float kShapeMinDistance = 0.3f;
+constexpr float kShapeMaxDistance = 30.0f;
+constexpr float kPlayerNameDistance = 5.0f;
+constexpr float kPlayerLabelOffset = 0.2f;
+constexpr ImU32 kWorldTextBackdrop = IM_COL32(0, 0, 0, 160);
+
+constexpr int kShapePlayer = 0;
+constexpr int kShapePet = 1;
+constexpr int kShapeNoteDot = 3;
+constexpr int kMaterialPrimary = 0;
+
+constexpr float kShadeAmbient = 0.45f;
+constexpr float kShadeDiffuse = 0.55f;
+
+// Mirrors `ShapeBox` in library/src/shapes.rs. Queried from the library so
+// every renderer shares the same shape definitions.
+struct ShapeBox {
+  float position[3];
+  float rotation[4];
+  float scale[3];
+  int mesh;
+  int material;
+};
+
+extern "C" int everyone_library_shape_box_count(int shape);
+extern "C" int everyone_library_shape_box(int shape, int index, ShapeBox *out);
+
+std::vector<ShapeBox> g_player_shape;
+std::vector<ShapeBox> g_pet_shape;
+std::vector<ShapeBox> g_note_shape;
+
+void LoadShape(int shape, std::vector<ShapeBox> &out) {
+  const int count = everyone_library_shape_box_count(shape);
+  if (count <= 0)
+    return;
+
+  out.resize(static_cast<size_t>(count));
+  for (int i = 0; i < count; ++i) {
+    if (everyone_library_shape_box(shape, i, &out[static_cast<size_t>(i)]) == 0) {
+      out.resize(static_cast<size_t>(i));
+      return;
+    }
+  }
+}
+
+bool ShapeVisible(float distance) {
+  return distance >= kShapeMinDistance && distance <= kShapeMaxDistance;
+}
+
+float ShapeAlpha(float distance) {
+  const float span = kShapeMaxDistance - kShapeMinDistance;
+  if (span <= 0.0f)
+    return distance <= kShapeMinDistance ? 1.0f : 0.0f;
+  const float alpha = (kShapeMaxDistance - distance) / span;
+  return alpha < 0.0f ? 0.0f : (alpha > 1.0f ? 1.0f : alpha);
+}
+
+void DrawBackdropText(ImDrawList *draw, ImFont *font, float size,
+                      const ImVec2 &pos, ImU32 color, const char *text) {
+  const ImVec2 text_size = font->CalcTextSizeA(size, FLT_MAX, 0.0f, text);
+  const float pad_x = size * 0.25f;
+  const float pad_y = size * 0.15f;
+  draw->AddRectFilled(
+      ImVec2(pos.x - pad_x, pos.y - pad_y),
+      ImVec2(pos.x + text_size.x + pad_x, pos.y + text_size.y + pad_y),
+      kWorldTextBackdrop);
+  draw->AddText(font, size, pos, color, text);
+}
+
+// For some reason this seems to be BGR instead of RGB, dunno if that's a bug.
+constexpr ImU32 kErrorColor = IM_COL32(0x88, 0x88, 0xFF, 0xFF);
+
+// Caller must hold g_mutex. ImGui always sees input so we can watch for the
+// '|' toggle character; only the game is suppressed, and only while open.
+void ApplyInputCaptureLocked() {
+  if (g_renderer == nullptr)
+    return;
+
+  g_renderer->HideAppInputs(g_open);
+  g_renderer->HideOverlayInputs(false);
+}
+
+// Caller must hold g_mutex.
+void SetOpenLocked(bool open) {
+  g_open = open;
+  if (open)
+    g_focus = true;
+  ApplyInputCaptureLocked();
+}
+
+struct Projection {
+  ImVec2 size;
+  bool use_scale;
+  bool orthographic;
+  float scale_x;
+  float scale_y;
+  float tan_half_x;
+  float tan_half_y;
+};
+
+// Projects camera-space coordinates to screen pixels. Prefers the scale the
+// engine reports (via world-to-screen sampling), falling back to FOV + aspect.
+auto project_point(const Projection &projection, float cam_x, float cam_y,
+                   float cam_z, float &out_x, float &out_y,
+                   float &pixels_per_unit) -> bool {
+  if (projection.use_scale && projection.orthographic) {
+    out_x = projection.size.x * 0.5f + cam_x * projection.scale_x;
+    out_y = projection.size.y * 0.5f - cam_y * projection.scale_y;
+    pixels_per_unit = projection.scale_x;
+    return true;
+  }
+
+  if (cam_z <= 0.01f)
+    return false;
+
+  if (projection.use_scale) {
+    out_x = projection.size.x * 0.5f + (cam_x / cam_z) * projection.scale_x;
+    out_y = projection.size.y * 0.5f - (cam_y / cam_z) * projection.scale_y;
+    pixels_per_unit = projection.scale_x / cam_z;
+  } else {
+    const float ndc_x = cam_x / (cam_z * projection.tan_half_x);
+    const float ndc_y = cam_y / (cam_z * projection.tan_half_y);
+    out_x = (ndc_x * 0.5f + 0.5f) * projection.size.x;
+    out_y = (0.5f - ndc_y * 0.5f) * projection.size.y;
+    pixels_per_unit =
+        0.5f * projection.size.x / (cam_z * projection.tan_half_x);
+  }
+
+  return true;
+}
+
+void RotateQuat(const float q[4], const float v[3], float out[3]) {
+  const float x = q[0], y = q[1], z = q[2], w = q[3];
+  const float uvx = y * v[2] - z * v[1];
+  const float uvy = z * v[0] - x * v[2];
+  const float uvz = x * v[1] - y * v[0];
+  const float uuvx = y * uvz - z * uvy;
+  const float uuvy = z * uvx - x * uvz;
+  const float uuvz = x * uvy - y * uvx;
+  out[0] = v[0] + 2.0f * (w * uvx + uuvx);
+  out[1] = v[1] + 2.0f * (w * uvy + uuvy);
+  out[2] = v[2] + 2.0f * (w * uvz + uuvz);
+}
+
+ImU32 Shade(ImU32 color, float factor) {
+  const int r = static_cast<int>((color & 0xFF) * factor);
+  const int g = static_cast<int>(((color >> 8) & 0xFF) * factor);
+  const int b = static_cast<int>(((color >> 16) & 0xFF) * factor);
+  return IM_COL32(r, g, b, (color >> 24) & 0xFF);
+}
+
+// Boxes are backface-culled, shaded by the camera-space normal, and drawn
+// far-to-near.
+void DrawShape(const Projection &projection, const float camera_position[3],
+               const float camera_forward[3], const float camera_right[3],
+               const float camera_up[3], const float engine_right[3],
+               const float engine_up[3], const float engine_forward[3],
+               const std::vector<ShapeBox> &shape, const float origin[3],
+               const float rotation[4], float alpha) {
+  static const float kCorners[8][3] = {
+      {-0.5f, -0.5f, -0.5f}, {0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, -0.5f},
+      {-0.5f, 0.5f, -0.5f},  {-0.5f, -0.5f, 0.5f}, {0.5f, -0.5f, 0.5f},
+      {0.5f, 0.5f, 0.5f},    {-0.5f, 0.5f, 0.5f}};
+  static const int kFaces[6][4] = {{1, 2, 6, 5}, {0, 4, 7, 3}, {3, 7, 6, 2},
+                                   {0, 1, 5, 4}, {4, 5, 6, 7}, {0, 3, 2, 1}};
+  static const float kLight[3] = {-0.4f, 0.6f, -0.7f};
+
+  ImDrawList *draw = ImGui::GetBackgroundDrawList();
+
+  std::vector<size_t> order(shape.size());
+  for (size_t i = 0; i < shape.size(); ++i)
+    order[i] = i;
+
+  auto depth = [&](size_t index) {
+    const ShapeBox &box = shape[index];
+    const float engine_local[3] = {
+        box.position[0] * engine_right[0] + box.position[1] * engine_up[0] +
+            box.position[2] * engine_forward[0],
+        box.position[0] * engine_right[1] + box.position[1] * engine_up[1] +
+            box.position[2] * engine_forward[1],
+        box.position[0] * engine_right[2] + box.position[1] * engine_up[2] +
+            box.position[2] * engine_forward[2]};
+    float instance[3];
+    RotateQuat(rotation, engine_local, instance);
+    const float dx = instance[0] + origin[0] - camera_position[0];
+    const float dy = instance[1] + origin[1] - camera_position[1];
+    const float dz = instance[2] + origin[2] - camera_position[2];
+    return dx * dx + dy * dy + dz * dz;
+  };
+
+  std::sort(order.begin(), order.end(),
+            [&](size_t a, size_t b) { return depth(a) > depth(b); });
+
+  for (size_t index : order) {
+    const ShapeBox &box = shape[index];
+    float world[8][3];
+    ImVec2 screen[8];
+    bool visible = true;
+
+    for (int i = 0; i < 8; ++i) {
+      const float local[3] = {kCorners[i][0] * box.scale[0],
+                              kCorners[i][1] * box.scale[1],
+                              kCorners[i][2] * box.scale[2]};
+      float boxed[3];
+      RotateQuat(box.rotation, local, boxed);
+      const float shape_local[3] = {boxed[0] + box.position[0],
+                                    boxed[1] + box.position[1],
+                                    boxed[2] + box.position[2]};
+      const float engine_local[3] = {
+          shape_local[0] * engine_right[0] + shape_local[1] * engine_up[0] +
+              shape_local[2] * engine_forward[0],
+          shape_local[0] * engine_right[1] + shape_local[1] * engine_up[1] +
+              shape_local[2] * engine_forward[1],
+          shape_local[0] * engine_right[2] + shape_local[1] * engine_up[2] +
+              shape_local[2] * engine_forward[2]};
+      float instance[3];
+      RotateQuat(rotation, engine_local, instance);
+      world[i][0] = instance[0] + origin[0];
+      world[i][1] = instance[1] + origin[1];
+      world[i][2] = instance[2] + origin[2];
+
+      const float dx = world[i][0] - camera_position[0];
+      const float dy = world[i][1] - camera_position[1];
+      const float dz = world[i][2] - camera_position[2];
+      const float cam_x =
+          dx * camera_right[0] + dy * camera_right[1] + dz * camera_right[2];
+      const float cam_y =
+          dx * camera_up[0] + dy * camera_up[1] + dz * camera_up[2];
+      const float cam_z = dx * camera_forward[0] + dy * camera_forward[1] +
+                          dz * camera_forward[2];
+
+      float pixels_per_unit = 0.0f;
+      if (!project_point(projection, cam_x, cam_y, cam_z, screen[i].x,
+                         screen[i].y, pixels_per_unit)) {
+        visible = false;
+        break;
+      }
+    }
+
+    if (!visible)
+      continue;
+
+    float center[3] = {0.0f, 0.0f, 0.0f};
+    for (int i = 0; i < 8; ++i) {
+      center[0] += world[i][0];
+      center[1] += world[i][1];
+      center[2] += world[i][2];
+    }
+    center[0] *= 0.125f;
+    center[1] *= 0.125f;
+    center[2] *= 0.125f;
+
+    const ImU32 base = box.material == kMaterialPrimary
+                           ? IM_COL32(255, 255, 255,
+                                      static_cast<int>(alpha * 255.0f + 0.5f))
+                           : IM_COL32(0, 0, 0,
+                                      static_cast<int>(alpha * 255.0f + 0.5f));
+
+    for (const auto &face : kFaces) {
+      const float *a = world[face[0]];
+      const float *b = world[face[1]];
+      const float *c = world[face[2]];
+      const float *d = world[face[3]];
+
+      const float e1[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+      const float e2[3] = {c[0] - a[0], c[1] - a[1], c[2] - a[2]};
+      float n[3] = {e1[1] * e2[2] - e1[2] * e2[1],
+                    e1[2] * e2[0] - e1[0] * e2[2],
+                    e1[0] * e2[1] - e1[1] * e2[0]};
+      const float centroid[3] = {(a[0] + b[0] + c[0] + d[0]) * 0.25f,
+                                 (a[1] + b[1] + c[1] + d[1]) * 0.25f,
+                                 (a[2] + b[2] + c[2] + d[2]) * 0.25f};
+      const float outward[3] = {centroid[0] - center[0], centroid[1] - center[1],
+                                centroid[2] - center[2]};
+      if (n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] < 0.0f) {
+        n[0] = -n[0];
+        n[1] = -n[1];
+        n[2] = -n[2];
+      }
+      const float to_camera[3] = {camera_position[0] - centroid[0],
+                                  camera_position[1] - centroid[1],
+                                  camera_position[2] - centroid[2]};
+      if (n[0] * to_camera[0] + n[1] * to_camera[1] + n[2] * to_camera[2] <= 0.0f)
+        continue;
+
+      const float nx =
+          n[0] * camera_right[0] + n[1] * camera_right[1] + n[2] * camera_right[2];
+      const float ny =
+          n[0] * camera_up[0] + n[1] * camera_up[1] + n[2] * camera_up[2];
+      const float nz = n[0] * camera_forward[0] + n[1] * camera_forward[1] +
+                       n[2] * camera_forward[2];
+      const float length = std::sqrt(nx * nx + ny * ny + nz * nz);
+      float diffuse = 0.0f;
+      if (length > 0.0f) {
+        diffuse = (nx * kLight[0] + ny * kLight[1] + nz * kLight[2]) / length;
+        if (diffuse < 0.0f)
+          diffuse = 0.0f;
+      }
+
+      const ImVec2 quad[4] = {screen[face[0]], screen[face[1]], screen[face[2]],
+                              screen[face[3]]};
+      draw->AddConvexPolyFilled(
+          quad, 4, Shade(base, kShadeAmbient + kShadeDiffuse * diffuse));
+    }
+  }
+}
+
+struct ShapeInstance {
+  const std::vector<ShapeBox> *shape;
+  float position[3];
+  float rotation[4];
+  float distance;
+};
+
+void DrawNoteTexts(const char *texts, const int *revealed, int count,
+                   const Projection &projection) {
+  if (count <= 0)
+    return;
+
+  ImDrawList *draw = ImGui::GetBackgroundDrawList();
+  ImFont *font = ImGui::GetFont();
+  const float font_size = ImGui::GetFontSize();
+
+  std::vector<const char *> nearby;
+  for (int i = 0; i < count; ++i) {
+    if (revealed[i] != 0)
+      nearby.push_back(texts + i * kNoteTextCapacity);
+  }
+
+  if (nearby.empty())
+    return;
+
+  const float note_font_size = font_size * kWorldTextScale;
+  const float line_height = note_font_size * 1.2f;
+  float y = projection.size.y * 0.75f -
+            line_height * static_cast<float>(nearby.size()) * 0.5f;
+  for (const char *text : nearby) {
+    const ImVec2 text_size =
+        font->CalcTextSizeA(note_font_size, FLT_MAX, 0.0f, text);
+    DrawBackdropText(draw, font, note_font_size,
+                     ImVec2((projection.size.x - text_size.x) * 0.5f, y),
+                     IM_COL32(255, 255, 255, 255), text);
+    y += line_height;
+  }
+}
+
+// Projects every shape (players, pets, note dots) and draws it as its boxes.
+// The camera basis and FOV come from the client; the caller owns the units.
+void DrawWorldMarkers() {
+  everyone_overlay_frame_fn get_frame = nullptr;
+  void *user = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    get_frame = g_get_frame;
+    user = g_submit_user;
+  }
+  if (get_frame == nullptr)
+    return;
+
+  float camera_position[3] = {0.0f, 0.0f, 0.0f};
+  float camera_forward[3] = {0.0f, 0.0f, 1.0f};
+  float camera_right[3] = {1.0f, 0.0f, 0.0f};
+  float camera_up[3] = {0.0f, 1.0f, 0.0f};
+  float camera_scale_x = 0.0f;
+  float camera_scale_y = 0.0f;
+  float camera_fov = 1.5707963f;
+  float engine_right[3] = {1.0f, 0.0f, 0.0f};
+  float engine_up[3] = {0.0f, 1.0f, 0.0f};
+  float engine_forward[3] = {0.0f, 0.0f, 1.0f};
+  float players[3 * kMaxPlayers] = {0};
+  float player_rotations[4 * kMaxPlayers] = {0};
+  char names[kNameCapacity * kMaxPlayers] = {0};
+  float pet_positions[3 * kMaxPlayers] = {0};
+  float pet_rotations[4 * kMaxPlayers] = {0};
+  int has_pet[kMaxPlayers] = {0};
+  float local_pet_position[3] = {0};
+  float local_pet_rotation[4] = {0};
+  int local_has_pet = 0;
+  float note_positions[3 * kMaxNotes] = {0};
+  float note_rotations[4 * kMaxNotes] = {0};
+  char note_texts[kNoteTextCapacity * kMaxNotes] = {0};
+  int note_revealed[kMaxNotes] = {0};
+  int note_count = 0;
+  int draw_shapes = 0;
+
+  const int count = get_frame(
+      ImGui::GetIO().DeltaTime, camera_position, camera_forward, camera_right,
+      camera_up, &camera_scale_x, &camera_scale_y, &camera_fov, engine_right,
+      engine_up, engine_forward, players, player_rotations, names, pet_positions,
+      pet_rotations, has_pet, local_pet_position, local_pet_rotation,
+      &local_has_pet, kMaxPlayers, note_positions, note_rotations, note_texts,
+      note_revealed, kMaxNotes, &note_count, &draw_shapes, user);
+
+  const ImVec2 size = ImGui::GetIO().DisplaySize;
+  if (size.x <= 0.0f || size.y <= 0.0f)
+    return;
+
+  const float tan_half_x = std::tan(camera_fov * 0.5f);
+  const float tan_half_y = tan_half_x / (size.x / size.y);
+  const bool use_scale = camera_scale_x > 0.0f && camera_scale_y > 0.0f;
+  // A non-positive FOV marks an orthographic camera: scale is then pixels per
+  // world unit rather than pixels per unit of depth.
+  const bool orthographic = use_scale && camera_fov <= 0.0f;
+  const Projection projection{size,           use_scale,      orthographic,
+                              camera_scale_x, camera_scale_y, tan_half_x,
+                              tan_half_y};
+
+  ImDrawList *draw = ImGui::GetBackgroundDrawList();
+  ImFont *font = ImGui::GetFont();
+  const float font_size = ImGui::GetFontSize();
+
+  std::vector<ShapeInstance> instances;
+  if (draw_shapes != 0) {
+    for (int i = 0; i < count; ++i) {
+      const float dx = players[i * 3 + 0] - camera_position[0];
+      const float dy = players[i * 3 + 1] - camera_position[1];
+      const float dz = players[i * 3 + 2] - camera_position[2];
+      const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+      if (ShapeVisible(distance)) {
+        instances.push_back(ShapeInstance{
+            &g_player_shape,
+            {players[i * 3 + 0], players[i * 3 + 1], players[i * 3 + 2]},
+            {player_rotations[i * 4 + 0], player_rotations[i * 4 + 1],
+             player_rotations[i * 4 + 2], player_rotations[i * 4 + 3]},
+            distance});
+      }
+
+      if (has_pet[i] == 0)
+        continue;
+
+      const float pet_dx = pet_positions[i * 3 + 0] - camera_position[0];
+      const float pet_dy = pet_positions[i * 3 + 1] - camera_position[1];
+      const float pet_dz = pet_positions[i * 3 + 2] - camera_position[2];
+      const float pet_distance =
+          std::sqrt(pet_dx * pet_dx + pet_dy * pet_dy + pet_dz * pet_dz);
+      if (!ShapeVisible(pet_distance))
+        continue;
+
+      instances.push_back(ShapeInstance{
+          &g_pet_shape,
+          {pet_positions[i * 3 + 0], pet_positions[i * 3 + 1],
+           pet_positions[i * 3 + 2]},
+          {pet_rotations[i * 4 + 0], pet_rotations[i * 4 + 1],
+           pet_rotations[i * 4 + 2], pet_rotations[i * 4 + 3]},
+          pet_distance});
+    }
+
+    for (int i = 0; i < note_count; ++i) {
+      if (note_revealed[i] != 0)
+        continue;
+
+      const float dx = note_positions[i * 3 + 0] - camera_position[0];
+      const float dy = note_positions[i * 3 + 1] - camera_position[1];
+      const float dz = note_positions[i * 3 + 2] - camera_position[2];
+      const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+      if (!ShapeVisible(distance))
+        continue;
+
+      instances.push_back(ShapeInstance{
+          &g_note_shape,
+          {note_positions[i * 3 + 0], note_positions[i * 3 + 1],
+           note_positions[i * 3 + 2]},
+          {note_rotations[i * 4 + 0], note_rotations[i * 4 + 1],
+           note_rotations[i * 4 + 2], note_rotations[i * 4 + 3]},
+          distance});
+    }
+
+    if (local_has_pet != 0) {
+      const float dx = local_pet_position[0] - camera_position[0];
+      const float dy = local_pet_position[1] - camera_position[1];
+      const float dz = local_pet_position[2] - camera_position[2];
+      const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+      if (ShapeVisible(distance)) {
+        instances.push_back(ShapeInstance{
+            &g_pet_shape,
+            {local_pet_position[0], local_pet_position[1],
+             local_pet_position[2]},
+            {local_pet_rotation[0], local_pet_rotation[1],
+             local_pet_rotation[2], local_pet_rotation[3]},
+            distance});
+      }
+    }
+  }
+
+  std::sort(instances.begin(), instances.end(),
+            [](const ShapeInstance &a, const ShapeInstance &b) {
+              return a.distance > b.distance;
+            });
+
+  for (const ShapeInstance &instance : instances) {
+    DrawShape(projection, camera_position, camera_forward, camera_right,
+              camera_up, engine_right, engine_up, engine_forward,
+              *instance.shape, instance.position, instance.rotation,
+              ShapeAlpha(instance.distance));
+  }
+
+  for (int i = 0; i < count; ++i) {
+    const char *name = names + i * kNameCapacity;
+    if (name[0] == '\0')
+      continue;
+
+    const float dx = players[i * 3 + 0] - camera_position[0];
+    const float dy = players[i * 3 + 1] - camera_position[1];
+    const float dz = players[i * 3 + 2] - camera_position[2];
+    const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (!orthographic && distance > kPlayerNameDistance)
+      continue;
+
+    const float cam_x =
+        dx * camera_right[0] + dy * camera_right[1] + dz * camera_right[2];
+    const float cam_y =
+        dx * camera_up[0] + dy * camera_up[1] + dz * camera_up[2];
+    const float cam_z = dx * camera_forward[0] + dy * camera_forward[1] +
+                        dz * camera_forward[2];
+
+    float screen_x = 0.0f, screen_y = 0.0f, pixels_per_unit = 0.0f;
+    if (!project_point(projection, cam_x, cam_y, cam_z, screen_x, screen_y,
+                       pixels_per_unit))
+      continue;
+
+    const float name_font_size = font_size * kWorldTextScale;
+    const ImVec2 text_size =
+        font->CalcTextSizeA(name_font_size, FLT_MAX, 0.0f, name);
+    DrawBackdropText(draw, font, name_font_size,
+                     ImVec2(screen_x - text_size.x * 0.5f,
+                            screen_y - kPlayerLabelOffset * pixels_per_unit -
+                                text_size.y),
+                     IM_COL32(255, 255, 255, 255), name);
+  }
+
+  DrawNoteTexts(note_texts, note_revealed, note_count, projection);
+}
+
+void OverlayDraw() {
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    // A renderer reset (e.g. window resize) can re-hide overlay inputs, which
+    // stops the win32 backend from refreshing io.DisplaySize. Keep it visible.
+    if (g_renderer != nullptr)
+      g_renderer->HideOverlayInputs(false);
+  }
+
+  DrawWorldMarkers();
+
+  everyone_overlay_submit_fn submit = nullptr;
+  void *submit_user = nullptr;
+  everyone_overlay_voice_settings_fn voice_fn = nullptr;
+  bool voice_enabled_value = false;
+  bool mute_mic_value = false;
+  bool noise_suppression_value = false;
+  everyone_overlay_mic_selected_fn mic_fn = nullptr;
+  int mic_index_value = 0;
+  everyone_overlay_listener_fn listener_fn = nullptr;
+  int listener_value = 0;
+  char submitted[sizeof(g_input)] = {0};
+
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+
+    // '|' is a character, not a key, so InGameOverlay's toggle-key API
+    // cannot match it. Watch the characters ImGui received instead:
+    // that is layout/device agnostic, which is what lets it work from
+    // the Steam Deck virtual keyboard. F3 is handled by StartHook.
+    ImGuiIO &io = ImGui::GetIO();
+    for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
+      if (io.InputQueueCharacters[i] == '|') {
+        io.InputQueueCharacters.resize(0);
+        SetOpenLocked(!g_open);
+        break;
+      }
+    }
+
+    // Games in relative-mouse mode hide the OS cursor, so draw ImGui's own
+    // cursor whenever the overlay is open. Cleared when closed so the game's
+    // cursor handling resumes.
+    io.MouseDrawCursor = g_open;
+
+    if (!g_open)
+      return;
+
+    ImGui::SetNextWindowPos(ImVec2{16.0f * kTextScale, 16.0f * kTextScale});
+    ImGui::SetNextWindowBgAlpha(0.5f);
+    ImGui::Begin("Everyone", nullptr,
+                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
+                     ImGuiWindowFlags_NoBringToFrontOnFocus |
+                     ImGuiWindowFlags_AlwaysAutoResize);
+
+    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kTextScale);
+
+    if (ImGui::SmallButton("X"))
+      SetOpenLocked(false);
+    ImGui::SameLine();
+
+    if (g_status_is_error)
+      ImGui::PushStyleColor(ImGuiCol_Text, kErrorColor);
+    ImGui::TextUnformatted(g_status.c_str());
+    if (g_status_is_error)
+      ImGui::PopStyleColor();
+
+    if (g_connected) {
+      // Escape and Enter are handled here rather than left to InputText:
+      // the draft persists across opens, and ImGui's EscapeClearsAll
+      // decides from the activation-time buffer, not the current one.
+      const bool escape_pressed = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+      const bool empty_before = g_input[0] == '\0';
+
+      if (g_focus) {
+        ImGui::SetKeyboardFocusHere();
+        g_focus = false;
+      }
+
+      ImGui::SetNextItemWidth(420.0f * kTextScale);
+      const bool submitted_enter =
+          ImGui::InputText("##message", g_input, sizeof(g_input),
+                           ImGuiInputTextFlags_EnterReturnsTrue);
+
+      if (submitted_enter) {
+        if (g_input[0] != '\0') {
+          std::strncpy(submitted, g_input, sizeof(submitted) - 1);
+          g_input[0] = '\0';
+
+          submit = g_submit;
+          submit_user = g_submit_user;
+        }
+
+        SetOpenLocked(false);
+      } else if (escape_pressed) {
+        if (empty_before) {
+          SetOpenLocked(false);
+        } else {
+          // Clear the draft but keep the overlay open.
+          g_input[0] = '\0';
+          g_focus = true;
+        }
+      } else if (!ImGui::IsItemActive() &&
+                 !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        // ImGui's InputText may deactivate on its own; keep the field
+        // focused for as long as the overlay is open. Skip while the mouse is
+        // held so a click on another widget (the voice checkboxes) can finish.
+        g_focus = true;
+      }
+    } else {
+      // Not connected yet: no note can be sent, so the field is disabled.
+      ImGui::BeginDisabled();
+      ImGui::SetNextItemWidth(420.0f * kTextScale);
+      ImGui::InputText("##message", g_input, sizeof(g_input));
+      ImGui::EndDisabled();
+
+      if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        SetOpenLocked(false);
+    }
+
+    ImGui::Spacing();
+    if (ImGui::Checkbox("Enable voice chat", &g_voice_enabled)) {
+      voice_fn = g_voice_settings;
+      voice_enabled_value = g_voice_enabled;
+      mute_mic_value = g_mute_mic;
+      noise_suppression_value = g_noise_suppression;
+    }
+
+    if (g_voice_enabled) {
+      ImGui::SameLine();
+      if (ImGui::Checkbox("Mute mic", &g_mute_mic)) {
+        voice_fn = g_voice_settings;
+        voice_enabled_value = g_voice_enabled;
+        mute_mic_value = g_mute_mic;
+        noise_suppression_value = g_noise_suppression;
+      }
+
+      ImGui::SameLine();
+      if (ImGui::Checkbox("Noise suppression", &g_noise_suppression)) {
+        voice_fn = g_voice_settings;
+        voice_enabled_value = g_voice_enabled;
+        mute_mic_value = g_mute_mic;
+        noise_suppression_value = g_noise_suppression;
+      }
+
+      ImGui::SameLine();
+      ImGui::TextUnformatted("Mic");
+      ImGui::SameLine();
+
+      if (!g_mic_devices.empty()) {
+        ImGui::SetNextItemWidth(340.0f * kTextScale);
+        if (ImGui::BeginCombo("##Mic", g_mic_devices[g_mic_index].c_str())) {
+          for (int i = 0; i < static_cast<int>(g_mic_devices.size()); ++i) {
+            ImGui::PushID(i);
+            const bool selected = (i == g_mic_index);
+            if (ImGui::Selectable(g_mic_devices[i].c_str(), selected) &&
+                i != g_mic_index) {
+              g_mic_index = i;
+              mic_fn = g_mic_selected;
+              mic_index_value = i;
+            }
+            if (selected)
+              ImGui::SetItemDefaultFocus();
+            ImGui::PopID();
+          }
+          ImGui::EndCombo();
+        }
+      } else {
+        ImGui::TextUnformatted("No microphones found");
+      }
+    }
+
+    if (g_voice_enabled) {
+      ImGui::Spacing();
+      ImGui::TextUnformatted("Chat listener");
+      ImGui::SameLine();
+      ImGui::SetNextItemWidth(150.0f * kTextScale);
+      if (ImGui::BeginCombo("##Listener",
+                            g_listener_source == 0 ? "Player" : "Camera")) {
+        if (ImGui::Selectable("Player", g_listener_source == 0) &&
+            g_listener_source != 0) {
+          g_listener_source = 0;
+          listener_fn = g_listener_selected;
+          listener_value = 0;
+        }
+        if (ImGui::Selectable("Camera", g_listener_source == 1) &&
+            g_listener_source != 1) {
+          g_listener_source = 1;
+          listener_fn = g_listener_selected;
+          listener_value = 1;
+        }
+        ImGui::EndCombo();
+      }
+    }
+
+    ImGui::PopFont();
+    ImGui::End();
+  }
+
+  // Invoked outside the lock; the Rust side may call back into the bridge.
+  if (submit != nullptr)
+    submit(submitted, submit_user);
+
+  if (voice_fn != nullptr)
+    voice_fn(voice_enabled_value ? 1 : 0, mute_mic_value ? 1 : 0,
+             noise_suppression_value ? 1 : 0, submit_user);
+
+  if (mic_fn != nullptr)
+    mic_fn(mic_index_value, submit_user);
+
+  if (listener_fn != nullptr)
+    listener_fn(listener_value, submit_user);
+}
+
+void OverlayHookReady(InGameOverlay::OverlayHookState state) {
+  DebugLog("[everyone-overlay] hook state: %d", static_cast<int>(state));
+
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (state == InGameOverlay::OverlayHookState::Ready)
+    ApplyInputCaptureLocked();
+}
+
+void ToggleOverlay() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+
+  SetOpenLocked(!g_open);
+  DebugLog("[everyone-overlay] toggled: open=%d", g_open ? 1 : 0);
+}
+
+InGameOverlay::RendererHook_t *WaitForRenderer() {
+  InGameOverlay::DetectRenderer();
+  InGameOverlay::StopRendererDetection();
+
+  int polls = 0;
+  while (InGameOverlay::DetectRenderer(true)) {
+    ++polls;
+    if (polls <= 3 || polls % 25 == 0)
+      DebugLog("[everyone-overlay] detect: poll %d", polls);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+
+  DebugLog("[everyone-overlay] detect: finished after %d polls", polls);
+  return InGameOverlay::GetDetectedRenderer();
+}
+
+void WorkerMain() {
+  DebugLog("[everyone-overlay] waiting for a renderer...");
+  InGameOverlay::RendererHook_t *renderer = WaitForRenderer();
+
+  if (renderer == nullptr) {
+    DebugLog("[everyone-overlay] no renderer detected");
+    InGameOverlay::FreeDetector();
+    return;
+  }
+
+  DebugLog("[everyone-overlay] renderer detected: %s (type %d)",
+           renderer->GetLibraryName() != nullptr ? renderer->GetLibraryName()
+                                                 : "?",
+           static_cast<int>(renderer->GetRendererHookType()));
+
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_renderer = renderer;
+  }
+
+  renderer->OverlayProc = []() { OverlayDraw(); };
+  renderer->OverlayHookReady = [](InGameOverlay::OverlayHookState state) {
+    OverlayHookReady(state);
+  };
+
+  InGameOverlay::ToggleKey toggleKeys[] = {InGameOverlay::ToggleKey::F3};
+  const bool hookStarted =
+      renderer->StartHook([]() { ToggleOverlay(); }, toggleKeys, 1);
+  DebugLog("[everyone-overlay] StartHook returned %d", hookStarted ? 1 : 0);
+
+  // The detector owns the running hook; freeing it here would delete the hook
+  // while the game's render thread is still calling into it.
+}
+} // namespace
+
+extern "C" int
+everyone_overlay_start(const everyone_overlay_callbacks *callbacks) {
+  if (g_started.exchange(true))
+    return 0;
+
+  LoadShape(kShapePlayer, g_player_shape);
+  LoadShape(kShapePet, g_pet_shape);
+  LoadShape(kShapeNoteDot, g_note_shape);
+
+  if (callbacks != nullptr) {
+    DebugLogSetPath(callbacks->log_path);
+
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_submit = callbacks->on_submit;
+    g_voice_settings = callbacks->on_voice_settings;
+    g_mic_selected = callbacks->on_mic_selected;
+    g_listener_selected = callbacks->on_listener_selected;
+    g_get_frame = callbacks->get_frame;
+    g_submit_user = callbacks->user;
+  }
+
+  g_worker = new std::thread(WorkerMain);
+  return 0;
+}
+
+extern "C" void everyone_overlay_set_status(const char *text, int is_error,
+                                            int is_connected) {
+  if (text == nullptr)
+    return;
+
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_status = text;
+  g_status_is_error = is_error != 0;
+  g_connected = is_connected != 0;
+}
+
+extern "C" void everyone_overlay_set_mic_devices(const char *const *names,
+                                                 int count, int selected) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+
+  g_mic_devices.clear();
+  for (int i = 0; i < count; ++i) {
+    if (names != nullptr && names[i] != nullptr)
+      g_mic_devices.emplace_back(names[i]);
+  }
+
+  g_mic_index =
+      (selected >= 0 && selected < static_cast<int>(g_mic_devices.size()))
+          ? selected
+          : 0;
+}

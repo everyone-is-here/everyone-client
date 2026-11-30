@@ -1,0 +1,555 @@
+extends Node
+
+const RAI_PAL_HOST := "127.0.0.1"
+
+const EXTENSION_RESOURCE := "everyone_library.gdextension"
+const NATIVE_CLASS := "EveryoneClient"
+
+const MARKER_SIZE_2D_REMOTE := 24.0
+const MARKER_COLOR := Color(1.0, 1.0, 1.0)
+
+const ENGINE_RIGHT := Vector3(1.0, 0.0, 0.0)
+const ENGINE_FORWARD := Vector3(0.0, 0.0, -1.0)
+const ENGINE_UP := Vector3(0.0, 1.0, 0.0)
+
+const ORIGIN_CHECK_INTERVAL := 3.0
+
+enum EventKind {
+	PLAYER_JOIN = 0,
+	PLAYER_UPDATE = 1,
+	NOTE = 2,
+	COLLECTIBLE_NEARBY = 3,
+	COMMAND = 4,
+	CONNECTED = 5,
+	DISCONNECTED = 6,
+}
+
+var _client: Object = null
+var _remote_cubes := {}
+var _remote_players := {}
+var _notes := []
+var _local_pet: Node = null
+var _camera_node: Node = null
+var _is_2d := false
+var _primary_material: StandardMaterial3D
+var _secondary_material: StandardMaterial3D
+var _origin_manager: OriginManager
+var _origin_check_time := 0.0
+
+func _ready() -> void:
+	process_priority = 1000
+	print("EveryoneClient: ready")
+	if not _load_extension():
+		return
+	_start_client()
+
+func _exit_tree() -> void:
+	if _client:
+		_client.stop()
+		_client = null
+
+func _extension_path() -> String:
+	return get_script().resource_path.get_base_dir().path_join(EXTENSION_RESOURCE)
+
+func _load_extension() -> bool:
+	var extension_path := _extension_path()
+	if not GDExtensionManager.is_extension_loaded(extension_path):
+		var status := GDExtensionManager.load_extension(extension_path)
+		print("EveryoneClient: extension load status: ", status)
+		if status != OK:
+			push_error("EveryoneClient: failed to load " + extension_path)
+			return false
+	if not ClassDB.class_exists(NATIVE_CLASS):
+		push_error("EveryoneClient: native class " + NATIVE_CLASS + " not registered")
+		return false
+	return true
+
+func _start_client() -> void:
+	var instance = ClassDB.instantiate(NATIVE_CLASS)
+	if instance == null:
+		push_error("EveryoneClient: failed to instantiate " + NATIVE_CLASS)
+		return
+	_client = instance
+
+	var log_path := OS.get_user_data_dir().path_join("everyone-library.log")
+	_client.start(RAI_PAL_HOST, log_path)
+	_client.set_engine_space(1.0, ENGINE_RIGHT, ENGINE_FORWARD, ENGINE_UP)
+	print("EveryoneClient: native client started, log=", log_path)
+
+	_primary_material = StandardMaterial3D.new()
+	_primary_material.albedo_color = Color.WHITE
+	_primary_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_primary_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	_secondary_material = StandardMaterial3D.new()
+	_secondary_material.albedo_color = Color.BLACK
+	_secondary_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_secondary_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	_origin_manager = OriginManager.new(get_tree())
+
+func _process(delta: float) -> void:
+	if _client == null:
+		return
+
+	_update_local_state()
+
+	var event: Dictionary = _client.poll_event()
+	while not event.is_empty():
+		_handle_event(event)
+		event = _client.poll_event()
+
+	_sync_render_frame()
+
+func _update_local_state() -> void:
+	if not is_instance_valid(_camera_node):
+		_refresh_2d_mode()
+
+	var target := _get_local_player()
+	if target == null:
+		return
+
+	_client.set_player_pose(
+		_camera_position(target),
+		_camera_rotation(target))
+
+	var camera := _get_camera_node()
+	if camera != null:
+		var scale := _camera_scale(camera)
+		_client.set_camera_pose(
+			_camera_position(camera),
+			_camera_rotation(camera),
+			scale.x, scale.y, _camera_horizontal_fov(camera))
+
+	var scene_hash := 0
+	if get_tree().current_scene and get_tree().current_scene.scene_file_path != "":
+		scene_hash = get_tree().current_scene.scene_file_path.hash()
+
+	if _origin_manager != null:
+		_origin_check_time += get_process_delta_time()
+		if _origin_check_time > ORIGIN_CHECK_INTERVAL:
+			_origin_manager.refresh()
+			_origin_manager.check(target)
+			_origin_check_time = 0.0
+
+	var origin_id := 0 if _origin_manager == null else _origin_manager.current_id
+	var signs := _scale_signs(target)
+
+	_client.set_local_scene(scene_hash, origin_id, signs.x, signs.y, signs.z)
+
+func _scale_signs(node: Node) -> Vector3:
+	var scale := Vector3.ONE
+	if node is Node3D:
+		scale = (node as Node3D).global_transform.basis.get_scale()
+	elif node is Node2D:
+		scale = Vector3((node as Node2D).global_scale.x, (node as Node2D).global_scale.y, 1.0)
+	return Vector3(1.0 if scale.x >= 0.0 else -1.0, 1.0 if scale.y >= 0.0 else -1.0, 1.0 if scale.z >= 0.0 else -1.0)
+
+func _handle_event(event: Dictionary) -> void:
+	match event["kind"]:
+		EventKind.PLAYER_JOIN, EventKind.PLAYER_UPDATE:
+			_handle_player_event(event)
+		EventKind.NOTE:
+			_handle_note_event(event)
+		_:
+			pass
+
+func _handle_player_event(event: Dictionary) -> void:
+	var player_id: int = event["player_id"]
+
+	if player_id == -1:
+		return
+
+	if _is_2d:
+		_handle_player_2d(event)
+	else:
+		_handle_player_3d(event)
+
+func _handle_player_3d(event: Dictionary) -> void:
+	var player_id: int = event["player_id"]
+	var player = _remote_players.get(player_id)
+	if player == null:
+		player = RemotePlayer3D.new(self, player_id)
+		var origin_parent = get_origin_transform(event["origin"])
+		if origin_parent != null:
+			origin_parent.add_child(player)
+		else:
+			add_child(player)
+		_remote_players[player_id] = player
+
+	player.set_placement(event["scale_signs"], event["origin"])
+
+func _handle_player_2d(event: Dictionary) -> void:
+	var player_id: int = event["player_id"]
+	if not _remote_cubes.has(player_id):
+		_spawn_remote_cube(player_id)
+
+func _handle_note_event(event: Dictionary) -> void:
+	if _is_2d:
+		return
+	var note = Note3D.new(self)
+	var origin_parent = get_origin_transform(event["origin"])
+	if origin_parent != null:
+		origin_parent.add_child(note)
+	else:
+		add_child(note)
+	note.set_note_position(event["position"], event["origin"])
+	_notes.append(note)
+
+func _sync_render_frame() -> void:
+	var frame: Dictionary = _client.render_frame()
+	var players: Dictionary = frame["players"]
+	var present := {}
+
+	for player_id in players:
+		var player: Dictionary = players[player_id]
+		present[player_id] = true
+		if _remote_players.has(player_id):
+			_remote_players[player_id].apply_frame(player["position"], player["rotation"], player["has_pet"], player["pet_position"], player["pet_rotation"])
+		elif _remote_cubes.has(player_id):
+			var position: Vector3 = player["position"]
+			var rotation: Quaternion = player["rotation"]
+			_remote_cubes[player_id].position = Vector2(position.x, position.y)
+			_remote_cubes[player_id].rotation = rotation.get_euler().z
+
+	var stale := []
+	for player_id in _remote_players:
+		if not present.has(player_id):
+			stale.append(player_id)
+	for player_id in _remote_cubes:
+		if not present.has(player_id):
+			stale.append(player_id)
+	for player_id in stale:
+		if _remote_players.has(player_id):
+			_remote_players[player_id].queue_free()
+			_remote_players.erase(player_id)
+		if _remote_cubes.has(player_id):
+			_remote_cubes[player_id].queue_free()
+			_remote_cubes.erase(player_id)
+
+	_set_local_pet(frame["has_local_pet"])
+	if _local_pet != null:
+		_local_pet.apply_transform(frame["local_pet_position"], frame["local_pet_rotation"])
+
+func get_camera_node() -> Node:
+	return _get_camera_node()
+
+func get_origin_transform(origin_id: int) -> Node3D:
+	if _origin_manager == null:
+		return null
+	return _origin_manager.get_transform(origin_id)
+
+func build_shape(parent: Node3D, shape_id: int) -> void:
+	if _client == null:
+		return
+
+	var shape_root := Node3D.new()
+	shape_root.basis = Basis(ENGINE_RIGHT, ENGINE_UP, ENGINE_FORWARD)
+	parent.add_child(shape_root)
+
+	var count: int = _client.shape_box_count(shape_id)
+	for index in count:
+		var box: Dictionary = _client.shape_box(shape_id, index)
+		if box.is_empty():
+			continue
+
+		var instance := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3.ONE
+		instance.mesh = mesh
+		instance.position = box["position"]
+		instance.quaternion = box["rotation"]
+		instance.scale = box["scale"]
+		instance.material_override = _primary_material if int(box["material"]) == 0 else _secondary_material
+		shape_root.add_child(instance)
+
+func create_pet(pet_owner: Node3D) -> Node:
+	return Pet3D.new(self, pet_owner)
+
+func _set_local_pet(has_pet: bool) -> void:
+	if _is_2d:
+		return
+	var local := _get_local_player()
+	if local == null or not (local is Node3D):
+		return
+	if has_pet and _local_pet == null:
+		_local_pet = create_pet(local)
+		add_child(_local_pet)
+	elif not has_pet and _local_pet != null:
+		_local_pet.queue_free()
+		_local_pet = null
+
+func _get_local_player() -> Node:
+	return _get_camera_node()
+
+func _active_camera() -> Node:
+	var cam_3d := get_viewport().get_camera_3d()
+	if cam_3d:
+		return cam_3d
+	return get_viewport().get_camera_2d()
+
+# z=0 for 2D nodes.
+func _camera_position(node: Node) -> Vector3:
+	if node is Node2D:
+		var p := (node as Node2D).global_position
+		return Vector3(p.x, p.y, 0.0)
+	return (node as Node3D).global_position
+
+# 2D rotates around Z.
+func _camera_rotation(node: Node) -> Quaternion:
+	if node is Node2D:
+		return Quaternion(Vector3.BACK, (node as Node2D).global_rotation)
+	return (node as Node3D).global_basis.get_rotation_quaternion()
+
+func _camera_scale(camera: Node) -> Vector2:
+	if not camera is Camera3D:
+		return Vector2.ZERO
+	var cam := camera as Camera3D
+	var basis := cam.global_transform.basis
+	var center := cam.global_position - basis.z
+	var center_point := cam.unproject_position(center)
+	var right_point := cam.unproject_position(center + basis.x)
+	var up_point := cam.unproject_position(center + basis.y)
+	var scale := Vector2(right_point.x - center_point.x, center_point.y - up_point.y)
+	if scale.x <= 0.0 or scale.y <= 0.0:
+		return Vector2.ZERO
+	return scale
+
+func _camera_horizontal_fov(camera: Node) -> float:
+	if not camera is Camera3D:
+		return 0.0
+	var cam := camera as Camera3D
+	if cam.projection == Camera3D.PROJECTION_ORTHOGONAL:
+		return 0.0
+	var fov := deg_to_rad(cam.fov)
+	if cam.keep_aspect == Camera3D.KEEP_WIDTH:
+		return fov
+	return 2.0 * atan(tan(fov * 0.5) * _viewport_aspect())
+
+func _viewport_aspect() -> float:
+	var size := get_viewport().get_visible_rect().size
+	if size.y <= 0.0:
+		return 1.0
+	return size.x / size.y
+
+func _refresh_2d_mode() -> void:
+	_camera_node = _active_camera()
+	_is_2d = _camera_node is Camera2D
+
+func _get_camera_node() -> Node:
+	if is_instance_valid(_camera_node):
+		return _camera_node
+	_camera_node = _active_camera()
+	return _camera_node
+
+func _spawn_remote_cube(player_id: int) -> void:
+	_refresh_2d_mode()
+	var cube := _make_2d_marker(MARKER_SIZE_2D_REMOTE)
+	add_child(cube)
+
+	_remote_cubes[player_id] = cube
+
+func _make_2d_marker(size: float) -> Node:
+	var half := size / 2.0
+	var poly := Polygon2D.new()
+	poly.polygon = PackedVector2Array([
+		Vector2(-half, -half), Vector2(half, -half),
+		Vector2(half, half), Vector2(-half, half),
+	])
+	poly.color = MARKER_COLOR
+	poly.z_index = 100
+	return poly
+
+
+class RemotePlayer3D:
+	extends Node3D
+
+	const HIDE_DISTANCE := 0.3
+	const SHAPE_PLAYER := 0
+
+	var ctx: Node
+	var player_id: int
+	var origin := 0
+	var scale_wrapper: Node3D
+	var model: Node3D
+	var pet: Node3D = null
+
+	func _init(context: Node, id: int) -> void:
+		ctx = context
+		player_id = id
+
+	func _ready() -> void:
+		name = "RemotePlayer_%d" % player_id
+
+		scale_wrapper = Node3D.new()
+		scale_wrapper.name = "ScaleWrapper"
+		add_child(scale_wrapper)
+
+		model = Node3D.new()
+		model.name = "Model"
+		scale_wrapper.add_child(model)
+		ctx.build_shape(model, SHAPE_PLAYER)
+
+	func set_placement(scale_signs: Vector3, origin_id: int) -> void:
+		if origin_id != origin:
+			origin = origin_id
+			var parent: Node3D = ctx.get_origin_transform(origin_id)
+			if parent != null and get_parent() != parent:
+				if get_parent() != null:
+					get_parent().remove_child(self)
+				parent.add_child(self)
+
+		if scale_wrapper != null:
+			scale_wrapper.scale = scale_signs
+
+	func apply_frame(new_position: Vector3, new_rotation: Quaternion, has_pet: bool, pet_position: Vector3, pet_rotation: Quaternion) -> void:
+		position = new_position
+		quaternion = new_rotation
+		set_pet(has_pet)
+		if pet != null:
+			pet.apply_transform(pet_position, pet_rotation)
+
+	func set_pet(has_pet: bool) -> void:
+		if has_pet and pet == null:
+			pet = ctx.create_pet(self)
+			ctx.add_child(pet)
+		elif not has_pet and pet != null:
+			pet.queue_free()
+			pet = null
+
+	func _process(_delta: float) -> void:
+		_update_visibility()
+
+	func _update_visibility() -> void:
+		var camera: Node = ctx.get_camera_node()
+		if camera == null or model == null or not (camera is Node3D):
+			return
+		var distance := (camera as Node3D).global_position.distance_to(global_position)
+		model.visible = distance >= HIDE_DISTANCE
+
+
+class Pet3D:
+	extends Node3D
+
+	const SHAPE_PET := 1
+	const HIDE_DISTANCE := 0.3
+
+	var ctx: Node
+	var owner_node: Node3D
+	var model: Node3D
+
+	func _init(context: Node, pet_owner: Node3D) -> void:
+		ctx = context
+		owner_node = pet_owner
+
+	func _ready() -> void:
+		name = "Pet"
+		model = Node3D.new()
+		model.name = "PetModel"
+		add_child(model)
+		ctx.build_shape(model, SHAPE_PET)
+		global_position = owner_node.global_position
+
+	func apply_transform(new_position: Vector3, new_rotation: Quaternion) -> void:
+		global_position = new_position
+		global_basis = Basis(new_rotation)
+
+	func _process(_delta: float) -> void:
+		if not is_instance_valid(owner_node):
+			queue_free()
+			return
+
+		_update_visibility()
+
+	func _update_visibility() -> void:
+		var camera: Node = ctx.get_camera_node()
+		if camera == null or model == null or not (camera is Node3D):
+			return
+		var distance := (camera as Node3D).global_position.distance_to(global_position)
+		model.visible = distance >= HIDE_DISTANCE
+
+
+class Note3D:
+	extends Node3D
+
+	const SHAPE_NOTE_DOT := 3
+	const HIDE_DISTANCE := 0.1
+
+	var ctx: Node
+	var note_position := Vector3.ZERO
+	var note_origin := 0
+	var dot: Node3D
+
+	func _init(context: Node) -> void:
+		ctx = context
+
+	func _ready() -> void:
+		name = "EveryoneNote"
+
+		dot = Node3D.new()
+		dot.name = "NoteDot"
+		add_child(dot)
+		ctx.build_shape(dot, SHAPE_NOTE_DOT)
+
+		_apply_position()
+
+	func set_note_position(new_position: Vector3, origin_id: int) -> void:
+		note_position = new_position
+		note_origin = origin_id
+		if is_inside_tree():
+			_apply_position()
+
+	func _apply_position() -> void:
+		var parent: Node3D = ctx.get_origin_transform(note_origin)
+		if parent != null and get_parent() != parent:
+			if get_parent() != null:
+				get_parent().remove_child(self)
+			parent.add_child(self)
+		position = note_position
+
+	func _process(_delta: float) -> void:
+		var camera: Node = ctx.get_camera_node()
+		if camera == null or dot == null or not (camera is Node3D):
+			return
+		var distance := (camera as Node3D).global_position.distance_to(global_position)
+		dot.visible = distance >= HIDE_DISTANCE
+
+
+class OriginManager:
+	var tree: SceneTree
+	var origins := {}
+	var current_id := 0
+	var uses_origins := false
+
+	func _init(scene_tree: SceneTree) -> void:
+		tree = scene_tree
+
+	func refresh() -> void:
+		origins.clear()
+		for node in tree.get_nodes_in_group("everyone_origin"):
+			if node is Node3D:
+				origins[node.get_path().hash()] = node
+		uses_origins = origins.size() > 0
+
+	func check(local_player: Node) -> void:
+		if not uses_origins or not (local_player is Node3D):
+			return
+
+		var player_position := (local_player as Node3D).global_position
+		var closest_id := 0
+		var closest_distance := 0.0
+		var found := false
+
+		for origin_id in origins:
+			var origin: Node3D = origins[origin_id]
+			var distance := origin.global_position.distance_to(player_position)
+			if not found or distance < closest_distance:
+				closest_id = origin_id
+				closest_distance = distance
+				found = true
+
+		if found:
+			current_id = closest_id
+
+	func get_transform(origin_id: int) -> Node3D:
+		return origins.get(origin_id)

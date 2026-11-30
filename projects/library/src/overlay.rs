@@ -1,0 +1,433 @@
+use std::ffi::{CStr, CString};
+use std::os::raw::{c_char, c_int, c_void};
+use std::sync::{Arc, OnceLock};
+
+use everyone_protocol::message_types::EveryoneCommand;
+
+use crate::client::Client;
+
+const CONNECTING_TEXT: &str = "connecting...";
+const CONNECTED_TEXT: &str = "connected";
+const OVERLAY_LOG_FILE: &str = "everyone-overlay.log";
+
+// The mod's launcher cannot easily pass env vars, so the overlay log path is
+// derived from the client's own log path and handed to the bridge at start.
+static LOG_PATH: OnceLock<CString> = OnceLock::new();
+
+// Kept for the voice-settings callback, which needs an owned `Arc` to spawn
+// threads. The `user` pointer passed to C is the same allocation, never freed.
+#[cfg(feature = "audio")]
+static CLIENT: OnceLock<Arc<Client>> = OnceLock::new();
+
+// Must match `everyone_overlay_callbacks` in
+// overlay/bridge/everyone_overlay.cpp.
+type FrameFn = unsafe extern "C" fn(
+    dt: f32,
+    camera_position: *mut f32,
+    camera_forward: *mut f32,
+    camera_right: *mut f32,
+    camera_up: *mut f32,
+    camera_scale_x: *mut f32,
+    camera_scale_y: *mut f32,
+    camera_fov: *mut f32,
+    engine_right: *mut f32,
+    engine_up: *mut f32,
+    engine_forward: *mut f32,
+    players: *mut f32,
+    player_rotations: *mut f32,
+    names: *mut c_char,
+    pet_positions: *mut f32,
+    pet_rotations: *mut f32,
+    has_pet: *mut i32,
+    local_pet_position: *mut f32,
+    local_pet_rotation: *mut f32,
+    local_has_pet: *mut i32,
+    max_players: c_int,
+    note_positions: *mut f32,
+    note_rotations: *mut f32,
+    note_texts: *mut c_char,
+    note_revealed: *mut i32,
+    max_notes: c_int,
+    note_count: *mut c_int,
+    draw_shapes: *mut c_int,
+    user: *mut c_void,
+) -> c_int;
+
+type ListenerFn = unsafe extern "C" fn(source: c_int, user: *mut c_void);
+
+const NAME_CAPACITY: usize = 128;
+const NOTE_TEXT_CAPACITY: usize = 256;
+
+#[repr(C)]
+struct OverlayCallbacks {
+    on_submit: Option<unsafe extern "C" fn(text: *const c_char, user: *mut c_void)>,
+    on_voice_settings: Option<
+        unsafe extern "C" fn(
+            enable_voice: c_int,
+            mute_mic: c_int,
+            noise_suppression: c_int,
+            user: *mut c_void,
+        ),
+    >,
+    on_mic_selected: Option<unsafe extern "C" fn(index: c_int, user: *mut c_void)>,
+    on_listener_selected: Option<ListenerFn>,
+    get_frame: Option<FrameFn>,
+    log_path: *const c_char,
+    user: *mut c_void,
+}
+
+unsafe extern "C" {
+    fn everyone_overlay_start(callbacks: *const OverlayCallbacks) -> c_int;
+    fn everyone_overlay_set_status(text: *const c_char, is_error: c_int, is_connected: c_int);
+    fn everyone_overlay_set_mic_devices(
+        names: *const *const c_char,
+        count: c_int,
+        selected: c_int,
+    );
+}
+
+pub(crate) fn set_log_path(log_path: Option<&str>) {
+    let Some(log_path) = log_path else {
+        return;
+    };
+
+    let path = std::path::Path::new(log_path).with_file_name(OVERLAY_LOG_FILE);
+    if let Ok(path) = CString::new(path.to_string_lossy().into_owned()) {
+        let _ = LOG_PATH.set(path);
+    }
+}
+
+pub(crate) fn start(client: Arc<Client>) -> bool {
+    // The overlay lives for the process lifetime and this reference is never
+    // released, so handing the client pointer to the C++ callback stays valid.
+    let connected = client.is_connected();
+    #[cfg(feature = "audio")]
+    let _ = CLIENT.set(Arc::clone(&client));
+    let user = Arc::into_raw(client) as *mut c_void;
+    let log_path = LOG_PATH
+        .get()
+        .map_or(std::ptr::null(), |path| path.as_ptr());
+    let callbacks = OverlayCallbacks {
+        on_submit: Some(on_submit),
+        on_voice_settings: Some(on_voice_settings),
+        on_mic_selected: Some(on_mic_selected),
+        on_listener_selected: Some(on_listener_selected),
+        get_frame: Some(get_frame),
+        log_path,
+        user,
+    };
+
+    let started = unsafe { everyone_overlay_start(&callbacks) == 0 };
+    set_connected(connected);
+    started
+}
+
+pub(crate) fn set_connecting() {
+    set_status(CONNECTING_TEXT, false, false);
+}
+
+/// Hands the microphone list to the overlay. The strings are copied immediately
+/// by the C side, so they only need to outlive this call.
+pub(crate) fn set_mic_devices(names: &[String], selected: usize) {
+    let names: Vec<CString> = names
+        .iter()
+        .filter_map(|name| CString::new(name.as_str()).ok())
+        .collect();
+    let pointers: Vec<*const c_char> = names.iter().map(|name| name.as_ptr()).collect();
+
+    unsafe {
+        everyone_overlay_set_mic_devices(
+            pointers.as_ptr(),
+            pointers.len() as c_int,
+            selected as c_int,
+        )
+    };
+}
+
+pub(crate) fn set_connected(connected: bool) {
+    set_status(
+        if connected {
+            CONNECTED_TEXT
+        } else {
+            CONNECTING_TEXT
+        },
+        false,
+        connected,
+    );
+}
+
+/// Shows `text` in the overlay's error style. Generic on purpose: any future
+/// failure can use it without touching the bridge.
+pub(crate) fn set_error(text: &str) {
+    set_status(text, true, false);
+}
+
+fn set_status(text: &str, is_error: bool, is_connected: bool) {
+    let Ok(text) = CString::new(format!("Everyone {}: {text}", crate::VERSION)) else {
+        return;
+    };
+    unsafe {
+        everyone_overlay_set_status(
+            text.as_ptr(),
+            c_int::from(is_error),
+            c_int::from(is_connected),
+        )
+    };
+}
+
+unsafe extern "C" fn on_submit(text: *const c_char, user: *mut c_void) {
+    if text.is_null() || user.is_null() {
+        return;
+    }
+
+    let Ok(text) = unsafe { CStr::from_ptr(text) }.to_str() else {
+        return;
+    };
+
+    // SAFETY: `user` is the leaked `Arc<Client>` from `start`, kept alive for
+    // the whole process.
+    let client = unsafe { &*user.cast::<Client>() };
+    submit(client, text);
+}
+
+unsafe extern "C" fn on_voice_settings(
+    enable_voice: c_int,
+    mute_mic: c_int,
+    noise_suppression: c_int,
+    _user: *mut c_void,
+) {
+    #[cfg(feature = "audio")]
+    if let Some(client) = CLIENT.get() {
+        client.set_voice_enabled(enable_voice != 0);
+        client.set_mic_muted(mute_mic != 0);
+        client.set_noise_suppression(noise_suppression != 0);
+    }
+
+    #[cfg(not(feature = "audio"))]
+    let _ = (enable_voice, mute_mic, noise_suppression);
+}
+
+unsafe extern "C" fn on_mic_selected(index: c_int, _user: *mut c_void) {
+    #[cfg(feature = "audio")]
+    if let Some(client) = CLIENT.get() {
+        client.set_mic_index(index.max(0) as usize);
+    }
+
+    #[cfg(not(feature = "audio"))]
+    let _ = index;
+}
+
+unsafe extern "C" fn on_listener_selected(source: c_int, user: *mut c_void) {
+    if user.is_null() {
+        return;
+    }
+
+    // SAFETY: `user` is the leaked `Arc<Client>` from `start`.
+    let client = unsafe { &*user.cast::<Client>() };
+    client.local.set_listener_source(source);
+}
+
+unsafe extern "C" fn get_frame(
+    _dt: f32,
+    camera_position: *mut f32,
+    camera_forward: *mut f32,
+    camera_right: *mut f32,
+    camera_up: *mut f32,
+    camera_scale_x: *mut f32,
+    camera_scale_y: *mut f32,
+    camera_fov: *mut f32,
+    engine_right: *mut f32,
+    engine_up: *mut f32,
+    engine_forward: *mut f32,
+    players: *mut f32,
+    player_rotations: *mut f32,
+    names: *mut c_char,
+    pet_positions: *mut f32,
+    pet_rotations: *mut f32,
+    has_pet: *mut i32,
+    local_pet_position: *mut f32,
+    local_pet_rotation: *mut f32,
+    local_has_pet: *mut i32,
+    max_players: c_int,
+    note_positions: *mut f32,
+    note_rotations: *mut f32,
+    note_texts: *mut c_char,
+    note_revealed: *mut i32,
+    max_notes: c_int,
+    note_count: *mut c_int,
+    draw_shapes: *mut c_int,
+    user: *mut c_void,
+) -> c_int {
+    if user.is_null()
+        || camera_position.is_null()
+        || camera_forward.is_null()
+        || camera_right.is_null()
+        || camera_up.is_null()
+        || camera_scale_x.is_null()
+        || camera_scale_y.is_null()
+        || camera_fov.is_null()
+        || engine_right.is_null()
+        || engine_up.is_null()
+        || engine_forward.is_null()
+        || local_pet_position.is_null()
+        || local_pet_rotation.is_null()
+        || local_has_pet.is_null()
+        || draw_shapes.is_null()
+    {
+        return 0;
+    }
+
+    // SAFETY: `user` is the leaked `Arc<Client>` from `start`.
+    let client = unsafe { &*user.cast::<Client>() };
+    client.advance_render();
+    let frame = crate::render::frame(client);
+    let overlay_rendering = client.local.overlay_rendering();
+    unsafe { *draw_shapes = i32::from(overlay_rendering) };
+
+    let write3 = |out: *mut f32, value: [f32; 3]| unsafe {
+        std::ptr::copy_nonoverlapping(value.as_ptr(), out, 3);
+    };
+    let write4 = |out: *mut f32, value: [f32; 4]| unsafe {
+        std::ptr::copy_nonoverlapping(value.as_ptr(), out, 4);
+    };
+
+    if let Some((camera, projection)) = &frame.camera {
+        let (forward, right, up) = crate::spatial::camera_basis(*camera);
+        write3(camera_position, camera.position);
+        write3(camera_forward, forward);
+        write3(camera_right, right);
+        write3(camera_up, up);
+        unsafe { *camera_scale_x = projection[0] };
+        unsafe { *camera_scale_y = projection[1] };
+        unsafe { *camera_fov = projection[2] };
+    } else {
+        write3(camera_position, [0.0; 3]);
+        write3(camera_forward, [0.0, 0.0, 1.0]);
+        write3(camera_right, [1.0, 0.0, 0.0]);
+        write3(camera_up, [0.0, 1.0, 0.0]);
+        unsafe { *camera_scale_x = 0.0 };
+        unsafe { *camera_scale_y = 0.0 };
+        unsafe { *camera_fov = 0.0 };
+    }
+
+    let (engine_right_axis, engine_up_axis, engine_forward_axis) = client.local.engine_axes();
+    write3(engine_right, engine_right_axis);
+    write3(engine_up, engine_up_axis);
+    write3(engine_forward, engine_forward_axis);
+
+    if !note_count.is_null() {
+        unsafe { *note_count = 0 };
+    }
+
+    if !note_positions.is_null()
+        && !note_rotations.is_null()
+        && !note_texts.is_null()
+        && !note_revealed.is_null()
+        && max_notes > 0
+    {
+        let mut note_total = 0usize;
+        for note in &frame.notes {
+            if note_total >= max_notes as usize {
+                break;
+            }
+            if !overlay_rendering && !note.revealed {
+                continue;
+            }
+
+            write3(unsafe { note_positions.add(note_total * 3) }, note.position);
+            write4(unsafe { note_rotations.add(note_total * 4) }, note.rotation);
+
+            let text_out = unsafe { note_texts.add(note_total * NOTE_TEXT_CAPACITY) };
+            let text_slice = unsafe {
+                std::slice::from_raw_parts_mut(text_out.cast::<u8>(), NOTE_TEXT_CAPACITY)
+            };
+            let length = crate::copy_string(&note.text, text_slice) as usize;
+            unsafe { *text_out.add(length) = 0 };
+            unsafe { *note_revealed.add(note_total) = i32::from(note.revealed) };
+
+            note_total += 1;
+        }
+
+        if !note_count.is_null() {
+            unsafe { *note_count = note_total as c_int };
+        }
+    }
+
+    if players.is_null()
+        || player_rotations.is_null()
+        || names.is_null()
+        || pet_positions.is_null()
+        || pet_rotations.is_null()
+        || has_pet.is_null()
+    {
+        return 0;
+    }
+    if max_players <= 0 {
+        return 0;
+    }
+
+    let mut count = 0usize;
+    if frame.camera.is_some() {
+        let local_origin = client.local.origin();
+        for player in &frame.players {
+            if count >= max_players as usize {
+                break;
+            }
+
+            // Overlay projection works in the local origin's space, so players
+            // tracked against other origins can't be placed on screen.
+            // Mod-rendered clients parent each player under its own origin
+            // instead, so they don't need this filter.
+            if player.origin != local_origin {
+                continue;
+            }
+
+            write3(unsafe { players.add(count * 3) }, player.position);
+            write4(unsafe { player_rotations.add(count * 4) }, player.rotation);
+
+            let name_out = unsafe { names.add(count * NAME_CAPACITY) };
+            let name_slice =
+                unsafe { std::slice::from_raw_parts_mut(name_out.cast::<u8>(), NAME_CAPACITY) };
+            let length = crate::copy_string(&player.name, name_slice) as usize;
+            unsafe { *name_out.add(length) = 0 };
+
+            write3(unsafe { pet_positions.add(count * 3) }, player.pet_position);
+            write4(unsafe { pet_rotations.add(count * 4) }, player.pet_rotation);
+            unsafe { *has_pet.add(count) = i32::from(player.has_pet) };
+
+            count += 1;
+        }
+    }
+
+    if let Some(pet) = frame.local_pet {
+        write3(local_pet_position, pet.position);
+        write4(local_pet_rotation, pet.rotation);
+    } else {
+        write3(local_pet_position, [0.0; 3]);
+        write4(local_pet_rotation, [0.0, 0.0, 0.0, 1.0]);
+    }
+    unsafe { *local_has_pet = i32::from(frame.local_has_pet && overlay_rendering) };
+
+    count as c_int
+}
+
+fn submit(client: &Client, text: &str) {
+    if let Some(command) = parse_command(text) {
+        let _ = client.send_command(command);
+    } else if !text.is_empty() && !text.starts_with('/') {
+        let _ = client.send_note(text);
+    }
+}
+
+fn parse_command(text: &str) -> Option<EveryoneCommand> {
+    let name = text.strip_prefix('/')?.trim();
+    match name.to_ascii_lowercase().as_str() {
+        "spawnplayer" => Some(EveryoneCommand::SpawnPlayer),
+        "reloadconfig" => Some(EveryoneCommand::ReloadConfig),
+        "record" => Some(EveryoneCommand::Record),
+        "logobjects" => Some(EveryoneCommand::LogObjects),
+        "collectiblecreate" => Some(EveryoneCommand::CollectibleCreate),
+        "twin" => Some(EveryoneCommand::Twin),
+        _ => None,
+    }
+}

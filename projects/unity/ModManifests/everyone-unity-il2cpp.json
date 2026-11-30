@@ -1,0 +1,44 @@
+{
+  "id": "everyone-unity-il2cpp-local",
+  "title": "Everyone Local",
+  "author": "Raicuparta",
+  "website": "https://github.com/Raicuparta/everyone-client",
+  "description": "Il2Cpp version. Work in progress! F3 to chat.",
+  "engine": "Unity",
+  "unityBackend": "Il2Cpp",
+  "tags": ["everyone"],
+  "requiredDependencies": [
+    {
+      "tag": "bepinex"
+    }
+  ],
+  "optionalDependencies": [
+    {
+      "tag": "everyone-config"
+    }
+  ],
+  "install": {
+    "installKind": "PerGame",
+    "extract": [
+      {
+        "source": "plugins",
+        "destination": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-il2cpp"
+      }
+    ]
+  },
+  "paths": [
+    {
+      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-il2cpp",
+      "type": "Folder"
+    },
+    {
+      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/config/raicuparta.everyone.json",
+      "type": "File"
+    },
+    {
+      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/LogOutput.log",
+      "type": "File"
+    }
+  ],
+  "hash": "{{HASH}}"
+}

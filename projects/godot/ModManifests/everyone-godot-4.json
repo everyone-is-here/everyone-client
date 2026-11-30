@@ -1,0 +1,53 @@
+{
+  "id": "everyone-godot-4-local",
+  "title": "Everyone Local",
+  "author": "Raicuparta",
+  "website": "https://github.com/Raicuparta/everyone-client",
+  "description": "Godot 4 version. Work in progress! F3 to chat.",
+  "engine": "Godot",
+  "tags": ["everyone"],
+  "engineVersionRange": {
+    "minimum": { "major": 4 }
+  },
+  "requiredDependencies": [
+    {
+      "tag": "godot-loader"
+    }
+  ],
+  "install": {
+    "installKind": "PerGame",
+    "extract": [
+      {
+        "source": "everyone-4.gd",
+        "destination": "{{GameInstalledModsPath}}/godot-loader-4/mods/everyone/everyone-4.gd"
+      },
+      {
+        "source": "everyone_library.gdextension",
+        "destination": "{{GameInstalledModsPath}}/godot-loader-4/mods/everyone/everyone_library.gdextension"
+      },
+      {
+        "source": "native/win-x64/everyone_library_godot4.dll",
+        "destination": "{{GameInstalledModsPath}}/godot-loader-4/mods/everyone/native/win-x64/everyone_library_godot4.dll"
+      },
+      {
+        "source": "native/win-x86/everyone_library_godot4.dll",
+        "destination": "{{GameInstalledModsPath}}/godot-loader-4/mods/everyone/native/win-x86/everyone_library_godot4.dll"
+      },
+      {
+        "source": "native/linux-x86_64/libeveryone_library_godot4.so",
+        "destination": "{{GameInstalledModsPath}}/godot-loader-4/mods/everyone/native/linux-x86_64/libeveryone_library_godot4.so"
+      },
+      {
+        "source": "native/linux-x86/libeveryone_library_godot4.so",
+        "destination": "{{GameInstalledModsPath}}/godot-loader-4/mods/everyone/native/linux-x86/libeveryone_library_godot4.so"
+      }
+    ]
+  },
+  "paths": [
+    {
+      "path": "{{GameInstalledModsPath}}/godot-loader-4/mods/everyone",
+      "type": "Folder"
+    }
+  ],
+  "hash": "{{HASH}}"
+}

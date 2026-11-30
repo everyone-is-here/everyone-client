@@ -1,0 +1,9 @@
+pub mod codec;
+pub mod message_types;
+pub mod payloads;
+pub mod voice;
+
+pub const MAX_MESSAGE_SIZE: usize = 1000;
+pub const MAX_NOTE_LENGTH: usize = 100;
+
+pub const TWIN_PLAYER_ID: i32 = -2;

@@ -1,0 +1,13 @@
+[configuration]
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = "4.3"
+
+[libraries]
+windows.debug.x86_64 = "native/win-x64/everyone_library_godot4.dll"
+windows.release.x86_64 = "native/win-x64/everyone_library_godot4.dll"
+windows.debug.x86_32 = "native/win-x86/everyone_library_godot4.dll"
+windows.release.x86_32 = "native/win-x86/everyone_library_godot4.dll"
+linux.debug.x86_64 = "native/linux-x86_64/libeveryone_library_godot4.so"
+linux.release.x86_64 = "native/linux-x86_64/libeveryone_library_godot4.so"
+linux.debug.x86_32 = "native/linux-x86/libeveryone_library_godot4.so"
+linux.release.x86_32 = "native/linux-x86/libeveryone_library_godot4.so"

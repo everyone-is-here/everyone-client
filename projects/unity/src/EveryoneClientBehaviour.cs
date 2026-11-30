@@ -1,0 +1,364 @@
+using UnityEngine;
+using Debug = UnityEngine.Debug;
+using System.Collections.Generic;
+using EveryoneClient.Extensions;
+using EveryoneClient.Helpers;
+using EveryoneClient.Notes;
+using EveryoneClient.Collectibles;
+using EveryoneClient.Players;
+using EveryoneClient.Settings;
+using EveryoneClient.Native;
+using System;
+using EveryoneClient.UniverseLib;
+using EveryoneClient.UniverseLib.Utility;
+using System.Reflection;
+
+#if CPP
+using EveryoneClient.UniverseLib.Reflection;
+using Il2CppInterop.Runtime.Injection;
+#endif
+
+
+namespace EveryoneClient
+{
+  public class EveryoneClientBehaviour : MonoBehaviour
+  {
+    private static EveryoneClientBehaviour Instance;
+
+    private const float PlayerObjectCheckRateSeconds = 1f;
+    private const float LocalStateSendIntervalSeconds = 0.05f;
+    private const int MaxFramePlayers = 64;
+
+    private static readonly EveryoneNative.RenderPlayer[] FramePlayers = new EveryoneNative.RenderPlayer[MaxFramePlayers];
+    private static readonly HashSet<int> FramePlayerIds = new();
+    private static readonly List<int> StalePlayers = new();
+
+    private static GameObject _previousLocalPlayerObject;
+    private static bool _nativeStarted;
+
+    public static Camera MainCamera { get; private set; }
+
+    private static GameSettings _gameSettings = new();
+    private float _playerObjectCheckTime;
+    private float _localStateSendTime;
+
+#if CPP
+    public EveryoneClientBehaviour(IntPtr ptr) : base(ptr)
+    {
+    }
+#endif
+
+    internal static void Create()
+    {
+#if CPP
+      ClassInjector.RegisterTypeInIl2Cpp<EveryoneClientBehaviour>();
+      ClassInjector.RegisterTypeInIl2Cpp<LocalPlayer>();
+      ClassInjector.RegisterTypeInIl2Cpp<RemotePlayer>();
+      ClassInjector.RegisterTypeInIl2Cpp<NoteObject>();
+      ClassInjector.RegisterTypeInIl2Cpp<CollectibleObject>();
+      ClassInjector.RegisterTypeInIl2Cpp<NoteManager>();
+      ClassInjector.RegisterTypeInIl2Cpp<LookAtCamera>();
+      ClassInjector.RegisterTypeInIl2Cpp<OriginManager>();
+      ClassInjector.RegisterTypeInIl2Cpp<Pet>();
+      ClassInjector.RegisterTypeInIl2Cpp<EveryoneMesh>();
+#endif
+
+      var instance = new GameObject
+      {
+        name = "NetworkManager"
+      };
+      DontDestroyOnLoad(instance);
+      instance.hideFlags = HideFlags.HideAndDontSave;
+      Instance = instance.AddComponentSafe<EveryoneClientBehaviour>();
+
+      NoteManager.Create();
+      OriginManager.Create();
+    }
+
+    private void Awake()
+    {
+      // Update even if window isn't focused, otherwise we don't receive.
+      Application.runInBackground = true;
+
+      try
+      {
+        StartNative();
+      }
+      catch (Exception exception)
+      {
+        EveryoneClientCore.LogError($"Failed to start everyone-library. {exception}");
+      }
+
+      GameSettingsManager.OnSettings += OnSettings;
+    }
+
+    private static void OnSettings(GameSettings settings)
+    {
+      _gameSettings = settings;
+    }
+
+    private static void StartNative()
+    {
+      if (_nativeStarted) return;
+
+      _nativeStarted = EveryoneNative.Start(GameSettingsManager.GetConfigDirectory(), null);
+      if (!_nativeStarted)
+      {
+        EveryoneClientCore.LogError("everyone-library failed to load; networking is disabled.");
+        return;
+      }
+
+      GameSettingsManager.Load();
+    }
+
+    private void OnEnable()
+    {
+      _playerObjectCheckTime = Time.realtimeSinceStartup;
+    }
+
+    private static void CheckForPlayerObject()
+    {
+      MainCamera = GetCamera();
+      var currentLocalPlayerObject = GetLocalPlayerObject();
+
+      if (currentLocalPlayerObject == null || currentLocalPlayerObject == _previousLocalPlayerObject) return;
+
+      LocalPlayer.Create(currentLocalPlayerObject);
+      _previousLocalPlayerObject = currentLocalPlayerObject;
+    }
+
+    private static GameObject GetAudioListenerObject()
+    {
+      if (!UnityHelper.TypeExists("UnityEngine.AudioListener", true)) return null;
+
+      var audioListener = UnityHelper.FindObjectOfType<AudioListener>();
+      return audioListener == null ? null : audioListener.gameObject;
+    }
+
+    private static Camera GetCamera()
+    {
+      if (_gameSettings == null) return null;
+
+      var cameraObjectFromConfig = ObjectFinder.FindObject(_gameSettings.MainCamera);
+      if (cameraObjectFromConfig != null) return cameraObjectFromConfig.GetComponentSafe<Camera>();
+
+      var audioListenerCamera = GetAudioListenerObject()?.GetComponentSafe<Camera>();
+      if (audioListenerCamera != null) return audioListenerCamera;
+
+      var mainCamera = Camera.main;
+      if (mainCamera != null) return mainCamera;
+
+      return Camera.current != null ? Camera.current : UnityHelper.FindObjectOfType<Camera>();
+    }
+
+    private static GameObject GetLocalPlayerObject()
+    {
+      if (_gameSettings == null) return null;
+
+      var playerFromConfig = ObjectFinder.FindObject(_gameSettings.LocalPlayer);
+      if (playerFromConfig != null)
+      {
+        return playerFromConfig;
+      }
+
+      var audioListener = GetAudioListenerObject();
+      if (audioListener != null) return audioListener.gameObject;
+
+      if (MainCamera != null) return MainCamera.gameObject;
+
+      EveryoneClientCore.Log("Failed to find any useful object for the player.");
+      return null;
+    }
+
+    private static void SyncRenderFrame()
+    {
+      EveryoneNative.RenderFrame(out var local, FramePlayers, out var playerCount);
+
+      FramePlayerIds.Clear();
+      for (var i = 0; i < playerCount; i++)
+      {
+        var player = FramePlayers[i];
+        FramePlayerIds.Add(player.Id);
+
+        if (!PlayerManager.RemotePlayers.TryGetValue(player.Id, out var remote) || remote.IsNullOrDestroyed())
+        {
+          continue;
+        }
+
+        remote.ApplyFrame(
+          new Vector3(player.Position[0], player.Position[1], player.Position[2]),
+          new Quaternion(player.Rotation[0], player.Rotation[1], player.Rotation[2], player.Rotation[3]),
+          player.HasPet != 0,
+          new Vector3(player.PetPosition[0], player.PetPosition[1], player.PetPosition[2]),
+          new Quaternion(player.PetRotation[0], player.PetRotation[1], player.PetRotation[2], player.PetRotation[3]));
+      }
+
+      StalePlayers.Clear();
+      foreach (var playerId in PlayerManager.RemotePlayers.Keys)
+      {
+        if (!FramePlayerIds.Contains(playerId))
+        {
+          StalePlayers.Add(playerId);
+        }
+      }
+      foreach (var playerId in StalePlayers)
+      {
+        if (PlayerManager.RemotePlayers.TryGetValue(playerId, out var remote) && !remote.IsNullOrDestroyed())
+        {
+          UnityEngine.Object.Destroy(remote.gameObject);
+        }
+      }
+
+      if (local.HasLocalPet != 0 && !LocalPlayer.Instance.IsNullOrDestroyed())
+      {
+        LocalPlayer.Instance.ApplyPet(true, new Vector3(
+          local.LocalPetPosition[0], local.LocalPetPosition[1], local.LocalPetPosition[2]),
+          new Quaternion(
+            local.LocalPetRotation[0], local.LocalPetRotation[1], local.LocalPetRotation[2], local.LocalPetRotation[3]));
+      }
+      else if (!LocalPlayer.Instance.IsNullOrDestroyed())
+      {
+        LocalPlayer.Instance.SetPet(false);
+      }
+    }
+
+    private static void UpdateLocalState()
+    {
+      var localPlayer = LocalPlayer.Instance;
+      var originManager = OriginManager.Instance;
+      if (localPlayer.IsNullOrDestroyed() || originManager.IsNullOrDestroyed()) return;
+
+      var position = originManager.GetLocalPosition(localPlayer.transform.position);
+      var rotation = originManager.GetLocalRotation(localPlayer.transform.rotation);
+      EveryoneNative.SetPlayerPose(position, rotation);
+
+      var scaleSigns = localPlayer.transform.lossyScale.ToEveryoneSigns();
+      EveryoneNative.SetLocalScene(
+        UnityHelper.GetScene(),
+        originManager.CurrentOriginId,
+        scaleSigns.X,
+        scaleSigns.Y,
+        scaleSigns.Z);
+    }
+
+    private static void UpdateCameraPose()
+    {
+      var originManager = OriginManager.Instance;
+      if (MainCamera == null || originManager.IsNullOrDestroyed()) return;
+
+      var cameraTransform = MainCamera.transform;
+      GetCameraProjection(MainCamera, out var scaleX, out var scaleY, out var fov);
+      EveryoneNative.SetCameraPose(
+        originManager.GetLocalPosition(cameraTransform.position),
+        originManager.GetLocalRotation(cameraTransform.rotation),
+        scaleX,
+        scaleY,
+        fov);
+    }
+
+    private const float CameraSampleDistance = 1f;
+
+    private static void GetCameraProjection(Camera camera, out float scaleX, out float scaleY, out float fov)
+    {
+      var cameraTransform = camera.transform;
+      var origin = cameraTransform.position;
+      var forward = cameraTransform.forward;
+      var right = cameraTransform.right;
+      var up = cameraTransform.up;
+      var center = origin + forward * CameraSampleDistance;
+
+      var centerPoint = camera.WorldToScreenPoint(center);
+      var rightPoint = camera.WorldToScreenPoint(center + right * CameraSampleDistance);
+      var upPoint = camera.WorldToScreenPoint(center + up * CameraSampleDistance);
+
+      scaleX = rightPoint.x - centerPoint.x;
+      scaleY = upPoint.y - centerPoint.y;
+      if (scaleX <= 0f || scaleY <= 0f)
+      {
+        scaleX = 0f;
+        scaleY = 0f;
+      }
+
+      if (camera.orthographic)
+      {
+        fov = 0f;
+      }
+      else
+      {
+        var verticalRadians = camera.fieldOfView * Mathf.Deg2Rad;
+        fov = 2f * Mathf.Atan(Mathf.Tan(verticalRadians * 0.5f) * camera.aspect);
+      }
+    }
+
+    internal void LateUpdate()
+    {
+      if (!_nativeStarted)
+      {
+        return;
+      }
+
+      UpdateCameraPose();
+    }
+
+    internal void Update()
+    {
+      if (!_nativeStarted)
+      {
+        return;
+      }
+
+      while (EveryoneNative.PollEvent(out var nativeEvent))
+      {
+        MessageHandler.HandleEvent(nativeEvent);
+      }
+
+      SyncRenderFrame();
+
+      if (Time.realtimeSinceStartup - _localStateSendTime > LocalStateSendIntervalSeconds)
+      {
+        UpdateLocalState();
+        _localStateSendTime = Time.realtimeSinceStartup;
+      }
+
+      if (Time.realtimeSinceStartup - _playerObjectCheckTime > PlayerObjectCheckRateSeconds)
+      {
+        CheckForPlayerObject();
+        _playerObjectCheckTime = Time.realtimeSinceStartup;
+      }
+    }
+
+    internal void OnDestroy()
+    {
+      GameSettingsManager.OnSettings -= OnSettings;
+
+      OnApplicationQuit();
+    }
+
+    internal bool quitting;
+
+    internal void OnApplicationQuit()
+    {
+      if (quitting) return;
+      quitting = true;
+
+      EveryoneNative.Shutdown();
+
+      TryDestroy((typeof(Universe).Assembly.GetType("UniverseLib.UniversalBehaviour")
+          .GetProperty("Instance", BindingFlags.Static | BindingFlags.NonPublic)
+          .GetValue(null, null)
+          as Component).gameObject);
+
+      TryDestroy(this.gameObject);
+    }
+
+    internal void TryDestroy(GameObject obj)
+    {
+      try
+      {
+        if (obj)
+          Destroy(obj);
+      }
+      catch { }
+    }
+  }
+}

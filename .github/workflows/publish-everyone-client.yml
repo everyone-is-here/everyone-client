@@ -1,0 +1,87 @@
+name: Publish Everyone Client
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_godot:
+        description: Build the Godot client
+        type: boolean
+        default: true
+      build_unity:
+        description: Build the Unity client
+        type: boolean
+        default: true
+      build_unreal:
+        description: Build the Unreal client
+        type: boolean
+        default: true
+      overwrite_existing_release:
+        description: Overwrite an existing non-draft release with the same tag
+        type: boolean
+        default: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman zip
+
+      - name: Build selected clients
+        env:
+          BUILD_GODOT: ${{ inputs.build_godot }}
+          BUILD_UNITY: ${{ inputs.build_unity }}
+          BUILD_UNREAL: ${{ inputs.build_unreal }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          chmod +x projects/build-client.sh projects/*/build.sh
+
+          targets=()
+          if [[ "$BUILD_GODOT" == "true" ]]; then
+            targets+=(godot)
+          fi
+          if [[ "$BUILD_UNITY" == "true" ]]; then
+            targets+=(unity)
+          fi
+          if [[ "$BUILD_UNREAL" == "true" ]]; then
+            targets+=(unreal)
+          fi
+
+          if [[ ${#targets[@]} -eq 0 ]]; then
+            echo "::error::Select at least one client to build."
+            exit 1
+          fi
+
+          ./projects/build-client.sh "${targets[@]}"
+
+      - name: Publish zips to release repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x projects/publish-client.sh
+
+          if [[ "${{ inputs.overwrite_existing_release }}" == "true" ]]; then
+            ./projects/publish-client.sh --overwrite
+          else
+            ./projects/publish-client.sh
+          fi

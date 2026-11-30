@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <EveryoneVersion>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../VERSION').Trim())</EveryoneVersion>
+    <Version>$(EveryoneVersion)</Version>
+  </PropertyGroup>
+</Project>

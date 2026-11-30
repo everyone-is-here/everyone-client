@@ -1,0 +1,11 @@
+[package]
+name = "everyone-library-godot3"
+version = "0.0.0"
+edition = "2021"
+
+[lib]
+name = "everyone_library_godot3"
+crate-type = ["cdylib"]
+
+[dependencies]
+everyone-library = { path = "../../library" }

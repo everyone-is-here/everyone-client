@@ -1,0 +1,21 @@
+FROM docker.io/library/archlinux:base-devel
+
+RUN pacman -Sy --noconfirm --needed \
+        git \
+        cmake \
+        ninja \
+        clang \
+        lld \
+        llvm \
+        rustup \
+        unzip \
+        ca-certificates \
+        openssh
+
+WORKDIR /work
+
+RUN rustup default stable && \
+    rustup target add x86_64-pc-windows-msvc && \
+    cargo install --locked xwin
+
+ENV PATH="/root/.cargo/bin:${PATH}"

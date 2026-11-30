@@ -1,0 +1,83 @@
+# Build environment for the shared native library.
+#
+# Produces the four artifacts the engine mods package (linux-x86_64, linux-x86,
+# win-x64, win-x86) from one reproducible toolchain:
+#
+#   - host + i686 Linux: gcc/g++-i686-linux-gnu with the i386 multiarch
+#     dev libraries, discovered through pkg-config.
+#   - Windows cross: rustup's gnullvm targets + llvm-mingw.
+#
+# The repo is mounted at /work and projects/library/build.sh is run
+# inside; see the publish-everyone-client workflow.
+FROM docker.io/library/ubuntu:24.04
+
+ARG LLVM_MINGW_VERSION=20260908
+ARG RUST_TARGETS="i686-unknown-linux-gnu x86_64-pc-windows-gnullvm i686-pc-windows-gnullvm"
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PATH=/root/.cargo/bin:${PATH}
+
+# 32-bit Linux games load a 32-bit library, so the i686 build needs the i386
+# multiarch dev packages in addition to the host ones.
+RUN dpkg --add-architecture i386 && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        unzip \
+        xz-utils \
+        zip \
+        build-essential \
+        cmake \
+        pkg-config \
+        gcc-i686-linux-gnu \
+        g++-i686-linux-gnu \
+        libasound2-dev \
+        libasound2-dev:i386 \
+        libgl1-mesa-dev \
+        libgl1-mesa-dev:i386 \
+        libgl-dev:i386 \
+        libglx-dev:i386 \
+        libegl-dev:i386 \
+        libx11-dev \
+        libx11-dev:i386 \
+        libxrandr-dev \
+        libxrandr-dev:i386 \
+        libxinerama-dev \
+        libxinerama-dev:i386 \
+        libxcursor-dev \
+        libxcursor-dev:i386 \
+        libxi-dev \
+        libxi-dev:i386 && \
+    rm -rf /var/lib/apt/lists/*
+
+# Rust plus the cross targets. rustup owns the targets; the distro/Nix rustc is
+# not used here.
+RUN curl -sSf https://sh.rustup.rs \
+        | sh -s -- -y --profile minimal --default-toolchain stable && \
+    rustup target add ${RUST_TARGETS}
+
+# llvm-mingw for the Windows cross builds (LLVM_MINGW_ROOT is read by
+# build.sh and build.rs).
+RUN curl -sSL -o /tmp/llvm-mingw.tar.xz \
+        "https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_VERSION}/llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-22.04-x86_64.tar.xz" && \
+    mkdir -p /opt/llvm-mingw && \
+    tar -xJf /tmp/llvm-mingw.tar.xz -C /opt/llvm-mingw --strip-components=1 && \
+    rm /tmp/llvm-mingw.tar.xz
+ENV LLVM_MINGW_ROOT=/opt/llvm-mingw
+
+# Point pkg-config at the 32-bit .pc files. The build script exports these for
+# the i686 subshell only when EVERYONE_I686_* are set, so the i686 compiler
+# wrapper below supplies the flags.
+ENV EVERYONE_I686_PKG_CONFIG_LIBDIR=/usr/lib/i386-linux-gnu/pkgconfig:/usr/share/pkgconfig
+
+# i686-linux-gnu-gcc has its own sysroot and does not search the multiarch
+# i386 library dir, so wrap it to add the -L. GL/X11 have no pkg-config
+# dependency in the overlay CMake, so this is what lets CMake find them.
+RUN printf '#!/bin/sh\nexec /usr/bin/i686-linux-gnu-gcc -L/usr/lib/i386-linux-gnu "$@"\n' > /usr/local/bin/everyone-i686-cc && \
+    printf '#!/bin/sh\nexec /usr/bin/i686-linux-gnu-g++ -L/usr/lib/i386-linux-gnu "$@"\n' > /usr/local/bin/everyone-i686-cxx && \
+    chmod +x /usr/local/bin/everyone-i686-cc /usr/local/bin/everyone-i686-cxx
+ENV EVERYONE_I686_CC=/usr/local/bin/everyone-i686-cc
+ENV EVERYONE_I686_CXX=/usr/local/bin/everyone-i686-cxx
+
+WORKDIR /work

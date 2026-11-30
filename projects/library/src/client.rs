@@ -1,0 +1,321 @@
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use anyhow::Result;
+use everyone_protocol::codec::OutgoingMessage;
+use everyone_protocol::message_types::{EveryoneCommand, Quaternion, Vector3};
+use everyone_protocol::payloads::{CommandPayload, NoteCreatePayload};
+
+use crate::config::Config;
+use crate::events::{Event, EventQueue};
+use crate::local::LocalState;
+use crate::network;
+use crate::settings::Settings;
+#[cfg(feature = "audio")]
+use crate::voice;
+
+pub const SAMPLE_RATE: u32 = 48_000;
+pub const FRAME_SAMPLES: usize = 960;
+
+pub const MAX_QUEUED_SAMPLES: usize = FRAME_SAMPLES * 25;
+pub const OPUS_MAX_PACKET_SIZE: usize = 4_000;
+
+pub struct Status {
+    connected: AtomicBool,
+}
+
+impl Status {
+    pub const fn new() -> Self {
+        Self {
+            connected: AtomicBool::new(false),
+        }
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.connected.load(Ordering::Acquire)
+    }
+
+    pub fn set_connected(&self, value: bool) {
+        self.connected.store(value, Ordering::Release);
+    }
+}
+
+impl Default for Status {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(Clone)]
+pub struct PlayerRender {
+    pub id: i32,
+    pub position: Vector3,
+    pub rotation: Quaternion,
+    pub name: String,
+    pub origin: i32,
+    pub has_pet: bool,
+    pub render_position: [f32; 3],
+    pub render_rotation: [f32; 4],
+    pub seeded: bool,
+    pub idle: f32,
+}
+
+#[derive(Clone)]
+pub struct NoteRender {
+    pub position: Vector3,
+    pub text: String,
+}
+
+#[derive(Clone, Copy)]
+pub struct PetRender {
+    pub position: [f32; 3],
+    pub rotation: [f32; 4],
+}
+
+const MAX_NOTES: usize = 256;
+
+pub struct Client {
+    pub config: Config,
+    pub settings: Settings,
+    pub local: LocalState,
+    pub events: EventQueue,
+    pub status: Status,
+    pub mic_buffer: std::sync::Mutex<Vec<f32>>,
+    pub outgoing: Mutex<VecDeque<Vec<u8>>>,
+    pub players: Mutex<HashMap<i32, PlayerRender>>,
+    pub pets: Mutex<HashMap<i32, PetRender>>,
+    pub local_has_pet: AtomicBool,
+    pub notes: Mutex<Vec<NoteRender>>,
+    pub render_clock: Mutex<Instant>,
+    #[cfg(feature = "audio")]
+    pub remote_sources: voice::RemoteSources,
+    #[cfg(feature = "audio")]
+    pub(crate) voice_enabled: AtomicBool,
+    #[cfg(feature = "audio")]
+    pub(crate) voice_mic_muted: AtomicBool,
+    #[cfg(feature = "audio")]
+    pub(crate) voice_noise_suppression: AtomicBool,
+    #[cfg(feature = "audio")]
+    pub(crate) voice_thread_running: AtomicBool,
+    #[cfg(feature = "audio")]
+    pub(crate) voice_audio_started: AtomicBool,
+    #[cfg(feature = "audio")]
+    pub(crate) mic: crate::audio::MicManager,
+    shutdown: AtomicBool,
+}
+
+impl Client {
+    pub fn start(config: Config) -> Arc<Self> {
+        let settings = crate::settings::get();
+        let client = Arc::new(Self {
+            config,
+            settings,
+            local: LocalState::new(),
+            events: EventQueue::default(),
+            status: Status::new(),
+            mic_buffer: std::sync::Mutex::new(Vec::new()),
+            outgoing: Mutex::new(VecDeque::new()),
+            players: Mutex::new(HashMap::new()),
+            pets: Mutex::new(HashMap::new()),
+            local_has_pet: AtomicBool::new(false),
+            notes: Mutex::new(Vec::new()),
+            render_clock: Mutex::new(Instant::now()),
+            #[cfg(feature = "audio")]
+            remote_sources: voice::remote_sources(),
+            #[cfg(feature = "audio")]
+            voice_enabled: AtomicBool::new(false),
+            #[cfg(feature = "audio")]
+            voice_mic_muted: AtomicBool::new(false),
+            #[cfg(feature = "audio")]
+            voice_noise_suppression: AtomicBool::new(true),
+            #[cfg(feature = "audio")]
+            voice_thread_running: AtomicBool::new(false),
+            #[cfg(feature = "audio")]
+            voice_audio_started: AtomicBool::new(false),
+            #[cfg(feature = "audio")]
+            mic: crate::audio::MicManager::new(),
+            shutdown: AtomicBool::new(false),
+        });
+
+        client.local.set_base_scale(client.settings.base_scale);
+
+        network::spawn(Arc::clone(&client));
+
+        #[cfg(feature = "overlay")]
+        {
+            crate::overlay::start(Arc::clone(&client));
+        }
+
+        client
+    }
+
+    pub fn is_shutdown(&self) -> bool {
+        self.shutdown.load(Ordering::Acquire)
+    }
+
+    pub fn poll_event(&self) -> Option<Event> {
+        self.events.pop()
+    }
+
+    pub fn is_connected(&self) -> bool {
+        self.status.is_connected()
+    }
+
+    pub fn send_note(&self, text: &str) -> Result<()> {
+        if text.is_empty() || text.len() > everyone_protocol::MAX_NOTE_LENGTH {
+            return Ok(());
+        }
+        let message = OutgoingMessage::from_payload(&NoteCreatePayload {
+            text: text.to_string(),
+        })?;
+        push_message(self, message);
+        Ok(())
+    }
+
+    pub fn send_command(&self, command: EveryoneCommand) -> Result<()> {
+        let message = OutgoingMessage::from_payload(&CommandPayload { command })?;
+        push_message(self, message);
+        Ok(())
+    }
+
+    pub fn set_player(
+        &self,
+        player_id: i32,
+        name: String,
+        position: Vector3,
+        rotation: Quaternion,
+        origin: i32,
+        has_pet: bool,
+    ) {
+        let mut players = self
+            .players
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match players.get_mut(&player_id) {
+            Some(player) => {
+                player.position = position;
+                player.rotation = rotation;
+                player.origin = origin;
+                player.has_pet = has_pet;
+                player.idle = 0.0;
+                if !name.is_empty() {
+                    player.name = name;
+                }
+            }
+            None => {
+                players.insert(
+                    player_id,
+                    PlayerRender {
+                        id: player_id,
+                        position,
+                        rotation,
+                        name,
+                        origin,
+                        has_pet,
+                        render_position: [position.x, position.y, position.z],
+                        render_rotation: [rotation.x, rotation.y, rotation.z, rotation.w],
+                        seeded: false,
+                        idle: 0.0,
+                    },
+                );
+            }
+        }
+    }
+
+    pub fn advance_render(&self) {
+        crate::render::advance(self);
+    }
+
+    pub fn remove_player(&self, player_id: i32) {
+        self.players
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&player_id);
+    }
+
+    pub fn clear_players(&self) {
+        self.players
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        self.clear_pets();
+    }
+
+    pub fn clear_pets(&self) {
+        self.pets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
+    pub fn local_has_pet(&self) -> bool {
+        self.local_has_pet.load(Ordering::Acquire)
+    }
+
+    pub fn set_local_has_pet(&self, value: bool) {
+        let previous = self.local_has_pet.swap(value, Ordering::Release);
+        if value && !previous {
+            log::info!("local player has a pet");
+        }
+    }
+
+    pub fn players(&self) -> Vec<PlayerRender> {
+        self.players
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect()
+    }
+
+    pub fn add_note(&self, position: Vector3, text: String) {
+        let mut notes = self
+            .notes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if notes.len() >= MAX_NOTES {
+            notes.remove(0);
+        }
+        notes.push(NoteRender { position, text });
+    }
+
+    pub fn clear_notes(&self) {
+        self.notes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
+    pub fn notes(&self) -> Vec<NoteRender> {
+        self.notes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn take_outgoing(&self) -> Vec<Vec<u8>> {
+        let mut queue = self
+            .outgoing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        queue.drain(..).collect()
+    }
+
+    pub fn shutdown(&self) {
+        self.shutdown.store(true, Ordering::Release);
+    }
+}
+
+fn push_message(client: &Client, message: OutgoingMessage) {
+    let mut queue = client
+        .outgoing
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // If the network is down, new input wins over stale.
+    if queue.len() >= 256 {
+        queue.pop_front();
+    }
+    queue.push_back(message.as_slice().to_vec());
+}

@@ -1,0 +1,4 @@
+# Nothing is COPYed into the builder image; the repo is bind-mounted at run time.
+# Keep the build context clean anyway so podman doesn't scan Rust build output.
+target/
+builds/

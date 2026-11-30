@@ -1,0 +1,310 @@
+use anyhow::{Result, anyhow};
+
+use crate::{
+    codec::{IncomingMessage, OutgoingMessage},
+    message_types::{Bool3, EveryoneCommand, MessageType, Quaternion, Vector3},
+};
+
+pub trait MessageDecode: Sized {
+    const TYPE: MessageType;
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self>;
+}
+
+pub trait MessageEncode {
+    const TYPE: MessageType;
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()>;
+
+    fn to_outgoing_message(&self) -> Result<OutgoingMessage> {
+        let mut message = OutgoingMessage::start(Self::TYPE)?;
+        self.encode_body(&mut message)?;
+        Ok(message)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PlayerJoinPayload {
+    pub game_name: String,
+    pub oauth_token: String,
+}
+
+impl MessageDecode for PlayerJoinPayload {
+    const TYPE: MessageType = MessageType::PlayerJoin;
+
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
+        Ok(Self {
+            game_name: message.read_string()?,
+            oauth_token: message.read_string()?,
+        })
+    }
+}
+
+impl MessageEncode for PlayerJoinPayload {
+    const TYPE: MessageType = MessageType::PlayerJoin;
+
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_string(&self.game_name)?;
+        message.add_string(&self.oauth_token)?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PlayerUpdatePayload {
+    pub scene: i32,
+    pub position: Vector3,
+    pub rotation: Quaternion,
+    pub scale_signs: Bool3,
+    pub origin: i32,
+}
+
+impl MessageDecode for PlayerUpdatePayload {
+    const TYPE: MessageType = MessageType::PlayerUpdate;
+
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
+        Ok(Self {
+            scene: message.read_i32()?,
+            position: message.read_vector3()?,
+            rotation: message.read_quaternion()?,
+            scale_signs: message.read_bool3()?,
+            origin: message.read_i32()?,
+        })
+    }
+}
+
+impl MessageEncode for PlayerUpdatePayload {
+    const TYPE: MessageType = MessageType::PlayerUpdate;
+
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_i32(self.scene)?;
+        message.add_vector3(self.position)?;
+        message.add_quaternion(self.rotation)?;
+        message.add_bool3(self.scale_signs)?;
+        message.add_i32(self.origin)?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PlayerInfoRequestPayload {
+    pub other_player_id: i32,
+}
+
+impl MessageDecode for PlayerInfoRequestPayload {
+    const TYPE: MessageType = MessageType::PlayerInfoRequest;
+
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
+        Ok(Self {
+            other_player_id: message.read_i32()?,
+        })
+    }
+}
+
+impl MessageEncode for PlayerInfoRequestPayload {
+    const TYPE: MessageType = MessageType::PlayerInfoRequest;
+
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_i32(self.other_player_id)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct NoteCreatePayload {
+    pub text: String,
+}
+
+impl MessageDecode for NoteCreatePayload {
+    const TYPE: MessageType = MessageType::Note;
+
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
+        Ok(Self {
+            text: message.read_string()?,
+        })
+    }
+}
+
+impl MessageEncode for NoteCreatePayload {
+    const TYPE: MessageType = MessageType::Note;
+
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_string(&self.text)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CommandPayload {
+    pub command: EveryoneCommand,
+}
+
+impl MessageDecode for CommandPayload {
+    const TYPE: MessageType = MessageType::Command;
+
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
+        let value = message.read_i32()?;
+        let command =
+            EveryoneCommand::try_from(value).map_err(|_| anyhow!("invalid command id {value}"))?;
+        Ok(Self { command })
+    }
+}
+
+impl MessageEncode for CommandPayload {
+    const TYPE: MessageType = MessageType::Command;
+
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_i32(self.command as i32)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CollectibleTouchedPayload {
+    pub collectible_id: i32,
+}
+
+impl MessageDecode for CollectibleTouchedPayload {
+    const TYPE: MessageType = MessageType::CollectibleTouched;
+
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
+        Ok(Self {
+            collectible_id: message.read_i32()?,
+        })
+    }
+}
+
+impl MessageEncode for CollectibleTouchedPayload {
+    const TYPE: MessageType = MessageType::CollectibleTouched;
+
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_i32(self.collectible_id)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PlayerJoinBroadcastPayload {
+    pub player_id: i32,
+    pub player_name: String,
+}
+
+impl MessageEncode for PlayerJoinBroadcastPayload {
+    const TYPE: MessageType = MessageType::PlayerJoin;
+
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_i32(self.player_id)?;
+        message.add_string(&self.player_name)?;
+        Ok(())
+    }
+}
+
+impl MessageDecode for PlayerJoinBroadcastPayload {
+    const TYPE: MessageType = MessageType::PlayerJoin;
+
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
+        Ok(Self {
+            player_id: message.read_i32()?,
+            player_name: message.read_string()?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct PlayerUpdateBroadcastPayload {
+    pub player_id: i32,
+    pub scene: i32,
+    pub position: Vector3,
+    pub rotation: Quaternion,
+    pub scale_signs: Bool3,
+    pub origin: i32,
+    pub has_pet: bool,
+}
+
+impl MessageEncode for PlayerUpdateBroadcastPayload {
+    const TYPE: MessageType = MessageType::PlayerUpdate;
+
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_i32(self.player_id)?;
+        message.add_i32(self.scene)?;
+        message.add_vector3(self.position)?;
+        message.add_quaternion(self.rotation)?;
+        message.add_bool3(self.scale_signs)?;
+        message.add_i32(self.origin)?;
+        message.add_bool(self.has_pet)?;
+        Ok(())
+    }
+}
+
+impl MessageDecode for PlayerUpdateBroadcastPayload {
+    const TYPE: MessageType = MessageType::PlayerUpdate;
+
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
+        Ok(Self {
+            player_id: message.read_i32()?,
+            scene: message.read_i32()?,
+            position: message.read_vector3()?,
+            rotation: message.read_quaternion()?,
+            scale_signs: message.read_bool3()?,
+            origin: message.read_i32()?,
+            has_pet: message.read_bool()?,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct NoteBroadcastPayload {
+    pub player_name: String,
+    pub position: Vector3,
+    pub text: String,
+    pub origin: i32,
+}
+
+impl MessageEncode for NoteBroadcastPayload {
+    const TYPE: MessageType = MessageType::Note;
+
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_string(&self.player_name)?;
+        message.add_vector3(self.position)?;
+        message.add_string(&self.text)?;
+        message.add_i32(self.origin)?;
+        Ok(())
+    }
+}
+
+impl MessageDecode for NoteBroadcastPayload {
+    const TYPE: MessageType = MessageType::Note;
+
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
+        Ok(Self {
+            player_name: message.read_string()?,
+            position: message.read_vector3()?,
+            text: message.read_string()?,
+            origin: message.read_i32()?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CollectibleNearbyPayload {
+    pub collectible_id: i32,
+    pub position: Vector3,
+    pub origin: i32,
+}
+
+impl MessageEncode for CollectibleNearbyPayload {
+    const TYPE: MessageType = MessageType::CollectibleNearby;
+
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_i32(self.collectible_id)?;
+        message.add_vector3(self.position)?;
+        message.add_i32(self.origin)?;
+        Ok(())
+    }
+}
+
+impl MessageDecode for CollectibleNearbyPayload {
+    const TYPE: MessageType = MessageType::CollectibleNearby;
+
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
+        Ok(Self {
+            collectible_id: message.read_i32()?,
+            position: message.read_vector3()?,
+            origin: message.read_i32()?,
+        })
+    }
+}

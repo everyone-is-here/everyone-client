@@ -1,0 +1,32 @@
+# Build outputs
+build/
+build-local/
+Builds/
+dist/
+cmake-build-*/
+
+# Local dependency checkout (no submodules for now)
+external/
+
+# Tool/cache artifacts
+.cache/
+.xwin/
+.xwin-cache/
+
+# Generated/binary artifacts
+*.dll
+*.lib
+*.pdb
+*.obj
+*.o
+*.so
+*.a
+
+# Logs and temp files
+*.log
+*.tmp
+
+# Editor/OS
+.vscode/
+.idea/
+.DS_Store

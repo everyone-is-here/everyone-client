@@ -1,0 +1,44 @@
+{
+  "id": "everyone-unity-mono-local",
+  "title": "Everyone Local",
+  "author": "Raicuparta",
+  "website": "https://github.com/Raicuparta/everyone-client",
+  "description": "Mono version. Work in progress! F3 to chat.",
+  "engine": "Unity",
+  "unityBackend": "Mono",
+  "tags": ["everyone"],
+  "requiredDependencies": [
+    {
+      "tag": "bepinex"
+    }
+  ],
+  "optionalDependencies": [
+    {
+      "tag": "everyone-config"
+    }
+  ],
+  "install": {
+    "installKind": "PerGame",
+    "extract": [
+      {
+        "source": "plugins",
+        "destination": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-mono"
+      }
+    ]
+  },
+  "paths": [
+    {
+      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-mono",
+      "type": "Folder"
+    },
+    {
+      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/config/raicuparta.everyone.json",
+      "type": "File"
+    },
+    {
+      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/LogOutput.log",
+      "type": "File"
+    }
+  ],
+  "hash": "{{HASH}}"
+}

@@ -1,0 +1,36 @@
+{
+  "id": "everyone-unreal-local",
+  "title": "Everyone Local",
+  "author": "Raicuparta",
+  "website": "https://github.com/Raicuparta/everyone-client",
+  "description": "Unreal version. Work in progress! F3 to chat.",
+  "engine": "Unreal",
+  "tags": ["everyone"],
+  "requiredDependencies": [
+    {
+      "modId": "ue4ss"
+    }
+  ],
+  "install": {
+    "installKind": "PerGame",
+    "extract": [
+      {
+        "source": "dlls",
+        "destination": "{{GameInstalledModsPath}}/ue4ss/Mods/everyone-ue/dlls"
+      }
+    ],
+    "write": [
+      {
+        "content": "",
+        "destination": "{{GameInstalledModsPath}}/ue4ss/Mods/everyone-ue/enabled.txt"
+      }
+    ]
+  },
+  "paths": [
+    {
+      "path": "{{GameInstalledModsPath}}/ue4ss/Mods/everyone-ue",
+      "type": "Folder"
+    }
+  ],
+  "hash": "{{HASH}}"
+}

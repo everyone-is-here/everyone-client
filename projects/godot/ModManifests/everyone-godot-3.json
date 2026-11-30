@@ -1,0 +1,50 @@
+{
+  "id": "everyone-godot-3-local",
+  "title": "Everyone Local",
+  "author": "Raicuparta",
+  "website": "https://github.com/Raicuparta/everyone-client",
+  "description": "Godot 3 version. Work in progress! F3 to chat.",
+  "engine": "Godot",
+  "tags": ["everyone"],
+  "engineVersionRange": {
+    "minimum": { "major": 3 },
+    "maximum": { "major": 3 }
+  },
+  "requiredDependencies": [
+    {
+      "tag": "godot-loader"
+    }
+  ],
+  "install": {
+    "installKind": "PerGame",
+    "extract": [
+      {
+        "source": "everyone-3.gd",
+        "destination": "{{GameInstalledModsPath}}/godot-loader-3/mods/everyone/everyone-3.gd"
+      },
+      {
+        "source": "native/win-x64/everyone_library_godot3.dll",
+        "destination": "{{GameInstalledModsPath}}/godot-loader-3/mods/everyone/native/win-x64/everyone_library_godot3.dll"
+      },
+      {
+        "source": "native/win-x86/everyone_library_godot3.dll",
+        "destination": "{{GameInstalledModsPath}}/godot-loader-3/mods/everyone/native/win-x86/everyone_library_godot3.dll"
+      },
+      {
+        "source": "native/linux-x86_64/libeveryone_library_godot3.so",
+        "destination": "{{GameInstalledModsPath}}/godot-loader-3/mods/everyone/native/linux-x86_64/libeveryone_library_godot3.so"
+      },
+      {
+        "source": "native/linux-x86/libeveryone_library_godot3.so",
+        "destination": "{{GameInstalledModsPath}}/godot-loader-3/mods/everyone/native/linux-x86/libeveryone_library_godot3.so"
+      }
+    ]
+  },
+  "paths": [
+    {
+      "path": "{{GameInstalledModsPath}}/godot-loader-3/mods/everyone",
+      "type": "Folder"
+    }
+  ],
+  "hash": "{{HASH}}"
+}

@@ -1,0 +1,431 @@
+use std::time::Instant;
+
+use crate::client::{Client, PetRender};
+use crate::spatial::Transform;
+
+const SMOOTH_TIME: f32 = 0.2;
+const IDLE_TIMEOUT: f32 = 1.0;
+const PET_OFFSET: f32 = 0.2;
+const PET_MIN_DISTANCE: f32 = 1.0;
+const PET_SPEED: f32 = 1.0;
+const PET_ROTATION_SPEED: f32 = 3.0;
+pub const NOTE_REVEAL_DISTANCE: f32 = 1.0;
+
+pub struct FramePlayer {
+    pub id: i32,
+    pub name: String,
+    pub position: [f32; 3],
+    pub rotation: [f32; 4],
+    pub origin: i32,
+    pub has_pet: bool,
+    pub pet_position: [f32; 3],
+    pub pet_rotation: [f32; 4],
+}
+
+pub struct FrameNote {
+    pub position: [f32; 3],
+    pub rotation: [f32; 4],
+    pub text: String,
+    pub revealed: bool,
+}
+
+pub struct Frame {
+    pub camera: Option<(Transform, [f32; 3])>,
+    pub players: Vec<FramePlayer>,
+    pub local_pet: Option<PetRender>,
+    pub local_has_pet: bool,
+    pub notes: Vec<FrameNote>,
+}
+
+pub fn advance(client: &Client) {
+    let dt = {
+        let mut last = client
+            .render_clock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = Instant::now();
+        let dt = now.duration_since(*last).as_secs_f32();
+        *last = now;
+        dt.clamp(0.0, 0.1)
+    };
+
+    advance_players(client, dt);
+    advance_pets(client, dt);
+}
+
+fn advance_players(client: &Client, dt: f32) {
+    let mut players = client
+        .players
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let weight = 1.0 - (-dt / SMOOTH_TIME).exp();
+
+    for player in players.values_mut() {
+        player.idle += dt;
+
+        let target_position = [player.position.x, player.position.y, player.position.z];
+        let target_rotation = [
+            player.rotation.x,
+            player.rotation.y,
+            player.rotation.z,
+            player.rotation.w,
+        ];
+
+        if !player.seeded {
+            player.render_position = target_position;
+            player.render_rotation = target_rotation;
+            player.seeded = true;
+            continue;
+        }
+
+        for axis in 0..3 {
+            player.render_position[axis] +=
+                (target_position[axis] - player.render_position[axis]) * weight;
+        }
+        player.render_rotation = nlerp(player.render_rotation, target_rotation, weight);
+    }
+}
+
+fn advance_pets(client: &Client, dt: f32) {
+    let (right_axis, up_axis, forward_axis) = client.local.engine_axes();
+    let up = up_axis;
+    let local_pet = client.local_has_pet();
+    let players = client.players();
+
+    let mut pets = client
+        .pets
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+
+    pets.retain(|id, _| {
+        if *id == -1 {
+            return local_pet;
+        }
+        players
+            .iter()
+            .any(|player| player.id == *id && player.has_pet && player.idle <= IDLE_TIMEOUT)
+    });
+
+    for player in &players {
+        if !player.has_pet || player.idle > IDLE_TIMEOUT {
+            continue;
+        }
+        let owner = player.render_position;
+        let pet = pets.entry(player.id).or_insert(PetRender {
+            position: owner,
+            rotation: [0.0, 0.0, 0.0, 1.0],
+        });
+        *pet = pet_step(*pet, owner, up, right_axis, up_axis, forward_axis, dt);
+    }
+
+    if local_pet && client.local.has_transform() {
+        let position = client.local.position();
+        let rotation = client.local.rotation();
+        let owner = offset_position(
+            [position.x, position.y, position.z],
+            [rotation.x, rotation.y, rotation.z, rotation.w],
+            client.settings.remote_player.position_offset,
+            1.0 / client.local.units_per_meter(),
+        );
+        let pet = pets.entry(-1).or_insert(PetRender {
+            position: owner,
+            rotation: [0.0, 0.0, 0.0, 1.0],
+        });
+        *pet = pet_step(*pet, owner, up, right_axis, up_axis, forward_axis, dt);
+    }
+}
+
+pub fn frame(client: &Client) -> Frame {
+    let camera = client.local.camera().map(|(transform, projection)| {
+        (
+            Transform {
+                position: transform.position,
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                right_axis: transform.right_axis,
+                forward_axis: transform.forward_axis,
+                up_axis: transform.up_axis,
+            },
+            projection,
+        )
+    });
+
+    let players = client.players();
+    let pets = client
+        .pets
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+
+    let inv_units = 1.0 / client.local.units_per_meter();
+    let remote_offset = client.settings.remote_player.position_offset;
+    let remote_euler = client.settings.remote_player.euler_angles_offset;
+    let note_offset = client.settings.note.position_offset;
+    let note_euler = client.settings.note.euler_angles_offset;
+
+    let frame_players = players
+        .iter()
+        .filter(|player| player.idle <= IDLE_TIMEOUT)
+        .map(|player| {
+            let (position, rotation) = apply_offset(
+                player.render_position,
+                player.render_rotation,
+                remote_offset,
+                remote_euler,
+                inv_units,
+            );
+            let pet = pets.get(&player.id).copied().unwrap_or(PetRender {
+                position: [0.0; 3],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+            });
+            FramePlayer {
+                id: player.id,
+                name: player.name.clone(),
+                position,
+                rotation,
+                origin: player.origin,
+                has_pet: player.has_pet,
+                pet_position: add(
+                    pet.position,
+                    offset_delta(player.render_rotation, remote_offset, inv_units),
+                ),
+                pet_rotation: pet.rotation,
+            }
+        })
+        .collect();
+
+    let local_has_pet = client.local_has_pet();
+    let local_pet = pets.get(&-1).copied();
+
+    let listener_position = client
+        .local
+        .listener_transform()
+        .map(|transform| transform.position)
+        .unwrap_or_else(|| {
+            let position = client.local.position();
+            [position.x, position.y, position.z]
+        });
+
+    let notes = client
+        .notes()
+        .into_iter()
+        .map(|note| {
+            let position = [note.position.x, note.position.y, note.position.z];
+            let offset_position = [
+                position[0] + note_offset[0] * inv_units,
+                position[1] + note_offset[1] * inv_units,
+                position[2] + note_offset[2] * inv_units,
+            ];
+            let dx = offset_position[0] - listener_position[0];
+            let dy = offset_position[1] - listener_position[1];
+            let dz = offset_position[2] - listener_position[2];
+            let distance = (dx * dx + dy * dy + dz * dz).sqrt();
+            FrameNote {
+                position: offset_position,
+                rotation: euler_to_quaternion(note_euler),
+                text: note.text,
+                revealed: distance < NOTE_REVEAL_DISTANCE,
+            }
+        })
+        .collect();
+
+    Frame {
+        camera,
+        players: frame_players,
+        local_pet,
+        local_has_pet,
+        notes,
+    }
+}
+
+fn nlerp(from: [f32; 4], to: [f32; 4], weight: f32) -> [f32; 4] {
+    let dot = from[0] * to[0] + from[1] * to[1] + from[2] * to[2] + from[3] * to[3];
+    let target = if dot < 0.0 {
+        [-to[0], -to[1], -to[2], -to[3]]
+    } else {
+        to
+    };
+
+    let mut result = [0.0; 4];
+    for index in 0..4 {
+        result[index] = from[index] + (target[index] - from[index]) * weight;
+    }
+
+    let length = (result[0] * result[0]
+        + result[1] * result[1]
+        + result[2] * result[2]
+        + result[3] * result[3])
+        .sqrt();
+    if length <= f32::EPSILON {
+        return [0.0, 0.0, 0.0, 1.0];
+    }
+
+    [
+        result[0] / length,
+        result[1] / length,
+        result[2] / length,
+        result[3] / length,
+    ]
+}
+
+fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn offset_delta(rotation: [f32; 4], offset: [f32; 3], inv_units: f32) -> [f32; 3] {
+    rotate_vector(
+        rotation,
+        [
+            offset[0] * inv_units,
+            offset[1] * inv_units,
+            offset[2] * inv_units,
+        ],
+    )
+}
+
+fn offset_position(
+    position: [f32; 3],
+    rotation: [f32; 4],
+    offset: [f32; 3],
+    inv_units: f32,
+) -> [f32; 3] {
+    add(position, offset_delta(rotation, offset, inv_units))
+}
+
+fn apply_offset(
+    position: [f32; 3],
+    rotation: [f32; 4],
+    offset: [f32; 3],
+    euler: [f32; 3],
+    inv_units: f32,
+) -> ([f32; 3], [f32; 4]) {
+    (
+        offset_position(position, rotation, offset, inv_units),
+        quaternion_multiply(rotation, euler_to_quaternion(euler)),
+    )
+}
+
+fn quaternion_multiply(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+    ]
+}
+
+fn rotate_vector(rotation: [f32; 4], vector: [f32; 3]) -> [f32; 3] {
+    let [x, y, z, w] = rotation;
+    let u = [x, y, z];
+    let uv = cross(u, vector);
+    let uuv = cross(u, uv);
+    [
+        vector[0] + 2.0 * (w * uv[0] + uuv[0]),
+        vector[1] + 2.0 * (w * uv[1] + uuv[1]),
+        vector[2] + 2.0 * (w * uv[2] + uuv[2]),
+    ]
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+pub(crate) fn euler_to_quaternion(euler: [f32; 3]) -> [f32; 4] {
+    let to_radians = std::f32::consts::PI / 180.0;
+    let (half_x, half_y, half_z) = (
+        euler[0] * to_radians * 0.5,
+        euler[1] * to_radians * 0.5,
+        euler[2] * to_radians * 0.5,
+    );
+    let (sin_x, cos_x) = half_x.sin_cos();
+    let (sin_y, cos_y) = half_y.sin_cos();
+    let (sin_z, cos_z) = half_z.sin_cos();
+
+    quaternion_multiply(
+        quaternion_multiply([0.0, sin_y, 0.0, cos_y], [sin_x, 0.0, 0.0, cos_x]),
+        [0.0, 0.0, sin_z, cos_z],
+    )
+}
+
+fn pet_step(
+    current: PetRender,
+    owner: [f32; 3],
+    up: [f32; 3],
+    right_axis: [f32; 3],
+    up_axis: [f32; 3],
+    forward_axis: [f32; 3],
+    dt: f32,
+) -> PetRender {
+    let center = [
+        owner[0] - up[0] * PET_OFFSET,
+        owner[1] - up[1] * PET_OFFSET,
+        owner[2] - up[2] * PET_OFFSET,
+    ];
+    let target = closest_point_on_circle(current.position, center, up, PET_MIN_DISTANCE);
+    let factor = (PET_SPEED * dt).clamp(0.0, 1.0);
+    let position = [
+        current.position[0] + (target[0] - current.position[0]) * factor,
+        current.position[1] + (target[1] - current.position[1]) * factor,
+        current.position[2] + (target[2] - current.position[2]) * factor,
+    ];
+
+    let forward = [
+        owner[0] - position[0],
+        owner[1] - position[1],
+        owner[2] - position[2],
+    ];
+    let rotation = if forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2]
+        > 0.0001
+    {
+        let target = crate::spatial::look_rotation(forward, up, right_axis, up_axis, forward_axis);
+        nlerp(current.rotation, target, (PET_ROTATION_SPEED * dt).clamp(0.0, 1.0))
+    } else {
+        current.rotation
+    };
+
+    PetRender { position, rotation }
+}
+
+fn closest_point_on_circle(
+    point: [f32; 3],
+    center: [f32; 3],
+    normal: [f32; 3],
+    radius: f32,
+) -> [f32; 3] {
+    let translated = [
+        point[0] - center[0],
+        point[1] - center[1],
+        point[2] - center[2],
+    ];
+    let dot = normal[0] * translated[0] + normal[1] * translated[1] + normal[2] * translated[2];
+    let mut projected = [
+        translated[0] - normal[0] * dot,
+        translated[1] - normal[1] * dot,
+        translated[2] - normal[2] * dot,
+    ];
+    let mut length =
+        (projected[0] * projected[0] + projected[1] * projected[1] + projected[2] * projected[2])
+            .sqrt();
+    if length <= f32::EPSILON {
+        projected = if normal[0].abs() < normal[1].abs() {
+            [normal[1], -normal[0], 0.0]
+        } else {
+            [0.0, normal[2], -normal[1]]
+        };
+        length =
+            (projected[0] * projected[0] + projected[1] * projected[1] + projected[2] * projected[2])
+                .sqrt();
+        if length <= f32::EPSILON {
+            return center;
+        }
+    }
+
+    [
+        center[0] + projected[0] / length * radius,
+        center[1] + projected[1] / length * radius,
+        center[2] + projected[2] / length * radius,
+    ]
+}

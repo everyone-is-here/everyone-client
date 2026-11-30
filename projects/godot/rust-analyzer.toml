@@ -1,0 +1,14 @@
+# rust-analyzer only.
+#
+# gdext's `#[godot_api]`/`#[func]` macros expand to code that current
+# rust-analyzer mis-typechecks ("expected &[&str], found &[&str; N]" on the
+# attribute), even though rustc and clippy are happy. See gdext issues #691 and
+# #490.
+#
+# To avoid the false positive without disabling any diagnostic, we let
+# rust-analyzer define `cfg(rust_analyzer)` and have the Godot 4 binding compile
+# its gdext attributes out under that cfg (see godot-4/src/lib.rs). The real
+# methods are then analysed as plain inherent methods, and the real compiler
+# (which never sets this cfg) still registers them with Godot.
+[cargo]
+cfgs = ["debug_assertions", "rust_analyzer"]

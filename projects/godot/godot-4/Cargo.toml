@@ -1,0 +1,15 @@
+[package]
+name = "everyone-library-godot4"
+version = "0.0.0"
+edition = "2021"
+
+[lib]
+name = "everyone_library_godot4"
+crate-type = ["cdylib"]
+
+[dependencies]
+# `api-4-3` must match `compatibility_minimum` in everyone_library.gdextension or
+# gdext refuses to load.
+godot = { version = "0.5.5", features = ["api-4-3"] }
+everyone-library = { path = "../../library" }
+log = "0.4"
