@@ -25,6 +25,7 @@ pub trait MessageEncode {
 pub struct PlayerJoinPayload {
     pub game_name: String,
     pub oauth_token: String,
+    pub client_version: String,
 }
 
 impl MessageDecode for PlayerJoinPayload {
@@ -34,6 +35,7 @@ impl MessageDecode for PlayerJoinPayload {
         Ok(Self {
             game_name: message.read_string()?,
             oauth_token: message.read_string()?,
+            client_version: message.read_string()?,
         })
     }
 }
@@ -44,6 +46,7 @@ impl MessageEncode for PlayerJoinPayload {
     fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
         message.add_string(&self.game_name)?;
         message.add_string(&self.oauth_token)?;
+        message.add_string(&self.client_version)?;
         Ok(())
     }
 }

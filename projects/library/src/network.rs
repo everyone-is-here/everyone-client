@@ -260,6 +260,7 @@ fn send_player_join(stream: &mut TcpStream, game_name: &str, token: &str) -> Res
     let message = OutgoingMessage::from_payload(&PlayerJoinPayload {
         game_name: game_name.to_string(),
         oauth_token: token.to_string(),
+        client_version: crate::VERSION.to_string(),
     })?;
     write_frame(stream, message.as_slice())
 }
