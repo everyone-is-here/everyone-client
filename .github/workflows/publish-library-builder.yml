@@ -1,0 +1,33 @@
+name: Publish Library Builder
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+
+      - name: Log in to GHCR
+        run: |
+          echo "${{ github.token }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and publish builder image
+        env:
+          IMAGE: ghcr.io/everyone-is-here/everyone-library-builder:latest
+        run: |
+          podman build --network=host -t "$IMAGE" -f projects/library/Containerfile projects/library
+          podman push "$IMAGE"

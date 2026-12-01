@@ -20,8 +20,8 @@ ENV PATH=/root/.cargo/bin:${PATH}
 # 32-bit Linux games load a 32-bit library, so the i686 build needs the i386
 # multiarch dev packages in addition to the host ones.
 RUN dpkg --add-architecture i386 && \
-    apt-get update && \
-    apt-get install -y --no-install-recommends \
+    apt-get -o Acquire::Retries=5 update && \
+    apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
         ca-certificates \
         curl \
         unzip \

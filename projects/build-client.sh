@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-CONTAINER_IMAGE="everyone-library-builder"
+CONTAINER_IMAGE="${EVERYONE_LIBRARY_IMAGE:-everyone-library-builder}"
 CONTAINERFILE="projects/library/Containerfile"
 RAI_PAL_LOCAL_MODS="${RAI_PAL_LOCAL_MODS:-$HOME/.local/share/rai-pal/local-mods}"
 
@@ -61,7 +61,11 @@ if ! command -v podman >/dev/null 2>&1; then
 fi
 
 build_native_image() {
-    podman build -t "$CONTAINER_IMAGE" -f "$CONTAINERFILE" projects/library
+    if [[ -n "${EVERYONE_LIBRARY_IMAGE:-}" ]]; then
+        podman pull "$CONTAINER_IMAGE"
+    else
+        podman build -t "$CONTAINER_IMAGE" -f "$CONTAINERFILE" projects/library
+    fi
 }
 
 run_in_native_image() {

@@ -53,6 +53,7 @@ jobs:
           BUILD_GODOT: ${{ inputs.build_godot }}
           BUILD_UNITY: ${{ inputs.build_unity }}
           BUILD_UNREAL: ${{ inputs.build_unreal }}
+          EVERYONE_LIBRARY_IMAGE: ghcr.io/everyone-is-here/everyone-library-builder:latest
           EVERYONE_UNREAL_IMAGE: ghcr.io/everyone-is-here/everyone-unreal-builder:latest
         shell: bash
         run: |
