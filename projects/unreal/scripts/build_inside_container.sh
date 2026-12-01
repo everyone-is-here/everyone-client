@@ -5,7 +5,7 @@ PROJECT_ROOT="/work"
 UE4SS_DIR="${PROJECT_ROOT}/external/RE-UE4SS"
 BUILD_DIR="${PROJECT_ROOT}/build"
 PACKAGE_DIR="${PROJECT_ROOT}/build/package"
-XWIN_DIR="${PROJECT_ROOT}/.xwin"
+XWIN_DIR="${EVERYONE_XWIN_DIR:-${PROJECT_ROOT}/.xwin}"
 MOD_NAME="EveryoneClient"
 
 if [ -f "/opt/RE-UE4SS/CMakeLists.txt" ]; then

@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DIST_DIR="$SCRIPT_DIR/dist"
-IMAGE_TAG="localhost/ue4ss-mod-builder:latest"
+IMAGE_TAG="${EVERYONE_UNREAL_IMAGE:-localhost/ue4ss-mod-builder:latest}"
 MOD_NAME="EveryoneClient"
 NATIVE_CLIENT_DLL="$SCRIPT_DIR/../library/builds/win-x64/everyone_library.dll"
 UE4SS_DIR="$SCRIPT_DIR/external/RE-UE4SS"
@@ -18,10 +18,14 @@ if ! command -v podman >/dev/null 2>&1; then
     exit 1
 fi
 
-"$SCRIPT_DIR/scripts/prepare-ue4ss.sh" "$UE4SS_DIR"
+if [[ -n "${EVERYONE_UNREAL_IMAGE:-}" ]]; then
+    podman pull "$IMAGE_TAG"
+else
+    "$SCRIPT_DIR/scripts/prepare-ue4ss.sh" "$UE4SS_DIR"
 
-if ! podman image exists "$IMAGE_TAG"; then
-    podman build -t "$IMAGE_TAG" -f "$SCRIPT_DIR/Containerfile" "$SCRIPT_DIR"
+    if ! podman image exists "$IMAGE_TAG"; then
+        podman build -t "$IMAGE_TAG" -f "$SCRIPT_DIR/Containerfile" "$SCRIPT_DIR"
+    fi
 fi
 
 podman run --rm \

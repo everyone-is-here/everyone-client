@@ -2,6 +2,7 @@ name: Publish Everyone Client
 
 permissions:
   contents: write
+  packages: read
 
 on:
   workflow_dispatch:
@@ -42,11 +43,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y podman zip
 
+      - name: Log in to GHCR
+        if: ${{ inputs.build_unreal }}
+        run: |
+          echo "${{ github.token }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+
       - name: Build selected clients
         env:
           BUILD_GODOT: ${{ inputs.build_godot }}
           BUILD_UNITY: ${{ inputs.build_unity }}
           BUILD_UNREAL: ${{ inputs.build_unreal }}
+          EVERYONE_UNREAL_IMAGE: ghcr.io/everyone-is-here/everyone-unreal-builder:latest
         shell: bash
         run: |
           set -euo pipefail
