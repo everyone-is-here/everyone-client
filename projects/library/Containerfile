@@ -13,13 +13,15 @@ FROM docker.io/library/ubuntu:24.04
 
 ARG LLVM_MINGW_VERSION=20260908
 ARG RUST_TARGETS="i686-unknown-linux-gnu x86_64-pc-windows-gnullvm i686-pc-windows-gnullvm"
+ARG APT_MIRROR=archive.ubuntu.com
 
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PATH=/root/.cargo/bin:${PATH}
 
 # 32-bit Linux games load a 32-bit library, so the i686 build needs the i386
 # multiarch dev packages in addition to the host ones.
-RUN dpkg --add-architecture i386 && \
+RUN sed -i "s|archive.ubuntu.com|${APT_MIRROR}|g; s|security.ubuntu.com|${APT_MIRROR}|g" /etc/apt/sources.list.d/ubuntu.sources && \
+    dpkg --add-architecture i386 && \
     apt-get -o Acquire::Retries=5 update && \
     apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
         ca-certificates \

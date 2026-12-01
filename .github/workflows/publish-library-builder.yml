@@ -29,5 +29,9 @@ jobs:
         env:
           IMAGE: ghcr.io/everyone-is-here/everyone-library-builder:latest
         run: |
-          podman build --network=host -t "$IMAGE" -f projects/library/Containerfile projects/library
+          podman build --network=host \
+            --build-arg APT_MIRROR=azure.archive.ubuntu.com \
+            -t "$IMAGE" \
+            -f projects/library/Containerfile \
+            projects/library
           podman push "$IMAGE"
