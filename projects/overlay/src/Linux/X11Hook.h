@@ -77,6 +77,7 @@ private:
     std::mutex _VirtualCursorMutex;
     double _VirtualCursorX;
     double _VirtualCursorY;
+    std::vector<std::pair<int, bool>> _PendingRawButtons;
     int _WindowWidth;
     int _WindowHeight;
     decltype(::XEventsQueued)* _XEventsQueued;
@@ -92,6 +93,7 @@ private:
     static int MyXIWarpPointer(Display* display, int deviceid, Window src_w, Window dest_w, double src_x, double src_y, unsigned int src_width, unsigned int src_height, double dest_x, double dest_y);
     static Bool MyOverlayXQueryPointer(Display* display, Window w, Window* root_return, Window* child_return, int* root_x_return, int* root_y_return, int* win_x_return, int* win_y_return, unsigned int* mask_return);
     void InitXInput2();
+    void ProcessRawButtonEvents();
     static int MyXEventsQueued(Display * display, int mode);
     static int MyXPending(Display* display);
     static Bool MyXCheckIfEvent(Display* display, XEvent* event_return, Bool (*predicate)(Display*, XEvent*, XPointer), XPointer arg);
