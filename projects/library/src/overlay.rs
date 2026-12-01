@@ -489,9 +489,7 @@ fn parse_command(text: &str) -> Option<(EveryoneCommand, &str)> {
 
     let command = match name.to_ascii_lowercase().as_str() {
         "spawnplayer" => EveryoneCommand::SpawnPlayer,
-        "reloadconfig" => EveryoneCommand::ReloadConfig,
         "record" => EveryoneCommand::Record,
-        "logobjects" => EveryoneCommand::LogObjects,
         "collectiblecreate" => EveryoneCommand::CollectibleCreate,
         "twin" => EveryoneCommand::Twin,
         "note" => EveryoneCommand::Note,

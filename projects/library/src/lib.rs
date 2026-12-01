@@ -2,6 +2,7 @@
 pub mod audio;
 mod client;
 mod config;
+mod debug;
 mod events;
 mod game_id;
 mod local;
@@ -24,8 +25,8 @@ use std::sync::{Arc, OnceLock};
 pub use client::{Client, PetRender, Status};
 pub use config::Config;
 pub use events::{
-    Event, EventQueue, KIND_COLLECTIBLE_NEARBY, KIND_COMMAND, KIND_CONNECTED, KIND_DISCONNECTED,
-    KIND_NOTE, KIND_PLAYER_JOIN, KIND_PLAYER_UPDATE,
+    Event, EventQueue, KIND_COLLECTIBLE_NEARBY, KIND_CONNECTED, KIND_DISCONNECTED, KIND_NOTE,
+    KIND_PLAYER_JOIN, KIND_PLAYER_UPDATE,
 };
 pub use local::LocalState;
 
@@ -83,7 +84,6 @@ pub struct EveryoneClientEvent {
     pub position: [f32; 3],
     pub rotation: [f32; 4],
     pub collectible_id: i32,
-    pub command: i32,
 }
 
 static CLIENT: OnceLock<Arc<Client>> = OnceLock::new();
@@ -528,7 +528,6 @@ pub extern "C" fn everyone_library_poll_event(out: *mut EveryoneClientEvent) -> 
         ];
         c_event.rotation = rotation;
         c_event.collectible_id = event.collectible_id;
-        c_event.command = event.command;
 
         unsafe { std::ptr::write(out, c_event) };
         1

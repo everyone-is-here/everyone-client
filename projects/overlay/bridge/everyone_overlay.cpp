@@ -199,9 +199,7 @@ struct CommandSuggestion {
 
 constexpr CommandSuggestion kCommandSuggestions[] = {
     {"/spawnplayer", "/spawnplayer "},
-    {"/reloadconfig", "/reloadconfig "},
     {"/record", "/record "},
-    {"/logobjects", "/logobjects "},
     {"/collectiblecreate", "/collectiblecreate "},
     {"/twin", "/twin "},
     {"/note <text>", "/note "},

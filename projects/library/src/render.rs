@@ -59,6 +59,7 @@ pub fn advance(client: &Client) {
     };
 
     advance_players(client, dt);
+    crate::debug::advance(client);
     advance_pets(client, dt);
 }
 

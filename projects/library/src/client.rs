@@ -9,6 +9,7 @@ use everyone_protocol::message_types::{EveryoneCommand, Quaternion, Vector3};
 use everyone_protocol::payloads::{ChatCreatePayload, CommandPayload};
 
 use crate::config::Config;
+use crate::debug::DebugState;
 use crate::events::{Event, EventQueue};
 use crate::local::LocalState;
 use crate::network;
@@ -99,6 +100,7 @@ pub struct Client {
     pub notes: Mutex<Vec<NoteRender>>,
     pub chat: Mutex<VecDeque<ChatRender>>,
     pub render_clock: Mutex<Instant>,
+    pub(crate) debug: Mutex<DebugState>,
     #[cfg(feature = "audio")]
     pub remote_sources: voice::RemoteSources,
     #[cfg(feature = "audio")]
@@ -133,6 +135,7 @@ impl Client {
             notes: Mutex::new(Vec::new()),
             chat: Mutex::new(VecDeque::new()),
             render_clock: Mutex::new(Instant::now()),
+            debug: Mutex::new(DebugState::new()),
             #[cfg(feature = "audio")]
             remote_sources: voice::remote_sources(),
             #[cfg(feature = "audio")]

@@ -18,9 +18,7 @@ pub enum MessageType {
 #[repr(i32)]
 pub enum EveryoneCommand {
     SpawnPlayer = 0,
-    ReloadConfig = 1,
     Record = 2,
-    LogObjects = 3,
     CollectibleCreate = 4,
     Twin = 5,
     Note = 6,

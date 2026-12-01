@@ -233,7 +233,6 @@ impl EveryoneClient {
             ),
         );
         dict.set("collectible_id", i64::from(event.collectible_id));
-        dict.set("command", i64::from(event.command));
         dict
     }
 

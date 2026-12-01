@@ -28,7 +28,6 @@ namespace EveryoneClient.Native
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] Position;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] Rotation;
             public int CollectibleId;
-            public int Command;
         }
 
         [StructLayout(LayoutKind.Sequential)]

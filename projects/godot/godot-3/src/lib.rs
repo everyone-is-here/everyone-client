@@ -439,7 +439,6 @@ fn write_event(ret: *mut GdVariant, event: Option<&Event>) {
                     }),
                 ),
                 ("collectible_id", make_int(i64::from(event.collectible_id))),
-                ("command", make_int(i64::from(event.command))),
             ];
 
             for (key, mut value) in entries {

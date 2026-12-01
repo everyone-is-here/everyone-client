@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use everyone_protocol::MAX_MESSAGE_SIZE;
 use everyone_protocol::codec::{IncomingMessage, OutgoingMessage};
-use everyone_protocol::message_types::MessageType;
+use everyone_protocol::message_types::{EveryoneCommand, MessageType};
 use everyone_protocol::payloads::{
     ChatBroadcastPayload, CollectibleNearbyPayload, CommandPayload, NoteBroadcastPayload,
     PlayerInfoRequestPayload, PlayerJoinBroadcastPayload, PlayerJoinPayload,
@@ -242,7 +242,11 @@ fn dispatch(
         }
         MessageType::Command => {
             let payload = incoming.read_payload::<CommandPayload>()?;
-            client.events.push(Event::command(payload.command as i32));
+            match payload.command {
+                EveryoneCommand::SpawnPlayer => client.debug_spawn_player(),
+                EveryoneCommand::Record => client.debug_toggle_record(),
+                _ => {}
+            }
         }
         other => {
             return Err(anyhow!("unexpected message type {other:?}"));

@@ -7,7 +7,6 @@ pub const KIND_PLAYER_JOIN: i32 = 0;
 pub const KIND_PLAYER_UPDATE: i32 = 1;
 pub const KIND_NOTE: i32 = 2;
 pub const KIND_COLLECTIBLE_NEARBY: i32 = 3;
-pub const KIND_COMMAND: i32 = 4;
 pub const KIND_CONNECTED: i32 = 5;
 pub const KIND_DISCONNECTED: i32 = 6;
 
@@ -22,7 +21,6 @@ pub struct Event {
     pub position: Vector3,
     pub rotation: Quaternion,
     pub collectible_id: i32,
-    pub command: i32,
 }
 
 impl Event {
@@ -72,14 +70,6 @@ impl Event {
             collectible_id,
             position,
             origin,
-            ..Self::default()
-        }
-    }
-
-    pub fn command(command: i32) -> Self {
-        Self {
-            kind: KIND_COMMAND,
-            command,
             ..Self::default()
         }
     }
