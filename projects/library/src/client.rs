@@ -6,7 +6,7 @@ use std::time::Instant;
 use anyhow::Result;
 use everyone_protocol::codec::OutgoingMessage;
 use everyone_protocol::message_types::{EveryoneCommand, Quaternion, Vector3};
-use everyone_protocol::payloads::{ChatCreatePayload, CommandPayload, NoteCreatePayload};
+use everyone_protocol::payloads::{ChatCreatePayload, CommandPayload};
 
 use crate::config::Config;
 use crate::events::{Event, EventQueue};
@@ -174,17 +174,6 @@ impl Client {
         self.status.is_connected()
     }
 
-    pub fn send_note(&self, text: &str) -> Result<()> {
-        if text.is_empty() || text.len() > everyone_protocol::MAX_NOTE_LENGTH {
-            return Ok(());
-        }
-        let message = OutgoingMessage::from_payload(&NoteCreatePayload {
-            text: text.to_string(),
-        })?;
-        push_message(self, message);
-        Ok(())
-    }
-
     pub fn send_chat(&self, text: &str) -> Result<()> {
         if text.is_empty() || text.len() > everyone_protocol::MAX_CHAT_LENGTH {
             return Ok(());
@@ -196,8 +185,11 @@ impl Client {
         Ok(())
     }
 
-    pub fn send_command(&self, command: EveryoneCommand) -> Result<()> {
-        let message = OutgoingMessage::from_payload(&CommandPayload { command })?;
+    pub fn send_command(&self, command: EveryoneCommand, argument: &str) -> Result<()> {
+        let message = OutgoingMessage::from_payload(&CommandPayload {
+            command,
+            argument: argument.to_string(),
+        })?;
         push_message(self, message);
         Ok(())
     }

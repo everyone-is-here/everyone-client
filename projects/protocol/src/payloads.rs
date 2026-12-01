@@ -108,29 +108,6 @@ impl MessageEncode for PlayerInfoRequestPayload {
 }
 
 #[derive(Debug, Clone)]
-pub struct NoteCreatePayload {
-    pub text: String,
-}
-
-impl MessageDecode for NoteCreatePayload {
-    const TYPE: MessageType = MessageType::Note;
-
-    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
-        Ok(Self {
-            text: message.read_string()?,
-        })
-    }
-}
-
-impl MessageEncode for NoteCreatePayload {
-    const TYPE: MessageType = MessageType::Note;
-
-    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
-        message.add_string(&self.text)
-    }
-}
-
-#[derive(Debug, Clone)]
 pub struct ChatCreatePayload {
     pub text: String,
 }
@@ -183,9 +160,10 @@ impl MessageDecode for ChatBroadcastPayload {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct CommandPayload {
     pub command: EveryoneCommand,
+    pub argument: String,
 }
 
 impl MessageDecode for CommandPayload {
@@ -195,7 +173,10 @@ impl MessageDecode for CommandPayload {
         let value = message.read_i32()?;
         let command =
             EveryoneCommand::try_from(value).map_err(|_| anyhow!("invalid command id {value}"))?;
-        Ok(Self { command })
+        Ok(Self {
+            command,
+            argument: message.read_string()?,
+        })
     }
 }
 
@@ -203,7 +184,8 @@ impl MessageEncode for CommandPayload {
     const TYPE: MessageType = MessageType::Command;
 
     fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
-        message.add_i32(self.command as i32)
+        message.add_i32(self.command as i32)?;
+        message.add_string(&self.argument)
     }
 }
 

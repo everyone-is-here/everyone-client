@@ -7,8 +7,8 @@ use crate::{
 };
 
 use super::payloads::{
-    CollectibleTouchedPayload, CommandPayload, NoteCreatePayload, PlayerInfoRequestPayload,
-    PlayerJoinPayload, PlayerUpdatePayload,
+    CollectibleTouchedPayload, CommandPayload, PlayerInfoRequestPayload, PlayerJoinPayload,
+    PlayerUpdatePayload,
 };
 
 pub struct IncomingMessage<'a> {
@@ -117,10 +117,6 @@ impl<'a> IncomingMessage<'a> {
 
     pub fn read_player_info_request(&mut self) -> Result<PlayerInfoRequestPayload> {
         self.read_payload::<PlayerInfoRequestPayload>()
-    }
-
-    pub fn read_note_create(&mut self) -> Result<NoteCreatePayload> {
-        self.read_payload::<NoteCreatePayload>()
     }
 
     pub fn read_command(&mut self) -> Result<CommandPayload> {

@@ -23,6 +23,7 @@ pub enum EveryoneCommand {
     LogObjects = 3,
     CollectibleCreate = 4,
     Twin = 5,
+    Note = 6,
 }
 
 #[derive(Debug, Clone, Copy, Default)]

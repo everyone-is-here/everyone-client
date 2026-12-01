@@ -474,29 +474,29 @@ unsafe extern "C" fn get_frame(
 }
 
 fn submit(client: &Client, text: &str) {
-    if let Some(note) = text.strip_prefix("/note") {
-        if note.is_empty() || note.starts_with(char::is_whitespace) {
-            let _ = client.send_note(note.trim());
-            return;
-        }
-    }
-
-    if let Some(command) = parse_command(text) {
-        let _ = client.send_command(command);
+    if let Some((command, argument)) = parse_command(text) {
+        let _ = client.send_command(command, argument);
     } else if !text.is_empty() && !text.starts_with('/') {
         let _ = client.send_chat(text);
     }
 }
 
-fn parse_command(text: &str) -> Option<EveryoneCommand> {
-    let name = text.strip_prefix('/')?.trim();
-    match name.to_ascii_lowercase().as_str() {
-        "spawnplayer" => Some(EveryoneCommand::SpawnPlayer),
-        "reloadconfig" => Some(EveryoneCommand::ReloadConfig),
-        "record" => Some(EveryoneCommand::Record),
-        "logobjects" => Some(EveryoneCommand::LogObjects),
-        "collectiblecreate" => Some(EveryoneCommand::CollectibleCreate),
-        "twin" => Some(EveryoneCommand::Twin),
-        _ => None,
-    }
+fn parse_command(text: &str) -> Option<(EveryoneCommand, &str)> {
+    let rest = text.strip_prefix('/')?;
+    let name_end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let name = &rest[..name_end];
+    let argument = rest[name_end..].trim();
+
+    let command = match name.to_ascii_lowercase().as_str() {
+        "spawnplayer" => EveryoneCommand::SpawnPlayer,
+        "reloadconfig" => EveryoneCommand::ReloadConfig,
+        "record" => EveryoneCommand::Record,
+        "logobjects" => EveryoneCommand::LogObjects,
+        "collectiblecreate" => EveryoneCommand::CollectibleCreate,
+        "twin" => EveryoneCommand::Twin,
+        "note" => EveryoneCommand::Note,
+        _ => return None,
+    };
+
+    Some((command, argument))
 }

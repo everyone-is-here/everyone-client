@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -189,6 +190,78 @@ void SetOpenLocked(bool open) {
   if (open)
     g_focus = true;
   ApplyInputCaptureLocked();
+}
+
+struct CommandSuggestion {
+  const char *label;
+  const char *insert;
+};
+
+constexpr CommandSuggestion kCommandSuggestions[] = {
+    {"/spawnplayer", "/spawnplayer "},
+    {"/reloadconfig", "/reloadconfig "},
+    {"/record", "/record "},
+    {"/logobjects", "/logobjects "},
+    {"/collectiblecreate", "/collectiblecreate "},
+    {"/twin", "/twin "},
+    {"/note <text>", "/note "},
+};
+
+bool MatchesSuggestion(const char *typed, size_t typed_length,
+                       const char *label) {
+  const char *name = label + 1;
+  const size_t name_length = std::strcspn(name, " ");
+  if (typed_length > name_length)
+    return false;
+
+  for (size_t i = 0; i < typed_length; ++i) {
+    const auto typed_char = static_cast<unsigned char>(typed[i]);
+    const auto name_char = static_cast<unsigned char>(name[i]);
+    if (std::tolower(typed_char) != std::tolower(name_char))
+      return false;
+  }
+  return true;
+}
+
+// Caller must hold g_mutex.
+void DrawCommandSuggestions() {
+  if (g_input[0] != '/')
+    return;
+
+  const char *typed = g_input + 1;
+  const size_t typed_length = std::strcspn(typed, " \t");
+  if (typed[typed_length] != '\0')
+    return;
+
+  int matches = 0;
+  for (const CommandSuggestion &suggestion : kCommandSuggestions) {
+    if (MatchesSuggestion(typed, typed_length, suggestion.label))
+      ++matches;
+  }
+  if (matches == 0)
+    return;
+
+  const float width = 420.0f * kTextScale;
+  const float height =
+      ImGui::GetTextLineHeightWithSpacing() * static_cast<float>(matches) +
+      ImGui::GetStyle().WindowPadding.y * 2.0f;
+  if (ImGui::BeginChild("##command_suggestions", ImVec2(width, height),
+                        ImGuiChildFlags_Borders)) {
+    int id = 0;
+    for (const CommandSuggestion &suggestion : kCommandSuggestions) {
+      if (!MatchesSuggestion(typed, typed_length, suggestion.label))
+        continue;
+
+      ImGui::PushID(id++);
+      if (ImGui::Selectable(suggestion.label)) {
+        std::strncpy(g_input, suggestion.insert, sizeof(g_input) - 1);
+        g_input[sizeof(g_input) - 1] = '\0';
+        g_focus = true;
+      }
+      ImGui::PopID();
+    }
+  }
+  ImGui::EndChild();
 }
 
 struct Projection {
@@ -753,6 +826,7 @@ void OverlayDraw() {
       const bool submitted_enter =
           ImGui::InputText("##message", g_input, sizeof(g_input),
                            ImGuiInputTextFlags_EnterReturnsTrue);
+      const bool input_active = ImGui::IsItemActive();
 
       if (submitted_enter) {
         if (g_input[0] != '\0') {
@@ -764,20 +838,24 @@ void OverlayDraw() {
         }
 
         SetOpenLocked(false);
-      } else if (escape_pressed) {
-        if (empty_before) {
-          SetOpenLocked(false);
-        } else {
-          // Clear the draft but keep the overlay open.
-          g_input[0] = '\0';
+      } else {
+        DrawCommandSuggestions();
+
+        if (escape_pressed) {
+          if (empty_before) {
+            SetOpenLocked(false);
+          } else {
+            // Clear the draft but keep the overlay open.
+            g_input[0] = '\0';
+            g_focus = true;
+          }
+        } else if (!input_active &&
+                   !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+          // ImGui's InputText may deactivate on its own; keep the field
+          // focused for as long as the overlay is open. Skip while the mouse is
+          // held so a click on another widget (the voice checkboxes) can finish.
           g_focus = true;
         }
-      } else if (!ImGui::IsItemActive() &&
-                 !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        // ImGui's InputText may deactivate on its own; keep the field
-        // focused for as long as the overlay is open. Skip while the mouse is
-        // held so a click on another widget (the voice checkboxes) can finish.
-        g_focus = true;
       }
     } else {
       // Not connected yet: no note can be sent, so the field is disabled.
