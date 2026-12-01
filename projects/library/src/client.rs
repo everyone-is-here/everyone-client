@@ -6,7 +6,7 @@ use std::time::Instant;
 use anyhow::Result;
 use everyone_protocol::codec::OutgoingMessage;
 use everyone_protocol::message_types::{EveryoneCommand, Quaternion, Vector3};
-use everyone_protocol::payloads::{CommandPayload, NoteCreatePayload};
+use everyone_protocol::payloads::{ChatCreatePayload, CommandPayload, NoteCreatePayload};
 
 use crate::config::Config;
 use crate::events::{Event, EventQueue};
@@ -68,6 +68,14 @@ pub struct NoteRender {
     pub text: String,
 }
 
+#[derive(Clone)]
+pub struct ChatRender {
+    pub player_name: String,
+    pub text: String,
+    pub received_at: Instant,
+    pub is_self: bool,
+}
+
 #[derive(Clone, Copy)]
 pub struct PetRender {
     pub position: [f32; 3],
@@ -75,6 +83,7 @@ pub struct PetRender {
 }
 
 const MAX_NOTES: usize = 256;
+const MAX_CHAT_MESSAGES: usize = 64;
 
 pub struct Client {
     pub config: Config,
@@ -88,6 +97,7 @@ pub struct Client {
     pub pets: Mutex<HashMap<i32, PetRender>>,
     pub local_has_pet: AtomicBool,
     pub notes: Mutex<Vec<NoteRender>>,
+    pub chat: Mutex<VecDeque<ChatRender>>,
     pub render_clock: Mutex<Instant>,
     #[cfg(feature = "audio")]
     pub remote_sources: voice::RemoteSources,
@@ -121,6 +131,7 @@ impl Client {
             pets: Mutex::new(HashMap::new()),
             local_has_pet: AtomicBool::new(false),
             notes: Mutex::new(Vec::new()),
+            chat: Mutex::new(VecDeque::new()),
             render_clock: Mutex::new(Instant::now()),
             #[cfg(feature = "audio")]
             remote_sources: voice::remote_sources(),
@@ -168,6 +179,17 @@ impl Client {
             return Ok(());
         }
         let message = OutgoingMessage::from_payload(&NoteCreatePayload {
+            text: text.to_string(),
+        })?;
+        push_message(self, message);
+        Ok(())
+    }
+
+    pub fn send_chat(&self, text: &str) -> Result<()> {
+        if text.is_empty() || text.len() > everyone_protocol::MAX_CHAT_LENGTH {
+            return Ok(());
+        }
+        let message = OutgoingMessage::from_payload(&ChatCreatePayload {
             text: text.to_string(),
         })?;
         push_message(self, message);
@@ -293,6 +315,38 @@ impl Client {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    pub fn add_chat(&self, player_name: String, text: String, is_self: bool) {
+        let mut chat = self
+            .chat
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if chat.len() >= MAX_CHAT_MESSAGES {
+            chat.pop_front();
+        }
+        chat.push_back(ChatRender {
+            player_name,
+            text,
+            received_at: Instant::now(),
+            is_self,
+        });
+    }
+
+    pub fn clear_chat(&self) {
+        self.chat
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
+    pub fn chat(&self) -> Vec<ChatRender> {
+        self.chat
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .cloned()
+            .collect()
     }
 
     pub fn take_outgoing(&self) -> Vec<Vec<u8>> {

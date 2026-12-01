@@ -11,6 +11,7 @@ pub enum MessageType {
     Command = 5,
     CollectibleNearby = 6,
     CollectibleTouched = 7,
+    Chat = 8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, TryFromPrimitive)]

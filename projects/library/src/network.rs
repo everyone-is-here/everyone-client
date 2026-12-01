@@ -10,9 +10,9 @@ use everyone_protocol::MAX_MESSAGE_SIZE;
 use everyone_protocol::codec::{IncomingMessage, OutgoingMessage};
 use everyone_protocol::message_types::MessageType;
 use everyone_protocol::payloads::{
-    CollectibleNearbyPayload, CommandPayload, NoteBroadcastPayload, PlayerInfoRequestPayload,
-    PlayerJoinBroadcastPayload, PlayerJoinPayload, PlayerUpdateBroadcastPayload,
-    PlayerUpdatePayload,
+    ChatBroadcastPayload, CollectibleNearbyPayload, CommandPayload, NoteBroadcastPayload,
+    PlayerInfoRequestPayload, PlayerJoinBroadcastPayload, PlayerJoinPayload,
+    PlayerUpdateBroadcastPayload, PlayerUpdatePayload,
 };
 
 use crate::client::Client;
@@ -39,6 +39,7 @@ pub fn spawn(client: Arc<Client>) {
                 client.status.set_connected(false);
                 client.clear_players();
                 client.clear_notes();
+                client.clear_chat();
                 client.events.push(Event::disconnected());
                 #[cfg(feature = "overlay")]
                 crate::overlay::set_connected(false);
@@ -214,7 +215,13 @@ fn dispatch(
                 format!("{}: {}", payload.player_name, payload.text)
             };
             client.add_note(payload.position, text);
-            client.events.push(Event::note(payload.position, payload.origin));
+            client
+                .events
+                .push(Event::note(payload.position, payload.origin));
+        }
+        MessageType::Chat => {
+            let payload = incoming.read_payload::<ChatBroadcastPayload>()?;
+            client.add_chat(payload.player_name, payload.text, payload.is_self);
         }
         MessageType::CollectibleNearby => {
             let payload = incoming.read_payload::<CollectibleNearbyPayload>()?;

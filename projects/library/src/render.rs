@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::client::{Client, PetRender};
 use crate::spatial::Transform;
@@ -10,6 +10,8 @@ const PET_MIN_DISTANCE: f32 = 1.0;
 const PET_SPEED: f32 = 1.0;
 const PET_ROTATION_SPEED: f32 = 3.0;
 pub const NOTE_REVEAL_DISTANCE: f32 = 1.0;
+pub const CHAT_TAG_DURATION: Duration = Duration::from_secs(10);
+pub const CHAT_DISPLAY_LINES: usize = 10;
 
 pub struct FramePlayer {
     pub id: i32,
@@ -29,12 +31,19 @@ pub struct FrameNote {
     pub revealed: bool,
 }
 
+pub struct FrameChat {
+    pub player_name: String,
+    pub text: String,
+}
+
 pub struct Frame {
     pub camera: Option<(Transform, [f32; 3])>,
     pub players: Vec<FramePlayer>,
     pub local_pet: Option<PetRender>,
     pub local_has_pet: bool,
     pub notes: Vec<FrameNote>,
+    pub chat: Vec<FrameChat>,
+    pub own_chat: Vec<String>,
 }
 
 pub fn advance(client: &Client) {
@@ -150,6 +159,7 @@ pub fn frame(client: &Client) -> Frame {
     });
 
     let players = client.players();
+    let chat = client.chat();
     let pets = client
         .pets
         .lock()
@@ -177,9 +187,20 @@ pub fn frame(client: &Client) -> Frame {
                 position: [0.0; 3],
                 rotation: [0.0, 0.0, 0.0, 1.0],
             });
+            let name = chat
+                .iter()
+                .rev()
+                .find(|message| {
+                    message.player_name == player.name
+                        && message.received_at.elapsed() < CHAT_TAG_DURATION
+                })
+                .map_or_else(
+                    || player.name.clone(),
+                    |message| format!("{}: {}", player.name, message.text),
+                );
             FramePlayer {
                 id: player.id,
-                name: player.name.clone(),
+                name,
                 position,
                 rotation,
                 origin: player.origin,
@@ -228,12 +249,32 @@ pub fn frame(client: &Client) -> Frame {
         })
         .collect();
 
+    let chat_start = chat.len().saturating_sub(CHAT_DISPLAY_LINES);
+    let mut own_chat: Vec<String> = chat
+        .iter()
+        .filter(|message| message.is_self && message.received_at.elapsed() < CHAT_TAG_DURATION)
+        .map(|message| format!("{}: {}", message.player_name, message.text))
+        .collect();
+    if own_chat.len() > CHAT_DISPLAY_LINES {
+        own_chat.drain(..own_chat.len() - CHAT_DISPLAY_LINES);
+    }
+    let chat = chat
+        .into_iter()
+        .skip(chat_start)
+        .map(|message| FrameChat {
+            player_name: message.player_name,
+            text: message.text,
+        })
+        .collect();
+
     Frame {
         camera,
         players: frame_players,
         local_pet,
         local_has_pet,
         notes,
+        chat,
+        own_chat,
     }
 }
 
@@ -381,7 +422,11 @@ fn pet_step(
         > 0.0001
     {
         let target = crate::spatial::look_rotation(forward, up, right_axis, up_axis, forward_axis);
-        nlerp(current.rotation, target, (PET_ROTATION_SPEED * dt).clamp(0.0, 1.0))
+        nlerp(
+            current.rotation,
+            target,
+            (PET_ROTATION_SPEED * dt).clamp(0.0, 1.0),
+        )
     } else {
         current.rotation
     };
@@ -415,9 +460,10 @@ fn closest_point_on_circle(
         } else {
             [0.0, normal[2], -normal[1]]
         };
-        length =
-            (projected[0] * projected[0] + projected[1] * projected[1] + projected[2] * projected[2])
-                .sqrt();
+        length = (projected[0] * projected[0]
+            + projected[1] * projected[1]
+            + projected[2] * projected[2])
+            .sqrt();
         if length <= f32::EPSILON {
             return center;
         }

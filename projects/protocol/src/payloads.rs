@@ -130,6 +130,59 @@ impl MessageEncode for NoteCreatePayload {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct ChatCreatePayload {
+    pub text: String,
+}
+
+impl MessageDecode for ChatCreatePayload {
+    const TYPE: MessageType = MessageType::Chat;
+
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
+        Ok(Self {
+            text: message.read_string()?,
+        })
+    }
+}
+
+impl MessageEncode for ChatCreatePayload {
+    const TYPE: MessageType = MessageType::Chat;
+
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_string(&self.text)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ChatBroadcastPayload {
+    pub player_name: String,
+    pub text: String,
+    pub is_self: bool,
+}
+
+impl MessageEncode for ChatBroadcastPayload {
+    const TYPE: MessageType = MessageType::Chat;
+
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_string(&self.player_name)?;
+        message.add_string(&self.text)?;
+        message.add_bool(self.is_self)?;
+        Ok(())
+    }
+}
+
+impl MessageDecode for ChatBroadcastPayload {
+    const TYPE: MessageType = MessageType::Chat;
+
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
+        Ok(Self {
+            player_name: message.read_string()?,
+            text: message.read_string()?,
+            is_self: message.read_bool()?,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct CommandPayload {
     pub command: EveryoneCommand,

@@ -49,6 +49,12 @@ type FrameFn = unsafe extern "C" fn(
     note_revealed: *mut i32,
     max_notes: c_int,
     note_count: *mut c_int,
+    chat_texts: *mut c_char,
+    max_chat_lines: c_int,
+    chat_count: *mut c_int,
+    own_chat_texts: *mut c_char,
+    max_own_chat_lines: c_int,
+    own_chat_count: *mut c_int,
     draw_shapes: *mut c_int,
     user: *mut c_void,
 ) -> c_int;
@@ -57,6 +63,7 @@ type ListenerFn = unsafe extern "C" fn(source: c_int, user: *mut c_void);
 
 const NAME_CAPACITY: usize = 128;
 const NOTE_TEXT_CAPACITY: usize = 256;
+const CHAT_TEXT_CAPACITY: usize = 256;
 
 #[repr(C)]
 struct OverlayCallbacks {
@@ -79,11 +86,7 @@ struct OverlayCallbacks {
 unsafe extern "C" {
     fn everyone_overlay_start(callbacks: *const OverlayCallbacks) -> c_int;
     fn everyone_overlay_set_status(text: *const c_char, is_error: c_int, is_connected: c_int);
-    fn everyone_overlay_set_mic_devices(
-        names: *const *const c_char,
-        count: c_int,
-        selected: c_int,
-    );
+    fn everyone_overlay_set_mic_devices(names: *const *const c_char, count: c_int, selected: c_int);
 }
 
 pub(crate) fn set_log_path(log_path: Option<&str>) {
@@ -255,6 +258,12 @@ unsafe extern "C" fn get_frame(
     note_revealed: *mut i32,
     max_notes: c_int,
     note_count: *mut c_int,
+    chat_texts: *mut c_char,
+    max_chat_lines: c_int,
+    chat_count: *mut c_int,
+    own_chat_texts: *mut c_char,
+    max_own_chat_lines: c_int,
+    own_chat_count: *mut c_int,
     draw_shapes: *mut c_int,
     user: *mut c_void,
 ) -> c_int {
@@ -353,6 +362,59 @@ unsafe extern "C" fn get_frame(
         }
     }
 
+    if !chat_count.is_null() {
+        unsafe { *chat_count = 0 };
+    }
+
+    if !chat_texts.is_null() && max_chat_lines > 0 {
+        let mut chat_total = 0usize;
+        for message in &frame.chat {
+            if chat_total >= max_chat_lines as usize {
+                break;
+            }
+
+            let line = format!("{}: {}", message.player_name, message.text);
+            let text_out = unsafe { chat_texts.add(chat_total * CHAT_TEXT_CAPACITY) };
+            let text_slice = unsafe {
+                std::slice::from_raw_parts_mut(text_out.cast::<u8>(), CHAT_TEXT_CAPACITY)
+            };
+            let length = crate::copy_string(&line, text_slice) as usize;
+            unsafe { *text_out.add(length) = 0 };
+
+            chat_total += 1;
+        }
+
+        if !chat_count.is_null() {
+            unsafe { *chat_count = chat_total as c_int };
+        }
+    }
+
+    if !own_chat_count.is_null() {
+        unsafe { *own_chat_count = 0 };
+    }
+
+    if !own_chat_texts.is_null() && max_own_chat_lines > 0 {
+        let mut own_chat_total = 0usize;
+        for line in &frame.own_chat {
+            if own_chat_total >= max_own_chat_lines as usize {
+                break;
+            }
+
+            let text_out = unsafe { own_chat_texts.add(own_chat_total * CHAT_TEXT_CAPACITY) };
+            let text_slice = unsafe {
+                std::slice::from_raw_parts_mut(text_out.cast::<u8>(), CHAT_TEXT_CAPACITY)
+            };
+            let length = crate::copy_string(line, text_slice) as usize;
+            unsafe { *text_out.add(length) = 0 };
+
+            own_chat_total += 1;
+        }
+
+        if !own_chat_count.is_null() {
+            unsafe { *own_chat_count = own_chat_total as c_int };
+        }
+    }
+
     if players.is_null()
         || player_rotations.is_null()
         || names.is_null()
@@ -412,10 +474,17 @@ unsafe extern "C" fn get_frame(
 }
 
 fn submit(client: &Client, text: &str) {
+    if let Some(note) = text.strip_prefix("/note") {
+        if note.is_empty() || note.starts_with(char::is_whitespace) {
+            let _ = client.send_note(note.trim());
+            return;
+        }
+    }
+
     if let Some(command) = parse_command(text) {
         let _ = client.send_command(command);
     } else if !text.is_empty() && !text.starts_with('/') {
-        let _ = client.send_note(text);
+        let _ = client.send_chat(text);
     }
 }
 

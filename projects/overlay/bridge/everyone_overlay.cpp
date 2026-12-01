@@ -24,9 +24,9 @@ typedef void (*everyone_overlay_mic_selected_fn)(int index, void *user);
 
 typedef void (*everyone_overlay_listener_fn)(int source, void *user);
 
-// Fills the camera basis, remote players, pets and notes for the current
-// frame. Returns the number of players written; the note count is written to
-// `out_note_count`.
+// Fills the camera basis, remote players, pets, notes, chat and own chat for
+// the current frame. Returns the number of players written; the note, chat and
+// own chat counts are written to the matching output pointers.
 typedef int (*everyone_overlay_frame_fn)(
     float dt, float *camera_position, float *camera_forward,
     float *camera_right, float *camera_up, float *camera_scale_x,
@@ -36,7 +36,9 @@ typedef int (*everyone_overlay_frame_fn)(
     float *pet_rotations, int *has_pet, float *local_pet_position,
     float *local_pet_rotation, int *local_has_pet, int max_players,
     float *note_positions, float *note_rotations, char *note_texts,
-    int *note_revealed, int max_notes, int *out_note_count, int *draw_shapes,
+    int *note_revealed, int max_notes, int *out_note_count, char *chat_texts,
+    int max_chat_lines, int *out_chat_count, char *own_chat_texts,
+    int max_own_chat_lines, int *out_own_chat_count, int *draw_shapes,
     void *user);
 
 struct everyone_overlay_callbacks {
@@ -93,6 +95,9 @@ constexpr int kMaxPlayers = 64;
 constexpr int kNameCapacity = 128;
 constexpr int kMaxNotes = 64;
 constexpr int kNoteTextCapacity = 256;
+constexpr int kMaxChatLines = 10;
+constexpr int kMaxOwnChatLines = 10;
+constexpr int kChatTextCapacity = 256;
 
 constexpr float kTextScale = 1.5f;
 constexpr float kWorldTextScale = 2.0f;
@@ -410,9 +415,10 @@ struct ShapeInstance {
   float distance;
 };
 
-void DrawNoteTexts(const char *texts, const int *revealed, int count,
-                   const Projection &projection) {
-  if (count <= 0)
+void DrawScreenTexts(const char *texts, const int *revealed, int count,
+                     const char *own_chat_texts, int own_chat_count,
+                     const Projection &projection) {
+  if (count <= 0 && own_chat_count <= 0)
     return;
 
   ImDrawList *draw = ImGui::GetBackgroundDrawList();
@@ -424,6 +430,8 @@ void DrawNoteTexts(const char *texts, const int *revealed, int count,
     if (revealed[i] != 0)
       nearby.push_back(texts + i * kNoteTextCapacity);
   }
+  for (int i = 0; i < own_chat_count; ++i)
+    nearby.push_back(own_chat_texts + i * kChatTextCapacity);
 
   if (nearby.empty())
     return;
@@ -444,13 +452,18 @@ void DrawNoteTexts(const char *texts, const int *revealed, int count,
 
 // Projects every shape (players, pets, note dots) and draws it as its boxes.
 // The camera basis and FOV come from the client; the caller owns the units.
+void DrawChatTexts(const char *texts, int count, const Projection &projection,
+                   bool open);
+
 void DrawWorldMarkers() {
   everyone_overlay_frame_fn get_frame = nullptr;
   void *user = nullptr;
+  bool open = false;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     get_frame = g_get_frame;
     user = g_submit_user;
+    open = g_open;
   }
   if (get_frame == nullptr)
     return;
@@ -479,6 +492,10 @@ void DrawWorldMarkers() {
   char note_texts[kNoteTextCapacity * kMaxNotes] = {0};
   int note_revealed[kMaxNotes] = {0};
   int note_count = 0;
+  char chat_texts[kChatTextCapacity * kMaxChatLines] = {0};
+  int chat_count = 0;
+  char own_chat_texts[kChatTextCapacity * kMaxOwnChatLines] = {0};
+  int own_chat_count = 0;
   int draw_shapes = 0;
 
   const int count = get_frame(
@@ -487,7 +504,9 @@ void DrawWorldMarkers() {
       engine_up, engine_forward, players, player_rotations, names, pet_positions,
       pet_rotations, has_pet, local_pet_position, local_pet_rotation,
       &local_has_pet, kMaxPlayers, note_positions, note_rotations, note_texts,
-      note_revealed, kMaxNotes, &note_count, &draw_shapes, user);
+      note_revealed, kMaxNotes, &note_count, chat_texts, kMaxChatLines,
+      &chat_count, own_chat_texts, kMaxOwnChatLines, &own_chat_count,
+      &draw_shapes, user);
 
   const ImVec2 size = ImGui::GetIO().DisplaySize;
   if (size.x <= 0.0f || size.y <= 0.0f)
@@ -626,7 +645,29 @@ void DrawWorldMarkers() {
                      IM_COL32(255, 255, 255, 255), name);
   }
 
-  DrawNoteTexts(note_texts, note_revealed, note_count, projection);
+  DrawScreenTexts(note_texts, note_revealed, note_count, own_chat_texts,
+                  own_chat_count, projection);
+  DrawChatTexts(chat_texts, chat_count, projection, open);
+}
+
+void DrawChatTexts(const char *texts, int count, const Projection &projection,
+                   bool open) {
+  if (!open || count <= 0)
+    return;
+
+  ImDrawList *draw = ImGui::GetBackgroundDrawList();
+  ImFont *font = ImGui::GetFont();
+  const float font_size = ImGui::GetFontSize() * kTextScale;
+  const float line_height = font_size * 1.2f;
+  const float margin = 16.0f * kTextScale;
+  float y = projection.size.y - margin - line_height * static_cast<float>(count);
+
+  for (int i = 0; i < count; ++i) {
+    DrawBackdropText(draw, font, font_size, ImVec2(margin, y),
+                     IM_COL32(255, 255, 255, 255),
+                     texts + i * kChatTextCapacity);
+    y += line_height;
+  }
 }
 
 void OverlayDraw() {
