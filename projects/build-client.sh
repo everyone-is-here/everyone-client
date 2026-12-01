@@ -86,6 +86,8 @@ fi
 for c in "${clients[@]}"; do
     if [[ "$c" == "godot" ]]; then
         run_in_native_image ./projects/godot/build.sh
+    elif [[ "$c" == "unreal" ]]; then
+        run_in_native_image ./projects/unreal/build.sh --no-install
     else
         "./$(client_dir "$c")/build.sh"
     fi

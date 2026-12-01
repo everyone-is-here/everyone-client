@@ -6,7 +6,7 @@ needs. Rendering in the shared native overlay (Unreal) and in-game via the mod
 
 - **Unity** (`unity/src`): reference implementation.
 - **Godot 3/4** (`godot/godot-3/everyone-3.gd`, `godot-4/everyone-4.gd`): full 3D feature set (players, pets, notes, origins); 2D games get remote-player markers only.
-- **Unreal** (`unreal/EveryoneClient/dllmain.cpp`): renders through the native overlay — a circle plus name per player, a circle per pet, and note dots with centered text on reveal; no scale signs or origins.
+- **Unreal** (`unreal/scripts/main.lua`): renders through the native overlay — a circle plus name per player, a circle per pet, and note dots with centered text on reveal; no scale signs or origins.
 
 ## Shared today (in `library`)
 

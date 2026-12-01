@@ -15,8 +15,8 @@
     "installKind": "PerGame",
     "extract": [
       {
-        "source": "dlls",
-        "destination": "{{GameInstalledModsPath}}/ue4ss/Mods/everyone-ue/dlls"
+        "source": "scripts",
+        "destination": "{{GameInstalledModsPath}}/ue4ss/Mods/everyone-ue/scripts"
       }
     ],
     "write": [

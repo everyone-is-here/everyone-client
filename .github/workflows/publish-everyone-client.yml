@@ -44,7 +44,6 @@ jobs:
           sudo apt-get install -y podman zip
 
       - name: Log in to GHCR
-        if: ${{ inputs.build_unreal }}
         run: |
           echo "${{ github.token }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
 
@@ -54,7 +53,6 @@ jobs:
           BUILD_UNITY: ${{ inputs.build_unity }}
           BUILD_UNREAL: ${{ inputs.build_unreal }}
           EVERYONE_LIBRARY_IMAGE: ghcr.io/everyone-is-here/everyone-library-builder:latest
-          EVERYONE_UNREAL_IMAGE: ghcr.io/everyone-is-here/everyone-unreal-builder:latest
         shell: bash
         run: |
           set -euo pipefail

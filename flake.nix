@@ -71,7 +71,6 @@
               rustfmt
               clippy
               rust-analyzer
-              rustup
 
               dotnet-sdk_9
               zip

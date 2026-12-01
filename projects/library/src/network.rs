@@ -209,6 +209,15 @@ fn dispatch(
         }
         MessageType::Note => {
             let payload = incoming.read_payload::<NoteBroadcastPayload>()?;
+            log::info!(
+                "Received note from {} (origin {}, position {:.1},{:.1},{:.1}) for scene {}",
+                payload.player_name,
+                payload.origin,
+                payload.position.x,
+                payload.position.y,
+                payload.position.z,
+                client.local.scene()
+            );
             let text = if payload.player_name.is_empty() {
                 payload.text.clone()
             } else {
