@@ -8,18 +8,13 @@ PACKAGE_DIR="${PROJECT_ROOT}/build/package"
 XWIN_DIR="${PROJECT_ROOT}/.xwin"
 MOD_NAME="EveryoneClient"
 
-mkdir -p "${PROJECT_ROOT}/external"
-
-if [ ! -d "${UE4SS_DIR}/.git" ]; then
-    echo "Cloning RE-UE4SS into ${UE4SS_DIR}"
-    git clone --depth 1 https://github.com/UE4SS-RE/RE-UE4SS "${UE4SS_DIR}"
+if [ -f "/opt/RE-UE4SS/CMakeLists.txt" ]; then
+    UE4SS_DIR="/opt/RE-UE4SS"
 fi
 
-if [ ! -f "${UE4SS_DIR}/deps/first/Unreal/CMakeLists.txt" ] || [ ! -f "${UE4SS_DIR}/deps/first/patternsleuth/CMakeLists.txt" ]; then
-    echo "Updating submodules (required by UE4SS CMake project)..."
-    git -c 'url.https://github.com/.insteadOf=git@github.com:' -C "${UE4SS_DIR}" submodule update --init --recursive
-else
-    echo "Submodules already present, skipping update"
+if [ ! -f "${UE4SS_DIR}/CMakeLists.txt" ] || [ ! -f "${UE4SS_DIR}/deps/first/Unreal/CMakeLists.txt" ] || [ ! -f "${UE4SS_DIR}/deps/first/patternsleuth/Cargo.toml" ]; then
+    echo "RE-UE4SS with submodules not found at ${UE4SS_DIR}" >&2
+    exit 1
 fi
 
 if [ ! -d "${XWIN_DIR}" ]; then
@@ -32,6 +27,7 @@ XWIN_DIR="${XWIN_DIR}" cmake \
     -B "${BUILD_DIR}" \
     -G Ninja \
     -DCMAKE_BUILD_TYPE=Game__Shipping__Win64 \
+    -DEVERYONE_UE4SS_DIR="${UE4SS_DIR}" \
     -DCMAKE_TOOLCHAIN_FILE="${UE4SS_DIR}/cmake/toolchains/xwin-clang-cl-toolchain.cmake"
 
 echo "Building ${MOD_NAME}"

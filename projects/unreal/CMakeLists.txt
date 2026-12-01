@@ -8,5 +8,7 @@ endif()
 
 project(UE4SSMods VERSION "${EVERYONE_CLIENT_VERSION}")
 
-add_subdirectory(external/RE-UE4SS)
+set(EVERYONE_UE4SS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/RE-UE4SS" CACHE PATH "RE-UE4SS source directory")
+
+add_subdirectory("${EVERYONE_UE4SS_DIR}" RE-UE4SS)
 add_subdirectory(EveryoneClient)

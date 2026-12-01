@@ -6,6 +6,7 @@ DIST_DIR="$SCRIPT_DIR/dist"
 IMAGE_TAG="localhost/ue4ss-mod-builder:latest"
 MOD_NAME="EveryoneClient"
 NATIVE_CLIENT_DLL="$SCRIPT_DIR/../library/builds/win-x64/everyone_library.dll"
+UE4SS_DIR="$SCRIPT_DIR/external/RE-UE4SS"
 
 if [[ ! -f "$NATIVE_CLIENT_DLL" ]]; then
     echo "Native everyone-library not found at $NATIVE_CLIENT_DLL. Run projects/library/build.sh first." >&2
@@ -16,6 +17,8 @@ if ! command -v podman >/dev/null 2>&1; then
     echo "podman is required but was not found in PATH" >&2
     exit 1
 fi
+
+"$SCRIPT_DIR/scripts/prepare-ue4ss.sh" "$UE4SS_DIR"
 
 if ! podman image exists "$IMAGE_TAG"; then
     podman build -t "$IMAGE_TAG" -f "$SCRIPT_DIR/Containerfile" "$SCRIPT_DIR"
