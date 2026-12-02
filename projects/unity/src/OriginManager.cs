@@ -30,7 +30,9 @@ public class OriginManager : MonoBehaviour
     private readonly Dictionary<int, Transform> _originTransforms = [];
     private float _originCheckTime;
     private Transform _currentOrigin;
+    private GameSettings _settings;
     private bool _usesOrigins;
+    private bool _warnedMissingOrigins;
 
     public static void Create()
     {
@@ -56,21 +58,54 @@ public class OriginManager : MonoBehaviour
 
     private void OnSettings(GameSettings settings)
     {
-        var originObjects = ObjectFinder.FindObjects(settings.Origin);
-        if (originObjects == null)
-        {
-            _usesOrigins = false;
-            return;
-        }
+        _settings = settings;
+        RefreshOrigins();
+    }
 
-        _usesOrigins = true;
+    private bool HasOriginSearch => _settings?.Origin?.Include is { Length: > 0 };
+
+    private void RefreshOrigins()
+    {
         _originTransforms.Clear();
-        foreach (var originObject in originObjects)
+        _currentOrigin = null;
+        CurrentOriginId = 0;
+
+        if (HasOriginSearch)
         {
-            _originTransforms[originObject.transform.GetTransformPath().GetDeterministicHashCode()] = originObject.transform;
+            var originObjects = ObjectFinder.FindObjects(_settings.Origin);
+            if (originObjects != null)
+            {
+                foreach (var originObject in originObjects)
+                {
+                    if (originObject == null) continue;
+                    _originTransforms[originObject.transform.GetTransformPath().GetDeterministicHashCode()] =
+                        originObject.transform;
+                }
+            }
         }
 
+        _usesOrigins = _originTransforms.Count > 0;
         _originCheckTime = Time.realtimeSinceStartup;
+
+        if (_usesOrigins)
+        {
+            _warnedMissingOrigins = false;
+        }
+        else if (HasOriginSearch && !_warnedMissingOrigins)
+        {
+            _warnedMissingOrigins = true;
+            EveryoneClientCore.LogWarning("Failed to find any origin points");
+        }
+    }
+
+    private bool HasValidOriginTransforms()
+    {
+        foreach (var originTransform in _originTransforms.Values)
+        {
+            if (originTransform != null) return true;
+        }
+
+        return false;
     }
 
     public Vector3 GetLocalPosition(Vector3 worldPosition)
@@ -101,6 +136,7 @@ public class OriginManager : MonoBehaviour
         foreach (var originEntry in _originTransforms)
         {
             var originTransform = originEntry.Value;
+            if (originTransform == null) continue;
             var distance = Vector3.Distance(originTransform.position, player.transform.position);
             if (closestOrigin == null || distance < currentDistance)
             {
@@ -110,11 +146,7 @@ public class OriginManager : MonoBehaviour
             }
         }
 
-        if (closestOrigin == null)
-        {
-            EveryoneClientCore.LogWarning("Failed to find any origin points");
-            return;
-        }
+        if (closestOrigin == null) return;
 
         _currentOrigin = closestOrigin;
         CurrentOriginId = closestOriginId;
@@ -122,10 +154,15 @@ public class OriginManager : MonoBehaviour
 
     private void Update()
     {
-        if (_usesOrigins && Time.realtimeSinceStartup - _originCheckTime > OriginCheckRateSeconds)
-        {
-            CheckForOrigin();
-            _originCheckTime = Time.realtimeSinceStartup;
-        }
+        if (!HasOriginSearch) return;
+        if (Time.realtimeSinceStartup - _originCheckTime <= OriginCheckRateSeconds) return;
+
+        _originCheckTime = Time.realtimeSinceStartup;
+
+        // Origin objects can be part of a scene that gets unloaded and reloaded,
+        // so look them up again if none of the cached ones are still alive.
+        if (!HasValidOriginTransforms()) RefreshOrigins();
+
+        if (_usesOrigins) CheckForOrigin();
     }
 }

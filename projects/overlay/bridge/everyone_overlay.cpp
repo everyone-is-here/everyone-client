@@ -101,7 +101,7 @@ constexpr OverlayShortcuts kShortcuts{};
 
 struct OverlayToggleKeys {
   InGameOverlay::ToggleKey key = InGameOverlay::ToggleKey::F3;
-  char character = '|';
+  char character = '\\';
 };
 
 constexpr OverlayToggleKeys kToggleKeys{};
@@ -178,7 +178,8 @@ void LoadShape(int shape, std::vector<ShapeBox> &out) {
 
   out.resize(static_cast<size_t>(count));
   for (int i = 0; i < count; ++i) {
-    if (everyone_library_shape_box(shape, i, &out[static_cast<size_t>(i)]) == 0) {
+    if (everyone_library_shape_box(shape, i, &out[static_cast<size_t>(i)]) ==
+        0) {
       out.resize(static_cast<size_t>(i));
       return;
     }
@@ -543,11 +544,10 @@ void DrawShape(const Projection &projection, const float camera_position[3],
     center[1] *= 0.125f;
     center[2] *= 0.125f;
 
-    const ImU32 base = box.material == kMaterialPrimary
-                           ? IM_COL32(255, 255, 255,
-                                      static_cast<int>(alpha * 255.0f + 0.5f))
-                           : IM_COL32(0, 0, 0,
-                                      static_cast<int>(alpha * 255.0f + 0.5f));
+    const ImU32 base =
+        box.material == kMaterialPrimary
+            ? IM_COL32(255, 255, 255, static_cast<int>(alpha * 255.0f + 0.5f))
+            : IM_COL32(0, 0, 0, static_cast<int>(alpha * 255.0f + 0.5f));
 
     for (const auto &face : kFaces) {
       const float *a = world[face[0]];
@@ -563,7 +563,8 @@ void DrawShape(const Projection &projection, const float camera_position[3],
       const float centroid[3] = {(a[0] + b[0] + c[0] + d[0]) * 0.25f,
                                  (a[1] + b[1] + c[1] + d[1]) * 0.25f,
                                  (a[2] + b[2] + c[2] + d[2]) * 0.25f};
-      const float outward[3] = {centroid[0] - center[0], centroid[1] - center[1],
+      const float outward[3] = {centroid[0] - center[0],
+                                centroid[1] - center[1],
                                 centroid[2] - center[2]};
       if (n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] < 0.0f) {
         n[0] = -n[0];
@@ -573,11 +574,12 @@ void DrawShape(const Projection &projection, const float camera_position[3],
       const float to_camera[3] = {camera_position[0] - centroid[0],
                                   camera_position[1] - centroid[1],
                                   camera_position[2] - centroid[2]};
-      if (n[0] * to_camera[0] + n[1] * to_camera[1] + n[2] * to_camera[2] <= 0.0f)
+      if (n[0] * to_camera[0] + n[1] * to_camera[1] + n[2] * to_camera[2] <=
+          0.0f)
         continue;
 
-      const float nx =
-          n[0] * camera_right[0] + n[1] * camera_right[1] + n[2] * camera_right[2];
+      const float nx = n[0] * camera_right[0] + n[1] * camera_right[1] +
+                       n[2] * camera_right[2];
       const float ny =
           n[0] * camera_up[0] + n[1] * camera_up[1] + n[2] * camera_up[2];
       const float nz = n[0] * camera_forward[0] + n[1] * camera_forward[1] +
@@ -653,9 +655,8 @@ void DrawWorldMarkers() {
     std::lock_guard<std::mutex> lock(g_mutex);
     get_frame = g_get_frame;
     user = g_submit_user;
-    show_startup_message =
-        g_startup_message_deadline > 0.0f &&
-        ImGui::GetTime() < g_startup_message_deadline;
+    show_startup_message = g_startup_message_deadline > 0.0f &&
+                           ImGui::GetTime() < g_startup_message_deadline;
   }
   if (get_frame == nullptr)
     return;
@@ -697,12 +698,12 @@ void DrawWorldMarkers() {
   const int count = get_frame(
       ImGui::GetIO().DeltaTime, camera_position, camera_forward, camera_right,
       camera_up, &camera_scale_x, &camera_scale_y, &camera_fov, engine_right,
-      engine_up, engine_forward, players, player_rotations, names, pet_positions,
-      pet_rotations, has_pet, local_pet_position, local_pet_rotation,
-      &local_has_pet, kMaxPlayers, note_positions, note_rotations, note_texts,
-      note_revealed, kMaxNotes, &note_count, chat_texts, kMaxChatLines,
-      &chat_count, chat_kinds, own_chat_texts, kMaxOwnChatLines,
-      &own_chat_count, &draw_shapes, user);
+      engine_up, engine_forward, players, player_rotations, names,
+      pet_positions, pet_rotations, has_pet, local_pet_position,
+      local_pet_rotation, &local_has_pet, kMaxPlayers, note_positions,
+      note_rotations, note_texts, note_revealed, kMaxNotes, &note_count,
+      chat_texts, kMaxChatLines, &chat_count, chat_kinds, own_chat_texts,
+      kMaxOwnChatLines, &own_chat_count, &draw_shapes, user);
 
   {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -757,13 +758,13 @@ void DrawWorldMarkers() {
       if (!ShapeVisible(pet_distance))
         continue;
 
-      instances.push_back(ShapeInstance{
-          &g_pet_shape,
-          {pet_positions[i * 3 + 0], pet_positions[i * 3 + 1],
-           pet_positions[i * 3 + 2]},
-          {pet_rotations[i * 4 + 0], pet_rotations[i * 4 + 1],
-           pet_rotations[i * 4 + 2], pet_rotations[i * 4 + 3]},
-          pet_distance});
+      instances.push_back(
+          ShapeInstance{&g_pet_shape,
+                        {pet_positions[i * 3 + 0], pet_positions[i * 3 + 1],
+                         pet_positions[i * 3 + 2]},
+                        {pet_rotations[i * 4 + 0], pet_rotations[i * 4 + 1],
+                         pet_rotations[i * 4 + 2], pet_rotations[i * 4 + 3]},
+                        pet_distance});
     }
 
     for (int i = 0; i < note_count; ++i) {
@@ -777,13 +778,13 @@ void DrawWorldMarkers() {
       if (!ShapeVisible(distance))
         continue;
 
-      instances.push_back(ShapeInstance{
-          &g_note_shape,
-          {note_positions[i * 3 + 0], note_positions[i * 3 + 1],
-           note_positions[i * 3 + 2]},
-          {note_rotations[i * 4 + 0], note_rotations[i * 4 + 1],
-           note_rotations[i * 4 + 2], note_rotations[i * 4 + 3]},
-          distance});
+      instances.push_back(
+          ShapeInstance{&g_note_shape,
+                        {note_positions[i * 3 + 0], note_positions[i * 3 + 1],
+                         note_positions[i * 3 + 2]},
+                        {note_rotations[i * 4 + 0], note_rotations[i * 4 + 1],
+                         note_rotations[i * 4 + 2], note_rotations[i * 4 + 3]},
+                        distance});
     }
 
     if (local_has_pet != 0) {
@@ -792,13 +793,13 @@ void DrawWorldMarkers() {
       const float dz = local_pet_position[2] - camera_position[2];
       const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
       if (ShapeVisible(distance)) {
-        instances.push_back(ShapeInstance{
-            &g_pet_shape,
-            {local_pet_position[0], local_pet_position[1],
-             local_pet_position[2]},
-            {local_pet_rotation[0], local_pet_rotation[1],
-             local_pet_rotation[2], local_pet_rotation[3]},
-            distance});
+        instances.push_back(
+            ShapeInstance{&g_pet_shape,
+                          {local_pet_position[0], local_pet_position[1],
+                           local_pet_position[2]},
+                          {local_pet_rotation[0], local_pet_rotation[1],
+                           local_pet_rotation[2], local_pet_rotation[3]},
+                          distance});
       }
     }
   }
@@ -842,17 +843,16 @@ void DrawWorldMarkers() {
     const float name_font_size = font_size * kWorldTextScale;
     const ImVec2 text_size =
         font->CalcTextSizeA(name_font_size, FLT_MAX, 0.0f, name);
-    DrawBackdropText(draw, font, name_font_size,
-                     ImVec2(screen_x - text_size.x * 0.5f,
-                            screen_y - kPlayerLabelOffset * pixels_per_unit -
-                                text_size.y),
-                     IM_COL32(255, 255, 255, 255), name);
+    DrawBackdropText(
+        draw, font, name_font_size,
+        ImVec2(screen_x - text_size.x * 0.5f,
+               screen_y - kPlayerLabelOffset * pixels_per_unit - text_size.y),
+        IM_COL32(255, 255, 255, 255), name);
   }
 
-  DrawScreenTexts(note_texts, note_revealed, note_count, own_chat_texts,
-                  own_chat_count,
-                  startup_message.empty() ? nullptr : startup_message.c_str(),
-                  projection);
+  DrawScreenTexts(
+      note_texts, note_revealed, note_count, own_chat_texts, own_chat_count,
+      startup_message.empty() ? nullptr : startup_message.c_str(), projection);
 }
 
 ImU32 ChatLineColor(int kind) {
@@ -953,11 +953,6 @@ void OverlayDraw() {
     if (ImGui::IsKeyPressed(ImGuiKey_Tab, false))
       requested_tab = (g_active_tab + 1) % kTabCount;
 
-    const std::string toggle_shortcuts = ToggleShortcutLabels();
-    ShortcutPromptText(toggle_shortcuts.c_str());
-    if (ImGui::SmallButton("Exit"))
-      SetOpenLocked(false);
-
     auto notify_voice_changed = [&]() {
       voice_fn = g_voice_settings;
       voice_enabled_value = g_voice_enabled;
@@ -967,6 +962,7 @@ void OverlayDraw() {
 
     ShortcutPromptText("[Tab]");
 
+    const ImVec2 tab_bar_pos = ImGui::GetCursorScreenPos();
     if (ImGui::BeginTabBar("##tabs")) {
       for (int i = 0; i < kTabCount; ++i) {
         const ImGuiTabItemFlags flags =
@@ -1068,8 +1064,8 @@ void OverlayDraw() {
           if (!g_mic_devices.empty()) {
             if (g_voice_enabled &&
                 ImGui::IsKeyPressed(kShortcuts.mic_device, false)) {
-              g_mic_index = (g_mic_index + 1) %
-                            static_cast<int>(g_mic_devices.size());
+              g_mic_index =
+                  (g_mic_index + 1) % static_cast<int>(g_mic_devices.size());
               mic_fn = g_mic_selected;
               mic_index_value = g_mic_index;
             }
@@ -1081,7 +1077,8 @@ void OverlayDraw() {
                    device < static_cast<int>(g_mic_devices.size()); ++device) {
                 ImGui::PushID(device);
                 const bool selected = (device == g_mic_index);
-                if (ImGui::Selectable(g_mic_devices[device].c_str(), selected) &&
+                if (ImGui::Selectable(g_mic_devices[device].c_str(),
+                                      selected) &&
                     device != g_mic_index) {
                   g_mic_index = device;
                   mic_fn = g_mic_selected;
@@ -1109,8 +1106,8 @@ void OverlayDraw() {
           }
 
           ImGui::SetNextItemWidth(150.0f * kTextScale);
-          if (ImGui::BeginCombo("##Listener", g_listener_source == 0 ? "Player"
-                                                                    : "Camera")) {
+          if (ImGui::BeginCombo("##Listener",
+                                g_listener_source == 0 ? "Player" : "Camera")) {
             if (ImGui::Selectable("Player", g_listener_source == 0) &&
                 g_listener_source != 0) {
               g_listener_source = 0;
@@ -1150,6 +1147,22 @@ void OverlayDraw() {
       }
       ImGui::EndTabBar();
     }
+
+    // Right-align the shortcut prompt and exit button on the same row as the
+    // tabs. No item is drawn after these, so the cursor is not restored.
+    const std::string toggle_shortcuts = ToggleShortcutLabels();
+    const float exit_width = ImGui::CalcTextSize("Close").x +
+                             ImGui::GetStyle().FramePadding.x * 2.0f;
+    const float controls_width =
+        ImGui::CalcTextSize(toggle_shortcuts.c_str()).x +
+        ImGui::GetStyle().ItemSpacing.x + exit_width;
+    ImGui::SetCursorScreenPos(
+        ImVec2(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x -
+                   ImGui::GetStyle().WindowPadding.x - controls_width,
+               tab_bar_pos.y));
+    ShortcutPromptText(toggle_shortcuts.c_str());
+    if (ImGui::SmallButton("Close"))
+      SetOpenLocked(false);
 
     ImGui::PopFont();
     ImGui::End();
