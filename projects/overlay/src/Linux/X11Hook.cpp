@@ -224,12 +224,6 @@ void X11Hook_t::HideAppInputs(bool hide)
     _ApplicationInputsHidden = hide;
     _VirtualCursorActive.store(hide);
 
-    if (!hide)
-    {
-        std::lock_guard<std::mutex> lock(_VirtualCursorMutex);
-        _PendingRawButtons.clear();
-    }
-
     // Start the virtual cursor at the real pointer when the overlay opens.
     if (hide && _Initialized && _Display != nullptr && _GameWnd != 0)
     {
@@ -318,7 +312,6 @@ bool X11Hook_t::PrepareForOverlay(Window wnd)
     if (!_OverlayInputsHidden)
     {
         ImGui_ImplX11_NewFrame();
-        ProcessRawButtonEvents();
     }
 
     return true;
@@ -569,10 +562,8 @@ void X11Hook_t::InitXInput2()
         return;
     }
 
-    unsigned char maskData[XIMaskLen(XI_LASTEVENT)] = {0};
+    unsigned char maskData[XIMaskLen(XI_RawMotion)] = {0};
     XISetMask(maskData, XI_RawMotion);
-    XISetMask(maskData, XI_RawButtonPress);
-    XISetMask(maskData, XI_RawButtonRelease);
 
     XIEventMask mask;
     mask.deviceid = XIAllMasterDevices;
@@ -589,13 +580,8 @@ void X11Hook_t::InitXInput2()
         {
             XNextEvent(display, &event);
 
-            if (event.type != GenericEvent || event.xcookie.extension != opcode)
-                continue;
-
-            const int evtype = event.xcookie.evtype;
-            const bool isMotion = evtype == XI_RawMotion;
-            const bool isButton = evtype == XI_RawButtonPress || evtype == XI_RawButtonRelease;
-            if (!isMotion && !isButton)
+            if (event.type != GenericEvent || event.xcookie.extension != opcode ||
+                event.xcookie.evtype != XI_RawMotion)
                 continue;
 
             if (!XGetEventData(display, &event.xcookie))
@@ -604,58 +590,26 @@ void X11Hook_t::InitXInput2()
             if (_VirtualCursorActive.load() && event.xcookie.data != nullptr)
             {
                 auto* raw = static_cast<XIRawEvent*>(event.xcookie.data);
-                if (isMotion)
-                {
-                    double deltaX = 0.0;
-                    double deltaY = 0.0;
-                    int valueIndex = 0;
-                    if (XIMaskIsSet(raw->valuators.mask, 0))
-                        deltaX = raw->valuators.values[valueIndex++];
-                    if (XIMaskIsSet(raw->valuators.mask, 1))
-                        deltaY = raw->valuators.values[valueIndex++];
+                double deltaX = 0.0;
+                double deltaY = 0.0;
+                int valueIndex = 0;
+                if (XIMaskIsSet(raw->valuators.mask, 0))
+                    deltaX = raw->valuators.values[valueIndex++];
+                if (XIMaskIsSet(raw->valuators.mask, 1))
+                    deltaY = raw->valuators.values[valueIndex++];
 
-                    std::lock_guard<std::mutex> lock(_VirtualCursorMutex);
-                    _VirtualCursorX += deltaX;
-                    _VirtualCursorY += deltaY;
-                    if (_VirtualCursorX < 0.0) _VirtualCursorX = 0.0;
-                    if (_VirtualCursorY < 0.0) _VirtualCursorY = 0.0;
-                    if (_WindowWidth > 0 && _VirtualCursorX > _WindowWidth) _VirtualCursorX = _WindowWidth;
-                    if (_WindowHeight > 0 && _VirtualCursorY > _WindowHeight) _VirtualCursorY = _WindowHeight;
-                }
-                else
-                {
-                    int button = -1;
-                    switch (raw->detail)
-                    {
-                        case 1: button = ImGuiMouseButton_Left; break;
-                        case 2: button = ImGuiMouseButton_Middle; break;
-                        case 3: button = ImGuiMouseButton_Right; break;
-                    }
-
-                    if (button >= 0)
-                    {
-                        std::lock_guard<std::mutex> lock(_VirtualCursorMutex);
-                        _PendingRawButtons.emplace_back(button, evtype == XI_RawButtonPress);
-                    }
-                }
+                std::lock_guard<std::mutex> lock(_VirtualCursorMutex);
+                _VirtualCursorX += deltaX;
+                _VirtualCursorY += deltaY;
+                if (_VirtualCursorX < 0.0) _VirtualCursorX = 0.0;
+                if (_VirtualCursorY < 0.0) _VirtualCursorY = 0.0;
+                if (_WindowWidth > 0 && _VirtualCursorX > _WindowWidth) _VirtualCursorX = _WindowWidth;
+                if (_WindowHeight > 0 && _VirtualCursorY > _WindowHeight) _VirtualCursorY = _WindowHeight;
             }
 
             XFreeEventData(display, &event.xcookie);
         }
     }).detach();
-}
-
-void X11Hook_t::ProcessRawButtonEvents()
-{
-    std::vector<std::pair<int, bool>> events;
-    {
-        std::lock_guard<std::mutex> lock(_VirtualCursorMutex);
-        events.swap(_PendingRawButtons);
-    }
-
-    ImGuiIO& io = ImGui::GetIO();
-    for (auto const& event : events)
-        io.AddMouseButtonEvent(event.first, event.second);
 }
 
 int X11Hook_t::MyXEventsQueued(Display *display, int mode)
