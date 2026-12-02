@@ -2,3 +2,4 @@
 everyone.db
 target/
 .direnv/
+.cargo-target/

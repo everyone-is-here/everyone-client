@@ -3,6 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILDS_DIR="$SCRIPT_DIR/builds"
+TARGET_DIR="${CARGO_TARGET_DIR:-$SCRIPT_DIR/target}"
 LINUX_TARGET_X86="i686-unknown-linux-gnu"
 WINDOWS_TARGET_X64="x86_64-pc-windows-gnullvm"
 WINDOWS_TARGET_X86="i686-pc-windows-gnullvm"
@@ -17,14 +18,14 @@ run_cargo() {
     fi
 }
 
-build_linux_host() {
+build_linux_x86_64() {
     echo ">>> Building everyone-library for Linux (x86_64)..."
-    (cd "$SCRIPT_DIR" && run_cargo build --release)
+    (cd "$SCRIPT_DIR" && run_cargo build --release --locked)
     mkdir -p "$BUILDS_DIR/linux-x86_64"
-    cp "$SCRIPT_DIR/target/release/libeveryone_library.so" "$BUILDS_DIR/linux-x86_64/"
+    cp "$TARGET_DIR/release/libeveryone_library.so" "$BUILDS_DIR/linux-x86_64/"
 }
 
-build_linux_i686() (
+build_linux_x86() (
     local cc="${EVERYONE_I686_CC:-i686-linux-gnu-gcc}"
     local cxx="${EVERYONE_I686_CXX:-i686-linux-gnu-g++}"
 
@@ -38,15 +39,10 @@ build_linux_i686() (
     fi
 
     echo ">>> Building everyone-library for Linux (i686)..."
-    (cd "$SCRIPT_DIR" && run_cargo build --release --target "$LINUX_TARGET_X86")
+    (cd "$SCRIPT_DIR" && run_cargo build --release --locked --target "$LINUX_TARGET_X86")
     mkdir -p "$BUILDS_DIR/linux-x86"
-    cp "$SCRIPT_DIR/target/$LINUX_TARGET_X86/release/libeveryone_library.so" "$BUILDS_DIR/linux-x86/"
+    cp "$TARGET_DIR/$LINUX_TARGET_X86/release/libeveryone_library.so" "$BUILDS_DIR/linux-x86/"
 )
-
-build_linux() {
-    build_linux_host
-    build_linux_i686
-}
 
 build_windows_target() {
     local target="$1"
@@ -54,7 +50,6 @@ build_windows_target() {
     local mingw_prefix="$3"
     local llvm_mingw="${LLVM_MINGW_ROOT:-$HOME/.local/llvm-mingw}"
     local linker="$llvm_mingw/bin/${mingw_prefix}-clang"
-    # cc-rs wants the target with dashes replaced by underscores.
     local env_target="${target//-/_}"
 
     export CC_${env_target}="$linker"
@@ -62,23 +57,28 @@ build_windows_target() {
     export AR_${env_target}="$llvm_mingw/bin/llvm-ar"
 
     echo ">>> Building everyone-library for Windows ($target)..."
-    (cd "$SCRIPT_DIR" && run_cargo build --release --target "$target" \
+    (cd "$SCRIPT_DIR" && run_cargo build --release --locked --target "$target" \
         --config "target.$target.linker=\"$linker\"")
     mkdir -p "$BUILDS_DIR/$out"
-    cp "$SCRIPT_DIR/target/$target/release/everyone_library.dll" "$BUILDS_DIR/$out/"
+    cp "$TARGET_DIR/$target/release/everyone_library.dll" "$BUILDS_DIR/$out/"
 }
 
-build_windows() {
+build_win_x64() {
     build_windows_target "$WINDOWS_TARGET_X64" "win-x64" "x86_64-w64-mingw32"
+}
+
+build_win_x86() {
     build_windows_target "$WINDOWS_TARGET_X86" "win-x86" "i686-w64-mingw32"
 }
 
-case "${1:-local}" in
-    linux) build_linux ;;
-    windows) build_windows ;;
-    local) build_linux; build_windows ;;
+case "${1:-all}" in
+    linux-x86_64) build_linux_x86_64 ;;
+    linux-x86) build_linux_x86 ;;
+    win-x64) build_win_x64 ;;
+    win-x86) build_win_x86 ;;
+    all) build_linux_x86_64; build_linux_x86; build_win_x64; build_win_x86 ;;
     *)
-        echo "Usage: $0 {linux|windows|local}" >&2
+        echo "Usage: $0 [all|linux-x86_64|linux-x86|win-x64|win-x86]" >&2
         exit 1
         ;;
 esac

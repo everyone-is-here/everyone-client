@@ -24,10 +24,78 @@ on:
         type: boolean
         default: false
 
+env:
+  EVERYONE_LIBRARY_IMAGE: ghcr.io/everyone-is-here/everyone-library-builder:latest
+
 jobs:
-  build-and-release:
+  native:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        key: [linux-x86_64, linux-x86, win-x64, win-x86]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+
+      - name: Log in to GHCR
+        run: |
+          echo "${{ github.token }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build native artifacts
+        env:
+          KEY: ${{ matrix.key }}
+          BUILD_GODOT: ${{ inputs.build_godot }}
+          BUILD_UNITY: ${{ inputs.build_unity }}
+          BUILD_UNREAL: ${{ inputs.build_unreal }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x projects/*.sh projects/*/build.sh
+
+          clients=()
+          if [[ "$BUILD_GODOT" == "true" ]]; then
+            clients+=(godot)
+          fi
+          if [[ "$BUILD_UNITY" == "true" || "$BUILD_UNREAL" == "true" ]]; then
+            clients+=(library)
+          fi
+          if [[ "$BUILD_UNREAL" == "true" && "$KEY" == "win-x64" ]]; then
+            clients+=(unreal)
+          fi
+          if [[ ${#clients[@]} -eq 0 ]]; then
+            echo "::error::Select at least one client to build."
+            exit 1
+          fi
+
+          ./projects/build-client.sh --native "$KEY" "${clients[@]}"
+
+          artifacts=()
+          for path in projects/library/builds projects/godot/.artifacts projects/unreal/dist; do
+            if [[ -e "$path" ]]; then
+              artifacts+=("$path")
+            fi
+          done
+          tar -czf "native-$KEY.tar.gz" "${artifacts[@]}"
+
+      - name: Upload native artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.key }}
+          path: native-${{ matrix.key }}.tar.gz
+          if-no-files-found: error
+
+  package:
+    needs: native
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -41,41 +109,53 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y podman zip
+          sudo apt-get install -y zip
 
-      - name: Log in to GHCR
+      - name: Download native artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: native-artifacts
+
+      - name: Extract native artifacts
+        shell: bash
         run: |
-          echo "${{ github.token }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          set -euo pipefail
+          for archive in native-artifacts/*.tar.gz; do
+            tar -xzf "$archive" -C .
+          done
 
-      - name: Build selected clients
+      - name: Build Unity client
+        if: inputs.build_unity
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x projects/*.sh projects/*/build.sh
+          ./projects/unity/build.sh
+
+      - name: Package clients
         env:
           BUILD_GODOT: ${{ inputs.build_godot }}
           BUILD_UNITY: ${{ inputs.build_unity }}
           BUILD_UNREAL: ${{ inputs.build_unreal }}
-          EVERYONE_LIBRARY_IMAGE: ghcr.io/everyone-is-here/everyone-library-builder:latest
         shell: bash
         run: |
           set -euo pipefail
+          chmod +x projects/*.sh projects/*/build.sh
 
-          chmod +x projects/build-client.sh projects/*/build.sh
-
-          targets=()
+          clients=()
           if [[ "$BUILD_GODOT" == "true" ]]; then
-            targets+=(godot)
+            clients+=(godot)
           fi
           if [[ "$BUILD_UNITY" == "true" ]]; then
-            targets+=(unity)
+            clients+=(unity)
           fi
           if [[ "$BUILD_UNREAL" == "true" ]]; then
-            targets+=(unreal)
+            clients+=(unreal)
           fi
 
-          if [[ ${#targets[@]} -eq 0 ]]; then
-            echo "::error::Select at least one client to build."
-            exit 1
-          fi
-
-          ./projects/build-client.sh "${targets[@]}"
+          ./projects/build-client.sh --package "${clients[@]}"
 
       - name: Publish zips to release repo
         env:
