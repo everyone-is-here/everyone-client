@@ -38,9 +38,9 @@ typedef int (*everyone_overlay_frame_fn)(
     float *local_pet_rotation, int *local_has_pet, int max_players,
     float *note_positions, float *note_rotations, char *note_texts,
     int *note_revealed, int max_notes, int *out_note_count, char *chat_texts,
-    int max_chat_lines, int *out_chat_count, char *own_chat_texts,
-    int max_own_chat_lines, int *out_own_chat_count, int *draw_shapes,
-    void *user);
+    int max_chat_lines, int *out_chat_count, int *chat_system,
+    char *own_chat_texts, int max_own_chat_lines, int *out_own_chat_count,
+    int *draw_shapes, void *user);
 
 struct everyone_overlay_callbacks {
   everyone_overlay_submit_fn on_submit;
@@ -70,12 +70,16 @@ InGameOverlay::RendererHook_t *g_renderer = nullptr;
 bool g_open = false;
 // One-shot: focus the message field on the frame after opening.
 bool g_focus = false;
-std::string g_status = "everyone";
-bool g_status_is_error = false;
 // When false the message field is disabled; nothing can be sent.
 bool g_connected = false;
 char g_input[256] = {0};
-std::vector<std::string> g_chat_lines;
+
+struct ChatLine {
+  std::string text;
+  bool system;
+};
+
+std::vector<ChatLine> g_chat_lines;
 
 constexpr int kTabChat = 0;
 constexpr int kTabSettings = 1;
@@ -197,9 +201,6 @@ void DrawBackdropText(ImDrawList *draw, ImFont *font, float size,
       kWorldTextBackdrop);
   draw->AddText(font, size, pos, color, text);
 }
-
-// For some reason this seems to be BGR instead of RGB, dunno if that's a bug.
-constexpr ImU32 kErrorColor = IM_COL32(0x88, 0x88, 0xFF, 0xFF);
 
 std::string ShortcutLabel(ImGuiKey key) {
   if (key >= ImGuiKey_0 && key <= ImGuiKey_9)
@@ -681,6 +682,7 @@ void DrawWorldMarkers() {
   int note_count = 0;
   char chat_texts[kChatTextCapacity * kMaxChatLines] = {0};
   int chat_count = 0;
+  int chat_system[kMaxChatLines] = {0};
   char own_chat_texts[kChatTextCapacity * kMaxOwnChatLines] = {0};
   int own_chat_count = 0;
   int draw_shapes = 0;
@@ -692,14 +694,15 @@ void DrawWorldMarkers() {
       pet_rotations, has_pet, local_pet_position, local_pet_rotation,
       &local_has_pet, kMaxPlayers, note_positions, note_rotations, note_texts,
       note_revealed, kMaxNotes, &note_count, chat_texts, kMaxChatLines,
-      &chat_count, own_chat_texts, kMaxOwnChatLines, &own_chat_count,
-      &draw_shapes, user);
+      &chat_count, chat_system, own_chat_texts, kMaxOwnChatLines,
+      &own_chat_count, &draw_shapes, user);
 
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_chat_lines.clear();
     for (int i = 0; i < chat_count; ++i)
-      g_chat_lines.emplace_back(chat_texts + i * kChatTextCapacity);
+      g_chat_lines.push_back(
+          {chat_texts + i * kChatTextCapacity, chat_system[i] != 0});
   }
 
   const ImVec2 size = ImGui::GetIO().DisplaySize;
@@ -845,6 +848,29 @@ void DrawWorldMarkers() {
                   projection);
 }
 
+void DrawChatMessages() {
+  if (g_chat_lines.empty())
+    return;
+
+  ImDrawList *draw = ImGui::GetBackgroundDrawList();
+  ImFont *font = ImGui::GetFont();
+  const float font_size = ImGui::GetFontSize() * kTextScale;
+  const float line_height = font_size * 1.2f;
+  const float margin = 16.0f * kTextScale;
+  const ImVec2 size = ImGui::GetIO().DisplaySize;
+  float y =
+      size.y - margin - line_height * static_cast<float>(g_chat_lines.size());
+
+  for (const ChatLine &line : g_chat_lines) {
+    const ImU32 color = line.system
+                            ? ImGui::GetColorU32(ImGuiCol_TextDisabled)
+                            : IM_COL32(255, 255, 255, 255);
+    DrawBackdropText(draw, font, font_size, ImVec2(margin, y), color,
+                     line.text.c_str());
+    y += line_height;
+  }
+}
+
 void OverlayDraw() {
   {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -912,12 +938,6 @@ void OverlayDraw() {
     ShortcutPromptText(toggle_shortcuts.c_str());
     if (ImGui::SmallButton("Exit"))
       SetOpenLocked(false);
-
-    if (g_status_is_error)
-      ImGui::PushStyleColor(ImGuiCol_Text, kErrorColor);
-    ImGui::TextUnformatted(g_status.c_str());
-    if (g_status_is_error)
-      ImGui::PopStyleColor();
 
     auto notify_voice_changed = [&]() {
       voice_fn = g_voice_settings;
@@ -1003,12 +1023,6 @@ void OverlayDraw() {
 
             if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
               SetOpenLocked(false);
-          }
-
-          if (!g_chat_lines.empty()) {
-            ImGui::Spacing();
-            for (const std::string &line : g_chat_lines)
-              ImGui::TextUnformatted(line.c_str());
           }
         } else if (i == kTabSettings) {
           ImGui::Spacing();
@@ -1120,6 +1134,9 @@ void OverlayDraw() {
 
     ImGui::PopFont();
     ImGui::End();
+
+    if (g_open && g_active_tab == kTabChat)
+      DrawChatMessages();
   }
 
   // Invoked outside the lock; the Rust side may call back into the bridge.
@@ -1229,15 +1246,9 @@ everyone_overlay_start(const everyone_overlay_callbacks *callbacks) {
   return 0;
 }
 
-extern "C" void everyone_overlay_set_status(const char *text, int is_error,
-                                            int is_connected) {
-  if (text == nullptr)
-    return;
-
+extern "C" void everyone_overlay_set_connected(int connected) {
   std::lock_guard<std::mutex> lock(g_mutex);
-  g_status = text;
-  g_status_is_error = is_error != 0;
-  g_connected = is_connected != 0;
+  g_connected = connected != 0;
 }
 
 extern "C" void everyone_overlay_set_mic_devices(const char *const *names,

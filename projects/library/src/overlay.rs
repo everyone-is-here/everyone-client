@@ -6,8 +6,6 @@ use everyone_protocol::message_types::EveryoneCommand;
 
 use crate::client::Client;
 
-const CONNECTING_TEXT: &str = "connecting...";
-const CONNECTED_TEXT: &str = "connected";
 const OVERLAY_LOG_FILE: &str = "everyone-overlay.log";
 
 // The mod's launcher cannot easily pass env vars, so the overlay log path is
@@ -52,6 +50,7 @@ type FrameFn = unsafe extern "C" fn(
     chat_texts: *mut c_char,
     max_chat_lines: c_int,
     chat_count: *mut c_int,
+    chat_system: *mut c_int,
     own_chat_texts: *mut c_char,
     max_own_chat_lines: c_int,
     own_chat_count: *mut c_int,
@@ -85,7 +84,7 @@ struct OverlayCallbacks {
 
 unsafe extern "C" {
     fn everyone_overlay_start(callbacks: *const OverlayCallbacks) -> c_int;
-    fn everyone_overlay_set_status(text: *const c_char, is_error: c_int, is_connected: c_int);
+    fn everyone_overlay_set_connected(connected: c_int);
     fn everyone_overlay_set_mic_devices(names: *const *const c_char, count: c_int, selected: c_int);
 }
 
@@ -125,8 +124,8 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
     started
 }
 
-pub(crate) fn set_connecting() {
-    set_status(CONNECTING_TEXT, false, false);
+pub(crate) fn set_connected(connected: bool) {
+    unsafe { everyone_overlay_set_connected(c_int::from(connected)) };
 }
 
 /// Hands the microphone list to the overlay. The strings are copied immediately
@@ -147,36 +146,6 @@ pub(crate) fn set_mic_devices(names: &[String], selected: usize) {
     };
 }
 
-pub(crate) fn set_connected(connected: bool) {
-    set_status(
-        if connected {
-            CONNECTED_TEXT
-        } else {
-            CONNECTING_TEXT
-        },
-        false,
-        connected,
-    );
-}
-
-/// Shows `text` in the overlay's error style. Generic on purpose: any future
-/// failure can use it without touching the bridge.
-pub(crate) fn set_error(text: &str) {
-    set_status(text, true, false);
-}
-
-fn set_status(text: &str, is_error: bool, is_connected: bool) {
-    let Ok(text) = CString::new(format!("Everyone {}: {text}", crate::VERSION)) else {
-        return;
-    };
-    unsafe {
-        everyone_overlay_set_status(
-            text.as_ptr(),
-            c_int::from(is_error),
-            c_int::from(is_connected),
-        )
-    };
-}
 
 unsafe extern "C" fn on_submit(text: *const c_char, user: *mut c_void) {
     if text.is_null() || user.is_null() {
@@ -261,6 +230,7 @@ unsafe extern "C" fn get_frame(
     chat_texts: *mut c_char,
     max_chat_lines: c_int,
     chat_count: *mut c_int,
+    chat_system: *mut c_int,
     own_chat_texts: *mut c_char,
     max_own_chat_lines: c_int,
     own_chat_count: *mut c_int,
@@ -366,7 +336,7 @@ unsafe extern "C" fn get_frame(
         unsafe { *chat_count = 0 };
     }
 
-    if !chat_texts.is_null() && max_chat_lines > 0 {
+    if !chat_texts.is_null() && !chat_system.is_null() && max_chat_lines > 0 {
         let mut chat_total = 0usize;
         for message in &frame.chat {
             if chat_total >= max_chat_lines as usize {
@@ -380,6 +350,7 @@ unsafe extern "C" fn get_frame(
             };
             let length = crate::copy_string(&line, text_slice) as usize;
             unsafe { *text_out.add(length) = 0 };
+            unsafe { *chat_system.add(chat_total) = i32::from(message.is_system) };
 
             chat_total += 1;
         }

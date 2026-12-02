@@ -75,6 +75,7 @@ pub struct ChatRender {
     pub text: String,
     pub received_at: Instant,
     pub is_self: bool,
+    pub is_system: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -85,6 +86,7 @@ pub struct PetRender {
 
 const MAX_NOTES: usize = 256;
 const MAX_CHAT_MESSAGES: usize = 64;
+const SYSTEM_CHAT_NAME: &str = "Everyone";
 
 pub struct Client {
     pub config: Config,
@@ -325,6 +327,32 @@ impl Client {
             text,
             received_at: Instant::now(),
             is_self,
+            is_system: false,
+        });
+    }
+
+    pub fn add_system_chat(&self, text: &str) {
+        let mut chat = self
+            .chat
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if chat
+            .iter()
+            .rev()
+            .find(|message| message.is_system)
+            .is_some_and(|message| message.text == text)
+        {
+            return;
+        }
+        if chat.len() >= MAX_CHAT_MESSAGES {
+            chat.pop_front();
+        }
+        chat.push_back(ChatRender {
+            player_name: SYSTEM_CHAT_NAME.to_string(),
+            text: text.to_string(),
+            received_at: Instant::now(),
+            is_self: false,
+            is_system: true,
         });
     }
 

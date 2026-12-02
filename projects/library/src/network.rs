@@ -25,7 +25,17 @@ const SEND_INTERVAL: Duration = Duration::from_millis(100);
 const READ_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 #[cfg(feature = "overlay")]
+const CONNECTING_TEXT: &str = "connecting...";
+#[cfg(feature = "overlay")]
+const CONNECTED_TEXT: &str = "connected";
+#[cfg(feature = "overlay")]
 const AUTH_FAILED_TEXT: &str = "Authentication failed. Keep Rai Pal open, and make sure you're signed in within the app. Retrying...";
+
+#[cfg(feature = "overlay")]
+fn report_status(client: &Client, text: &str, connected: bool) {
+    client.add_system_chat(text);
+    crate::overlay::set_connected(connected);
+}
 
 pub fn spawn(client: Arc<Client>) {
     thread::spawn(move || {
@@ -42,7 +52,7 @@ pub fn spawn(client: Arc<Client>) {
                 client.clear_chat();
                 client.events.push(Event::disconnected());
                 #[cfg(feature = "overlay")]
-                crate::overlay::set_connected(false);
+                report_status(&client, CONNECTING_TEXT, false);
             }
 
             sleep_interruptible(&client, RETRY_INTERVAL);
@@ -57,13 +67,13 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
         Ok(token) => token,
         Err(err) => {
             #[cfg(feature = "overlay")]
-            crate::overlay::set_error(AUTH_FAILED_TEXT);
+            report_status(&client, AUTH_FAILED_TEXT, false);
             return Err(err);
         }
     };
 
     #[cfg(feature = "overlay")]
-    crate::overlay::set_connecting();
+    report_status(&client, CONNECTING_TEXT, false);
 
     let address = client.config.server_socket_addr()?;
 
@@ -79,7 +89,7 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
     client.status.set_connected(true);
     client.events.push(Event::connected());
     #[cfg(feature = "overlay")]
-    crate::overlay::set_connected(true);
+    report_status(&client, CONNECTED_TEXT, true);
 
     let mut known_names: HashMap<i32, Option<String>> = HashMap::new();
     let mut read_buffer: Vec<u8> = Vec::new();
