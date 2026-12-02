@@ -12,6 +12,26 @@ pub enum MessageType {
     CollectibleNearby = 6,
     CollectibleTouched = 7,
     Chat = 8,
+    Notice = 9,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, TryFromPrimitive)]
+#[repr(i32)]
+pub enum NoticeSeverity {
+    Info = 0,
+    Error = 1,
+    Success = 2,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, TryFromPrimitive)]
+#[repr(i32)]
+pub enum ClientAction {
+    Join = 0,
+    Update = 1,
+    PlayerInfo = 2,
+    Chat = 3,
+    Command = 4,
+    Collectible = 5,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, TryFromPrimitive)]

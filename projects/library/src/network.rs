@@ -8,14 +8,14 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use everyone_protocol::MAX_MESSAGE_SIZE;
 use everyone_protocol::codec::{IncomingMessage, OutgoingMessage};
-use everyone_protocol::message_types::{EveryoneCommand, MessageType};
+use everyone_protocol::message_types::{EveryoneCommand, MessageType, NoticeSeverity};
 use everyone_protocol::payloads::{
     ChatBroadcastPayload, CollectibleNearbyPayload, CommandPayload, NoteBroadcastPayload,
     PlayerInfoRequestPayload, PlayerJoinBroadcastPayload, PlayerJoinPayload,
     PlayerUpdateBroadcastPayload, PlayerUpdatePayload,
 };
 
-use crate::client::Client;
+use crate::client::{Client, SystemMessageKind};
 use crate::config;
 use crate::events::Event;
 use crate::token;
@@ -32,8 +32,8 @@ const CONNECTED_TEXT: &str = "connected";
 const AUTH_FAILED_TEXT: &str = "Authentication failed. Keep Rai Pal open, and make sure you're signed in within the app. Retrying...";
 
 #[cfg(feature = "overlay")]
-fn report_status(client: &Client, text: &str, connected: bool) {
-    client.add_system_chat(text);
+fn report_status(client: &Client, text: &str, kind: SystemMessageKind, connected: bool) {
+    client.add_system_chat(text, kind);
     crate::overlay::set_connected(connected);
 }
 
@@ -52,7 +52,16 @@ pub fn spawn(client: Arc<Client>) {
                 client.clear_chat();
                 client.events.push(Event::disconnected());
                 #[cfg(feature = "overlay")]
-                report_status(&client, CONNECTING_TEXT, false);
+                {
+                    crate::overlay::set_connected(false);
+                    if !client.is_fatal() {
+                        client.add_system_chat(CONNECTING_TEXT, SystemMessageKind::Info);
+                    }
+                }
+            }
+
+            if client.is_fatal() || client.is_shutdown() {
+                return;
             }
 
             sleep_interruptible(&client, RETRY_INTERVAL);
@@ -67,13 +76,13 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
         Ok(token) => token,
         Err(err) => {
             #[cfg(feature = "overlay")]
-            report_status(&client, AUTH_FAILED_TEXT, false);
+            report_status(&client, AUTH_FAILED_TEXT, SystemMessageKind::Error, false);
             return Err(err);
         }
     };
 
     #[cfg(feature = "overlay")]
-    report_status(&client, CONNECTING_TEXT, false);
+    report_status(&client, CONNECTING_TEXT, SystemMessageKind::Info, false);
 
     let address = client.config.server_socket_addr()?;
 
@@ -88,8 +97,9 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
     log::info!("Connected to Everyone server at {}", client.config.server);
     client.status.set_connected(true);
     client.events.push(Event::connected());
+    client.clear_system_chat();
     #[cfg(feature = "overlay")]
-    report_status(&client, CONNECTED_TEXT, true);
+    report_status(&client, CONNECTED_TEXT, SystemMessageKind::Success, true);
 
     let mut known_names: HashMap<i32, Option<String>> = HashMap::new();
     let mut read_buffer: Vec<u8> = Vec::new();
@@ -257,6 +267,19 @@ fn dispatch(
                 EveryoneCommand::Record => client.debug_toggle_record(),
                 _ => {}
             }
+        }
+        MessageType::Notice => {
+            let payload = incoming.read_notice()?;
+            let kind = match payload.severity {
+                NoticeSeverity::Info => SystemMessageKind::Info,
+                NoticeSeverity::Error => SystemMessageKind::Error,
+                NoticeSeverity::Success => SystemMessageKind::Success,
+            };
+            if payload.fatal {
+                client.set_fatal();
+            }
+            log::info!("Server notice for {:?}: {}", payload.action, payload.text);
+            client.add_system_chat(&payload.text, kind);
         }
         other => {
             return Err(anyhow!("unexpected message type {other:?}"));

@@ -69,13 +69,20 @@ pub struct NoteRender {
     pub text: String,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SystemMessageKind {
+    Info,
+    Error,
+    Success,
+}
+
 #[derive(Clone)]
 pub struct ChatRender {
     pub player_name: String,
     pub text: String,
     pub received_at: Instant,
     pub is_self: bool,
-    pub is_system: bool,
+    pub system: Option<SystemMessageKind>,
 }
 
 #[derive(Clone, Copy)]
@@ -117,6 +124,7 @@ pub struct Client {
     pub(crate) voice_audio_started: AtomicBool,
     #[cfg(feature = "audio")]
     pub(crate) mic: crate::audio::MicManager,
+    fatal: AtomicBool,
     shutdown: AtomicBool,
 }
 
@@ -152,6 +160,7 @@ impl Client {
             voice_audio_started: AtomicBool::new(false),
             #[cfg(feature = "audio")]
             mic: crate::audio::MicManager::new(),
+            fatal: AtomicBool::new(false),
             shutdown: AtomicBool::new(false),
         });
 
@@ -169,6 +178,14 @@ impl Client {
 
     pub fn is_shutdown(&self) -> bool {
         self.shutdown.load(Ordering::Acquire)
+    }
+
+    pub fn is_fatal(&self) -> bool {
+        self.fatal.load(Ordering::Acquire)
+    }
+
+    pub fn set_fatal(&self) {
+        self.fatal.store(true, Ordering::Release);
     }
 
     pub fn poll_event(&self) -> Option<Event> {
@@ -327,20 +344,19 @@ impl Client {
             text,
             received_at: Instant::now(),
             is_self,
-            is_system: false,
+            system: None,
         });
     }
 
-    pub fn add_system_chat(&self, text: &str) {
+    pub fn add_system_chat(&self, text: &str, kind: SystemMessageKind) {
         let mut chat = self
             .chat
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if chat
             .iter()
-            .rev()
-            .find(|message| message.is_system)
-            .is_some_and(|message| message.text == text)
+            .filter(|message| message.system == Some(kind))
+            .any(|message| message.text == text)
         {
             return;
         }
@@ -352,7 +368,7 @@ impl Client {
             text: text.to_string(),
             received_at: Instant::now(),
             is_self: false,
-            is_system: true,
+            system: Some(kind),
         });
     }
 
@@ -360,7 +376,14 @@ impl Client {
         self.chat
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
+            .retain(|message| message.system == Some(SystemMessageKind::Error));
+    }
+
+    pub fn clear_system_chat(&self) {
+        self.chat
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|message| message.system.is_none());
     }
 
     pub fn chat(&self) -> Vec<ChatRender> {

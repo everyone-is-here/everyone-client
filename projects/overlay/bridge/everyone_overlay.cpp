@@ -38,7 +38,7 @@ typedef int (*everyone_overlay_frame_fn)(
     float *local_pet_rotation, int *local_has_pet, int max_players,
     float *note_positions, float *note_rotations, char *note_texts,
     int *note_revealed, int max_notes, int *out_note_count, char *chat_texts,
-    int max_chat_lines, int *out_chat_count, int *chat_system,
+    int max_chat_lines, int *out_chat_count, int *chat_kinds,
     char *own_chat_texts, int max_own_chat_lines, int *out_own_chat_count,
     int *draw_shapes, void *user);
 
@@ -76,7 +76,7 @@ char g_input[256] = {0};
 
 struct ChatLine {
   std::string text;
-  bool system;
+  int kind;
 };
 
 std::vector<ChatLine> g_chat_lines;
@@ -138,6 +138,13 @@ constexpr float kShapeMaxDistance = 30.0f;
 constexpr float kPlayerNameDistance = 5.0f;
 constexpr float kPlayerLabelOffset = 0.2f;
 constexpr ImU32 kWorldTextBackdrop = IM_COL32(0, 0, 0, 160);
+
+constexpr int kChatKindPlayer = 0;
+constexpr int kChatKindInfo = 1;
+constexpr int kChatKindError = 2;
+constexpr int kChatKindSuccess = 3;
+constexpr ImU32 kChatErrorColor = IM_COL32(255, 120, 120, 255);
+constexpr ImU32 kChatSuccessColor = IM_COL32(120, 220, 120, 255);
 
 constexpr int kShapePlayer = 0;
 constexpr int kShapePet = 1;
@@ -682,7 +689,7 @@ void DrawWorldMarkers() {
   int note_count = 0;
   char chat_texts[kChatTextCapacity * kMaxChatLines] = {0};
   int chat_count = 0;
-  int chat_system[kMaxChatLines] = {0};
+  int chat_kinds[kMaxChatLines] = {0};
   char own_chat_texts[kChatTextCapacity * kMaxOwnChatLines] = {0};
   int own_chat_count = 0;
   int draw_shapes = 0;
@@ -694,7 +701,7 @@ void DrawWorldMarkers() {
       pet_rotations, has_pet, local_pet_position, local_pet_rotation,
       &local_has_pet, kMaxPlayers, note_positions, note_rotations, note_texts,
       note_revealed, kMaxNotes, &note_count, chat_texts, kMaxChatLines,
-      &chat_count, chat_system, own_chat_texts, kMaxOwnChatLines,
+      &chat_count, chat_kinds, own_chat_texts, kMaxOwnChatLines,
       &own_chat_count, &draw_shapes, user);
 
   {
@@ -702,7 +709,7 @@ void DrawWorldMarkers() {
     g_chat_lines.clear();
     for (int i = 0; i < chat_count; ++i)
       g_chat_lines.push_back(
-          {chat_texts + i * kChatTextCapacity, chat_system[i] != 0});
+          {chat_texts + i * kChatTextCapacity, chat_kinds[i]});
   }
 
   const ImVec2 size = ImGui::GetIO().DisplaySize;
@@ -848,6 +855,20 @@ void DrawWorldMarkers() {
                   projection);
 }
 
+ImU32 ChatLineColor(int kind) {
+  switch (kind) {
+  case kChatKindInfo:
+    return ImGui::GetColorU32(ImGuiCol_TextDisabled);
+  case kChatKindError:
+    return kChatErrorColor;
+  case kChatKindSuccess:
+    return kChatSuccessColor;
+  case kChatKindPlayer:
+  default:
+    return IM_COL32(255, 255, 255, 255);
+  }
+}
+
 void DrawChatMessages() {
   if (g_chat_lines.empty())
     return;
@@ -862,9 +883,7 @@ void DrawChatMessages() {
       size.y - margin - line_height * static_cast<float>(g_chat_lines.size());
 
   for (const ChatLine &line : g_chat_lines) {
-    const ImU32 color = line.system
-                            ? ImGui::GetColorU32(ImGuiCol_TextDisabled)
-                            : IM_COL32(255, 255, 255, 255);
+    const ImU32 color = ChatLineColor(line.kind);
     DrawBackdropText(draw, font, font_size, ImVec2(margin, y), color,
                      line.text.c_str());
     y += line_height;

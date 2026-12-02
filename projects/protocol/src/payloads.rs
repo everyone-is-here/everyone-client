@@ -2,7 +2,9 @@ use anyhow::{Result, anyhow};
 
 use crate::{
     codec::{IncomingMessage, OutgoingMessage},
-    message_types::{Bool3, EveryoneCommand, MessageType, Quaternion, Vector3},
+    message_types::{
+        Bool3, ClientAction, EveryoneCommand, MessageType, NoticeSeverity, Quaternion, Vector3,
+    },
 };
 
 pub trait MessageDecode: Sized {
@@ -18,6 +20,44 @@ pub trait MessageEncode {
         let mut message = OutgoingMessage::start(Self::TYPE)?;
         self.encode_body(&mut message)?;
         Ok(message)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct NoticePayload {
+    pub severity: NoticeSeverity,
+    pub action: ClientAction,
+    pub text: String,
+    pub fatal: bool,
+}
+
+impl MessageDecode for NoticePayload {
+    const TYPE: MessageType = MessageType::Notice;
+
+    fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
+        let severity = message.read_i32()?;
+        let severity = NoticeSeverity::try_from(severity)
+            .map_err(|_| anyhow!("invalid notice severity {severity}"))?;
+        let action = message.read_i32()?;
+        let action = ClientAction::try_from(action)
+            .map_err(|_| anyhow!("invalid notice action {action}"))?;
+        Ok(Self {
+            severity,
+            action,
+            text: message.read_string()?,
+            fatal: message.read_bool()?,
+        })
+    }
+}
+
+impl MessageEncode for NoticePayload {
+    const TYPE: MessageType = MessageType::Notice;
+
+    fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_i32(self.severity as i32)?;
+        message.add_i32(self.action as i32)?;
+        message.add_string(&self.text)?;
+        message.add_bool(self.fatal)
     }
 }
 
@@ -344,5 +384,29 @@ impl MessageDecode for CollectibleNearbyPayload {
             position: message.read_vector3()?,
             origin: message.read_i32()?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notice_round_trip() {
+        let payload = NoticePayload {
+            severity: NoticeSeverity::Error,
+            action: ClientAction::Command,
+            text: "something went wrong".to_string(),
+            fatal: true,
+        };
+
+        let message = payload.to_outgoing_message().expect("encode notice");
+        let mut incoming = IncomingMessage::new(message.as_slice()).expect("parse notice");
+        let decoded = incoming.read_notice().expect("decode notice");
+
+        assert_eq!(decoded.severity, payload.severity);
+        assert_eq!(decoded.action, payload.action);
+        assert_eq!(decoded.text, payload.text);
+        assert_eq!(decoded.fatal, payload.fatal);
     }
 }

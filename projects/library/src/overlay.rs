@@ -4,7 +4,7 @@ use std::sync::{Arc, OnceLock};
 
 use everyone_protocol::message_types::EveryoneCommand;
 
-use crate::client::Client;
+use crate::client::{Client, SystemMessageKind};
 
 const OVERLAY_LOG_FILE: &str = "everyone-overlay.log";
 
@@ -50,7 +50,7 @@ type FrameFn = unsafe extern "C" fn(
     chat_texts: *mut c_char,
     max_chat_lines: c_int,
     chat_count: *mut c_int,
-    chat_system: *mut c_int,
+    chat_kinds: *mut c_int,
     own_chat_texts: *mut c_char,
     max_own_chat_lines: c_int,
     own_chat_count: *mut c_int,
@@ -63,6 +63,10 @@ type ListenerFn = unsafe extern "C" fn(source: c_int, user: *mut c_void);
 const NAME_CAPACITY: usize = 128;
 const NOTE_TEXT_CAPACITY: usize = 256;
 const CHAT_TEXT_CAPACITY: usize = 256;
+const CHAT_KIND_PLAYER: i32 = 0;
+const CHAT_KIND_INFO: i32 = 1;
+const CHAT_KIND_ERROR: i32 = 2;
+const CHAT_KIND_SUCCESS: i32 = 3;
 
 #[repr(C)]
 struct OverlayCallbacks {
@@ -145,7 +149,6 @@ pub(crate) fn set_mic_devices(names: &[String], selected: usize) {
         )
     };
 }
-
 
 unsafe extern "C" fn on_submit(text: *const c_char, user: *mut c_void) {
     if text.is_null() || user.is_null() {
@@ -230,7 +233,7 @@ unsafe extern "C" fn get_frame(
     chat_texts: *mut c_char,
     max_chat_lines: c_int,
     chat_count: *mut c_int,
-    chat_system: *mut c_int,
+    chat_kinds: *mut c_int,
     own_chat_texts: *mut c_char,
     max_own_chat_lines: c_int,
     own_chat_count: *mut c_int,
@@ -336,7 +339,7 @@ unsafe extern "C" fn get_frame(
         unsafe { *chat_count = 0 };
     }
 
-    if !chat_texts.is_null() && !chat_system.is_null() && max_chat_lines > 0 {
+    if !chat_texts.is_null() && !chat_kinds.is_null() && max_chat_lines > 0 {
         let mut chat_total = 0usize;
         for message in &frame.chat {
             if chat_total >= max_chat_lines as usize {
@@ -344,13 +347,19 @@ unsafe extern "C" fn get_frame(
             }
 
             let line = format!("{}: {}", message.player_name, message.text);
+            let chat_kind = match message.system {
+                None => CHAT_KIND_PLAYER,
+                Some(SystemMessageKind::Info) => CHAT_KIND_INFO,
+                Some(SystemMessageKind::Error) => CHAT_KIND_ERROR,
+                Some(SystemMessageKind::Success) => CHAT_KIND_SUCCESS,
+            };
             let text_out = unsafe { chat_texts.add(chat_total * CHAT_TEXT_CAPACITY) };
             let text_slice = unsafe {
                 std::slice::from_raw_parts_mut(text_out.cast::<u8>(), CHAT_TEXT_CAPACITY)
             };
             let length = crate::copy_string(&line, text_slice) as usize;
             unsafe { *text_out.add(length) = 0 };
-            unsafe { *chat_system.add(chat_total) = i32::from(message.is_system) };
+            unsafe { *chat_kinds.add(chat_total) = chat_kind };
 
             chat_total += 1;
         }

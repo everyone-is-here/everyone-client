@@ -22,7 +22,7 @@ use std::ffi::{CStr, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, OnceLock};
 
-pub use client::{Client, PetRender, Status};
+pub use client::{Client, PetRender, Status, SystemMessageKind};
 pub use config::Config;
 pub use events::{
     Event, EventQueue, KIND_COLLECTIBLE_NEARBY, KIND_CONNECTED, KIND_DISCONNECTED, KIND_NOTE,

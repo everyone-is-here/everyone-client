@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use crate::client::{Client, PetRender};
+use crate::client::{Client, PetRender, SystemMessageKind};
 use crate::spatial::Transform;
 
 const SMOOTH_TIME: f32 = 0.2;
@@ -34,7 +34,7 @@ pub struct FrameNote {
 pub struct FrameChat {
     pub player_name: String,
     pub text: String,
-    pub is_system: bool,
+    pub system: Option<SystemMessageKind>,
 }
 
 pub struct Frame {
@@ -193,7 +193,7 @@ pub fn frame(client: &Client) -> Frame {
                 .iter()
                 .rev()
                 .find(|message| {
-                    !message.is_system
+                    message.system.is_none()
                         && message.player_name == player.name
                         && message.received_at.elapsed() < CHAT_TAG_DURATION
                 })
@@ -267,7 +267,7 @@ pub fn frame(client: &Client) -> Frame {
         .map(|message| FrameChat {
             player_name: message.player_name,
             text: message.text,
-            is_system: message.is_system,
+            system: message.system,
         })
         .collect();
 
