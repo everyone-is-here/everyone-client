@@ -82,6 +82,7 @@ constexpr int kTabSettings = 1;
 constexpr int kTabCount = 2;
 constexpr const char *kTabs[kTabCount] = {"Chat", "Settings"};
 int g_active_tab = kTabChat;
+float g_startup_message_deadline = 0.0f;
 
 struct OverlayShortcuts {
   ImGuiKey voice_enabled = ImGuiKey_V;
@@ -93,6 +94,13 @@ struct OverlayShortcuts {
 };
 
 constexpr OverlayShortcuts kShortcuts{};
+
+struct OverlayToggleKeys {
+  InGameOverlay::ToggleKey key = InGameOverlay::ToggleKey::F3;
+  char character = '|';
+};
+
+constexpr OverlayToggleKeys kToggleKeys{};
 
 everyone_overlay_submit_fn g_submit = nullptr;
 void *g_submit_user = nullptr;
@@ -120,6 +128,7 @@ constexpr int kChatTextCapacity = 256;
 
 constexpr float kTextScale = 1.5f;
 constexpr float kWorldTextScale = 2.0f;
+constexpr float kStartupMessageSeconds = 5.0f;
 constexpr float kShapeMinDistance = 0.3f;
 constexpr float kShapeMaxDistance = 30.0f;
 constexpr float kPlayerNameDistance = 5.0f;
@@ -200,6 +209,58 @@ std::string ShortcutLabel(ImGuiKey key) {
   return "[]";
 }
 
+const char *ToggleKeyLabel(InGameOverlay::ToggleKey key) {
+  switch (key) {
+  case InGameOverlay::ToggleKey::SHIFT:
+    return "Shift";
+  case InGameOverlay::ToggleKey::CTRL:
+    return "Ctrl";
+  case InGameOverlay::ToggleKey::ALT:
+    return "Alt";
+  case InGameOverlay::ToggleKey::TAB:
+    return "Tab";
+  case InGameOverlay::ToggleKey::F1:
+    return "F1";
+  case InGameOverlay::ToggleKey::F2:
+    return "F2";
+  case InGameOverlay::ToggleKey::F3:
+    return "F3";
+  case InGameOverlay::ToggleKey::F4:
+    return "F4";
+  case InGameOverlay::ToggleKey::F5:
+    return "F5";
+  case InGameOverlay::ToggleKey::F6:
+    return "F6";
+  case InGameOverlay::ToggleKey::F7:
+    return "F7";
+  case InGameOverlay::ToggleKey::F8:
+    return "F8";
+  case InGameOverlay::ToggleKey::F9:
+    return "F9";
+  case InGameOverlay::ToggleKey::F10:
+    return "F10";
+  case InGameOverlay::ToggleKey::F11:
+    return "F11";
+  case InGameOverlay::ToggleKey::F12:
+    return "F12";
+  }
+  return "?";
+}
+
+std::string ToggleKeysLabel() {
+  return std::string(ToggleKeyLabel(kToggleKeys.key)) + " or " +
+         kToggleKeys.character;
+}
+
+std::string ToggleShortcutLabels() {
+  return std::string("[") + ToggleKeyLabel(kToggleKeys.key) + "] [" +
+         kToggleKeys.character + "]";
+}
+
+std::string StartupMessage() {
+  return "Press " + ToggleKeysLabel() + " to toggle the Everyone UI";
+}
+
 void ShortcutPromptText(const char *label) {
   ImGui::TextDisabled("%s", label);
   ImGui::SameLine();
@@ -224,7 +285,8 @@ bool CheckboxShortcut(ImGuiKey key, const char *label, bool &value,
 }
 
 // Caller must hold g_mutex. ImGui always sees input so we can watch for the
-// '|' toggle character; only the game is suppressed, and only while open.
+// configured toggle character; only the game is suppressed, and only while
+// open.
 void ApplyInputCaptureLocked() {
   if (g_renderer == nullptr)
     return;
@@ -537,8 +599,9 @@ struct ShapeInstance {
 
 void DrawScreenTexts(const char *texts, const int *revealed, int count,
                      const char *own_chat_texts, int own_chat_count,
+                     const char *startup_message,
                      const Projection &projection) {
-  if (count <= 0 && own_chat_count <= 0)
+  if (count <= 0 && own_chat_count <= 0 && startup_message == nullptr)
     return;
 
   ImDrawList *draw = ImGui::GetBackgroundDrawList();
@@ -552,6 +615,8 @@ void DrawScreenTexts(const char *texts, const int *revealed, int count,
   }
   for (int i = 0; i < own_chat_count; ++i)
     nearby.push_back(own_chat_texts + i * kChatTextCapacity);
+  if (startup_message != nullptr)
+    nearby.push_back(startup_message);
 
   if (nearby.empty())
     return;
@@ -575,13 +640,20 @@ void DrawScreenTexts(const char *texts, const int *revealed, int count,
 void DrawWorldMarkers() {
   everyone_overlay_frame_fn get_frame = nullptr;
   void *user = nullptr;
+  bool show_startup_message = false;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     get_frame = g_get_frame;
     user = g_submit_user;
+    show_startup_message =
+        g_startup_message_deadline > 0.0f &&
+        ImGui::GetTime() < g_startup_message_deadline;
   }
   if (get_frame == nullptr)
     return;
+
+  const std::string startup_message =
+      show_startup_message ? StartupMessage() : std::string();
 
   float camera_position[3] = {0.0f, 0.0f, 0.0f};
   float camera_forward[3] = {0.0f, 0.0f, 1.0f};
@@ -768,7 +840,9 @@ void DrawWorldMarkers() {
   }
 
   DrawScreenTexts(note_texts, note_revealed, note_count, own_chat_texts,
-                  own_chat_count, projection);
+                  own_chat_count,
+                  startup_message.empty() ? nullptr : startup_message.c_str(),
+                  projection);
 }
 
 void OverlayDraw() {
@@ -778,6 +852,8 @@ void OverlayDraw() {
     // stops the win32 backend from refreshing io.DisplaySize. Keep it visible.
     if (g_renderer != nullptr)
       g_renderer->HideOverlayInputs(false);
+    if (g_startup_message_deadline == 0.0f)
+      g_startup_message_deadline = ImGui::GetTime() + kStartupMessageSeconds;
   }
 
   DrawWorldMarkers();
@@ -797,13 +873,13 @@ void OverlayDraw() {
   {
     std::lock_guard<std::mutex> lock(g_mutex);
 
-    // '|' is a character, not a key, so InGameOverlay's toggle-key API
-    // cannot match it. Watch the characters ImGui received instead:
-    // that is layout/device agnostic, which is what lets it work from
-    // the Steam Deck virtual keyboard. F3 is handled by StartHook.
+    // The toggle character is watched instead of using InGameOverlay's
+    // toggle-key API because it is a character, not a key. This is
+    // layout/device agnostic, which is what lets it work from the Steam Deck
+    // virtual keyboard. The toggle key is handled by StartHook.
     ImGuiIO &io = ImGui::GetIO();
     for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
-      if (io.InputQueueCharacters[i] == '|') {
+      if (io.InputQueueCharacters[i] == kToggleKeys.character) {
         io.InputQueueCharacters.resize(0);
         SetOpenLocked(!g_open);
         break;
@@ -832,9 +908,10 @@ void OverlayDraw() {
     if (ImGui::IsKeyPressed(ImGuiKey_Tab, false))
       requested_tab = (g_active_tab + 1) % kTabCount;
 
+    const std::string toggle_shortcuts = ToggleShortcutLabels();
+    ShortcutPromptText(toggle_shortcuts.c_str());
     if (ImGui::SmallButton("Exit"))
       SetOpenLocked(false);
-    ImGui::SameLine();
 
     if (g_status_is_error)
       ImGui::PushStyleColor(ImGuiCol_Text, kErrorColor);
@@ -1117,7 +1194,7 @@ void WorkerMain() {
     OverlayHookReady(state);
   };
 
-  InGameOverlay::ToggleKey toggleKeys[] = {InGameOverlay::ToggleKey::F3};
+  InGameOverlay::ToggleKey toggleKeys[] = {kToggleKeys.key};
   const bool hookStarted =
       renderer->StartHook([]() { ToggleOverlay(); }, toggleKeys, 1);
   DebugLog("[everyone-overlay] StartHook returned %d", hookStarted ? 1 : 0);
