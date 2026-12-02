@@ -75,6 +75,24 @@ bool g_status_is_error = false;
 // When false the message field is disabled; nothing can be sent.
 bool g_connected = false;
 char g_input[256] = {0};
+std::vector<std::string> g_chat_lines;
+
+constexpr int kTabChat = 0;
+constexpr int kTabSettings = 1;
+constexpr int kTabCount = 2;
+constexpr const char *kTabs[kTabCount] = {"Chat", "Settings"};
+int g_active_tab = kTabChat;
+
+struct OverlayShortcuts {
+  ImGuiKey voice_enabled = ImGuiKey_V;
+  ImGuiKey mute_mic = ImGuiKey_M;
+  ImGuiKey noise_suppression = ImGuiKey_S;
+  ImGuiKey mic_device = ImGuiKey_D;
+  ImGuiKey listener = ImGuiKey_L;
+  ImGuiKey reset_settings = ImGuiKey_R;
+};
+
+constexpr OverlayShortcuts kShortcuts{};
 
 everyone_overlay_submit_fn g_submit = nullptr;
 void *g_submit_user = nullptr;
@@ -173,6 +191,37 @@ void DrawBackdropText(ImDrawList *draw, ImFont *font, float size,
 
 // For some reason this seems to be BGR instead of RGB, dunno if that's a bug.
 constexpr ImU32 kErrorColor = IM_COL32(0x88, 0x88, 0xFF, 0xFF);
+
+std::string ShortcutLabel(ImGuiKey key) {
+  if (key >= ImGuiKey_0 && key <= ImGuiKey_9)
+    return std::string("[") + static_cast<char>('0' + (key - ImGuiKey_0)) + "]";
+  if (key >= ImGuiKey_A && key <= ImGuiKey_Z)
+    return std::string("[") + static_cast<char>('A' + (key - ImGuiKey_A)) + "]";
+  return "[]";
+}
+
+void ShortcutPromptText(const char *label) {
+  ImGui::TextDisabled("%s", label);
+  ImGui::SameLine();
+}
+
+void ShortcutPrompt(ImGuiKey key) {
+  const std::string label = ShortcutLabel(key);
+  ShortcutPromptText(label.c_str());
+}
+
+bool CheckboxShortcut(ImGuiKey key, const char *label, bool &value,
+                      bool shortcut_enabled) {
+  bool changed = false;
+  if (shortcut_enabled && ImGui::IsKeyPressed(key, false)) {
+    value = !value;
+    changed = true;
+  }
+  ShortcutPrompt(key);
+  if (ImGui::Checkbox(label, &value))
+    changed = true;
+  return changed;
+}
 
 // Caller must hold g_mutex. ImGui always sees input so we can watch for the
 // '|' toggle character; only the game is suppressed, and only while open.
@@ -523,18 +572,13 @@ void DrawScreenTexts(const char *texts, const int *revealed, int count,
 
 // Projects every shape (players, pets, note dots) and draws it as its boxes.
 // The camera basis and FOV come from the client; the caller owns the units.
-void DrawChatTexts(const char *texts, int count, const Projection &projection,
-                   bool open);
-
 void DrawWorldMarkers() {
   everyone_overlay_frame_fn get_frame = nullptr;
   void *user = nullptr;
-  bool open = false;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     get_frame = g_get_frame;
     user = g_submit_user;
-    open = g_open;
   }
   if (get_frame == nullptr)
     return;
@@ -578,6 +622,13 @@ void DrawWorldMarkers() {
       note_revealed, kMaxNotes, &note_count, chat_texts, kMaxChatLines,
       &chat_count, own_chat_texts, kMaxOwnChatLines, &own_chat_count,
       &draw_shapes, user);
+
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_chat_lines.clear();
+    for (int i = 0; i < chat_count; ++i)
+      g_chat_lines.emplace_back(chat_texts + i * kChatTextCapacity);
+  }
 
   const ImVec2 size = ImGui::GetIO().DisplaySize;
   if (size.x <= 0.0f || size.y <= 0.0f)
@@ -718,27 +769,6 @@ void DrawWorldMarkers() {
 
   DrawScreenTexts(note_texts, note_revealed, note_count, own_chat_texts,
                   own_chat_count, projection);
-  DrawChatTexts(chat_texts, chat_count, projection, open);
-}
-
-void DrawChatTexts(const char *texts, int count, const Projection &projection,
-                   bool open) {
-  if (!open || count <= 0)
-    return;
-
-  ImDrawList *draw = ImGui::GetBackgroundDrawList();
-  ImFont *font = ImGui::GetFont();
-  const float font_size = ImGui::GetFontSize() * kTextScale;
-  const float line_height = font_size * 1.2f;
-  const float margin = 16.0f * kTextScale;
-  float y = projection.size.y - margin - line_height * static_cast<float>(count);
-
-  for (int i = 0; i < count; ++i) {
-    DrawBackdropText(draw, font, font_size, ImVec2(margin, y),
-                     IM_COL32(255, 255, 255, 255),
-                     texts + i * kChatTextCapacity);
-    y += line_height;
-  }
 }
 
 void OverlayDraw() {
@@ -789,7 +819,7 @@ void OverlayDraw() {
       return;
 
     ImGui::SetNextWindowPos(ImVec2{16.0f * kTextScale, 16.0f * kTextScale});
-    ImGui::SetNextWindowBgAlpha(0.5f);
+    ImGui::SetNextWindowBgAlpha(0.8f);
     ImGui::Begin("Everyone", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
@@ -798,7 +828,11 @@ void OverlayDraw() {
 
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kTextScale);
 
-    if (ImGui::SmallButton("X"))
+    int requested_tab = -1;
+    if (ImGui::IsKeyPressed(ImGuiKey_Tab, false))
+      requested_tab = (g_active_tab + 1) % kTabCount;
+
+    if (ImGui::SmallButton("Exit"))
       SetOpenLocked(false);
     ImGui::SameLine();
 
@@ -808,137 +842,203 @@ void OverlayDraw() {
     if (g_status_is_error)
       ImGui::PopStyleColor();
 
-    if (g_connected) {
-      // Escape and Enter are handled here rather than left to InputText:
-      // the draft persists across opens, and ImGui's EscapeClearsAll
-      // decides from the activation-time buffer, not the current one.
-      const bool escape_pressed = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-      const bool empty_before = g_input[0] == '\0';
-
-      if (g_focus) {
-        ImGui::SetKeyboardFocusHere();
-        g_focus = false;
-      }
-
-      ImGui::SetNextItemWidth(420.0f * kTextScale);
-      const bool submitted_enter =
-          ImGui::InputText("##message", g_input, sizeof(g_input),
-                           ImGuiInputTextFlags_EnterReturnsTrue);
-      const bool input_active = ImGui::IsItemActive();
-
-      if (submitted_enter) {
-        if (g_input[0] != '\0') {
-          std::strncpy(submitted, g_input, sizeof(submitted) - 1);
-          g_input[0] = '\0';
-
-          submit = g_submit;
-          submit_user = g_submit_user;
-        }
-
-        SetOpenLocked(false);
-      } else {
-        DrawCommandSuggestions();
-
-        if (escape_pressed) {
-          if (empty_before) {
-            SetOpenLocked(false);
-          } else {
-            // Clear the draft but keep the overlay open.
-            g_input[0] = '\0';
-            g_focus = true;
-          }
-        } else if (!input_active &&
-                   !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-          // ImGui's InputText may deactivate on its own; keep the field
-          // focused for as long as the overlay is open. Skip while the mouse is
-          // held so a click on another widget (the voice checkboxes) can finish.
-          g_focus = true;
-        }
-      }
-    } else {
-      // Not connected yet: no note can be sent, so the field is disabled.
-      ImGui::BeginDisabled();
-      ImGui::SetNextItemWidth(420.0f * kTextScale);
-      ImGui::InputText("##message", g_input, sizeof(g_input));
-      ImGui::EndDisabled();
-
-      if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-        SetOpenLocked(false);
-    }
-
-    ImGui::Spacing();
-    if (ImGui::Checkbox("Enable voice chat", &g_voice_enabled)) {
+    auto notify_voice_changed = [&]() {
       voice_fn = g_voice_settings;
       voice_enabled_value = g_voice_enabled;
       mute_mic_value = g_mute_mic;
       noise_suppression_value = g_noise_suppression;
-    }
+    };
 
-    if (g_voice_enabled) {
-      ImGui::SameLine();
-      if (ImGui::Checkbox("Mute mic", &g_mute_mic)) {
-        voice_fn = g_voice_settings;
-        voice_enabled_value = g_voice_enabled;
-        mute_mic_value = g_mute_mic;
-        noise_suppression_value = g_noise_suppression;
-      }
+    ShortcutPromptText("[Tab]");
 
-      ImGui::SameLine();
-      if (ImGui::Checkbox("Noise suppression", &g_noise_suppression)) {
-        voice_fn = g_voice_settings;
-        voice_enabled_value = g_voice_enabled;
-        mute_mic_value = g_mute_mic;
-        noise_suppression_value = g_noise_suppression;
-      }
+    if (ImGui::BeginTabBar("##tabs")) {
+      for (int i = 0; i < kTabCount; ++i) {
+        const ImGuiTabItemFlags flags =
+            i == requested_tab ? ImGuiTabItemFlags_SetSelected : 0;
+        if (!ImGui::BeginTabItem(kTabs[i], nullptr, flags))
+          continue;
 
-      ImGui::SameLine();
-      ImGui::TextUnformatted("Mic");
-      ImGui::SameLine();
+        const int previous_tab = g_active_tab;
+        g_active_tab = i;
 
-      if (!g_mic_devices.empty()) {
-        ImGui::SetNextItemWidth(340.0f * kTextScale);
-        if (ImGui::BeginCombo("##Mic", g_mic_devices[g_mic_index].c_str())) {
-          for (int i = 0; i < static_cast<int>(g_mic_devices.size()); ++i) {
-            ImGui::PushID(i);
-            const bool selected = (i == g_mic_index);
-            if (ImGui::Selectable(g_mic_devices[i].c_str(), selected) &&
-                i != g_mic_index) {
-              g_mic_index = i;
-              mic_fn = g_mic_selected;
-              mic_index_value = i;
+        if (i == kTabChat) {
+          if (previous_tab != kTabChat)
+            g_focus = true;
+
+          if (g_connected) {
+            // Escape and Enter are handled here rather than left to InputText:
+            // the draft persists across opens, and ImGui's EscapeClearsAll
+            // decides from the activation-time buffer, not the current one.
+            const bool escape_pressed =
+                ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+            const bool empty_before = g_input[0] == '\0';
+
+            if (g_focus) {
+              ImGui::SetKeyboardFocusHere();
+              g_focus = false;
             }
-            if (selected)
-              ImGui::SetItemDefaultFocus();
-            ImGui::PopID();
-          }
-          ImGui::EndCombo();
-        }
-      } else {
-        ImGui::TextUnformatted("No microphones found");
-      }
-    }
 
-    if (g_voice_enabled) {
-      ImGui::Spacing();
-      ImGui::TextUnformatted("Chat listener");
-      ImGui::SameLine();
-      ImGui::SetNextItemWidth(150.0f * kTextScale);
-      if (ImGui::BeginCombo("##Listener",
-                            g_listener_source == 0 ? "Player" : "Camera")) {
-        if (ImGui::Selectable("Player", g_listener_source == 0) &&
-            g_listener_source != 0) {
-          g_listener_source = 0;
-          listener_fn = g_listener_selected;
-          listener_value = 0;
+            ImGui::SetNextItemWidth(420.0f * kTextScale);
+            const bool submitted_enter = ImGui::InputTextWithHint(
+                "##message", "Start typing...", g_input, sizeof(g_input),
+                ImGuiInputTextFlags_EnterReturnsTrue);
+            const bool input_active = ImGui::IsItemActive();
+
+            ImGui::TextDisabled("[Enter] to send");
+            ImGui::TextDisabled("[/] to see available commands");
+
+            if (submitted_enter) {
+              if (g_input[0] != '\0') {
+                std::strncpy(submitted, g_input, sizeof(submitted) - 1);
+                g_input[0] = '\0';
+
+                submit = g_submit;
+                submit_user = g_submit_user;
+              }
+
+              SetOpenLocked(false);
+            } else {
+              DrawCommandSuggestions();
+
+              if (escape_pressed) {
+                if (empty_before) {
+                  SetOpenLocked(false);
+                } else {
+                  // Clear the draft but keep the overlay open.
+                  g_input[0] = '\0';
+                  g_focus = true;
+                }
+              } else if (!input_active &&
+                         !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+                g_focus = true;
+              }
+            }
+          } else {
+            // Not connected yet: no note can be sent, so the field is disabled.
+            ImGui::BeginDisabled();
+            ImGui::SetNextItemWidth(420.0f * kTextScale);
+            ImGui::InputTextWithHint("##message", "Start typing...", g_input,
+                                     sizeof(g_input));
+            ImGui::EndDisabled();
+
+            ImGui::TextDisabled("[Enter] to send");
+            ImGui::TextDisabled("[/] to see available commands");
+
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+              SetOpenLocked(false);
+          }
+
+          if (!g_chat_lines.empty()) {
+            ImGui::Spacing();
+            for (const std::string &line : g_chat_lines)
+              ImGui::TextUnformatted(line.c_str());
+          }
+        } else if (i == kTabSettings) {
+          ImGui::Spacing();
+
+          if (CheckboxShortcut(kShortcuts.voice_enabled, "Enable voice chat",
+                               g_voice_enabled, true))
+            notify_voice_changed();
+
+          ImGui::BeginDisabled(!g_voice_enabled);
+
+          if (CheckboxShortcut(kShortcuts.mute_mic, "Mute mic", g_mute_mic,
+                               g_voice_enabled))
+            notify_voice_changed();
+
+          if (CheckboxShortcut(kShortcuts.noise_suppression,
+                               "Noise suppression", g_noise_suppression,
+                               g_voice_enabled))
+            notify_voice_changed();
+
+          ShortcutPrompt(kShortcuts.mic_device);
+          ImGui::TextUnformatted("Mic device");
+          ImGui::SameLine();
+
+          if (!g_mic_devices.empty()) {
+            if (g_voice_enabled &&
+                ImGui::IsKeyPressed(kShortcuts.mic_device, false)) {
+              g_mic_index = (g_mic_index + 1) %
+                            static_cast<int>(g_mic_devices.size());
+              mic_fn = g_mic_selected;
+              mic_index_value = g_mic_index;
+            }
+
+            ImGui::SetNextItemWidth(340.0f * kTextScale);
+            if (ImGui::BeginCombo("##Mic",
+                                  g_mic_devices[g_mic_index].c_str())) {
+              for (int device = 0;
+                   device < static_cast<int>(g_mic_devices.size()); ++device) {
+                ImGui::PushID(device);
+                const bool selected = (device == g_mic_index);
+                if (ImGui::Selectable(g_mic_devices[device].c_str(), selected) &&
+                    device != g_mic_index) {
+                  g_mic_index = device;
+                  mic_fn = g_mic_selected;
+                  mic_index_value = device;
+                }
+                if (selected)
+                  ImGui::SetItemDefaultFocus();
+                ImGui::PopID();
+              }
+              ImGui::EndCombo();
+            }
+          } else {
+            ImGui::TextUnformatted("No microphones found");
+          }
+
+          ShortcutPrompt(kShortcuts.listener);
+          ImGui::TextUnformatted("Chat listener");
+          ImGui::SameLine();
+
+          if (g_voice_enabled &&
+              ImGui::IsKeyPressed(kShortcuts.listener, false)) {
+            g_listener_source = (g_listener_source + 1) % 2;
+            listener_fn = g_listener_selected;
+            listener_value = g_listener_source;
+          }
+
+          ImGui::SetNextItemWidth(150.0f * kTextScale);
+          if (ImGui::BeginCombo("##Listener", g_listener_source == 0 ? "Player"
+                                                                    : "Camera")) {
+            if (ImGui::Selectable("Player", g_listener_source == 0) &&
+                g_listener_source != 0) {
+              g_listener_source = 0;
+              listener_fn = g_listener_selected;
+              listener_value = 0;
+            }
+            if (ImGui::Selectable("Camera", g_listener_source == 1) &&
+                g_listener_source != 1) {
+              g_listener_source = 1;
+              listener_fn = g_listener_selected;
+              listener_value = 1;
+            }
+            ImGui::EndCombo();
+          }
+
+          ImGui::EndDisabled();
+
+          ImGui::Spacing();
+          const bool reset_shortcut =
+              ImGui::IsKeyPressed(kShortcuts.reset_settings, false);
+          ShortcutPrompt(kShortcuts.reset_settings);
+          if (ImGui::Button("Reset settings") || reset_shortcut) {
+            g_voice_enabled = false;
+            g_mute_mic = false;
+            g_noise_suppression = true;
+            g_mic_index = 0;
+            g_listener_source = 0;
+            notify_voice_changed();
+            mic_fn = g_mic_selected;
+            mic_index_value = g_mic_index;
+            listener_fn = g_listener_selected;
+            listener_value = g_listener_source;
+          }
         }
-        if (ImGui::Selectable("Camera", g_listener_source == 1) &&
-            g_listener_source != 1) {
-          g_listener_source = 1;
-          listener_fn = g_listener_selected;
-          listener_value = 1;
-        }
-        ImGui::EndCombo();
+
+        ImGui::EndTabItem();
       }
+      ImGui::EndTabBar();
     }
 
     ImGui::PopFont();
