@@ -6,10 +6,7 @@ use crate::{
     payloads::{MessageDecode, MessageEncode},
 };
 
-use super::payloads::{
-    CollectibleTouchedPayload, CommandPayload, NoticePayload, PlayerInfoRequestPayload,
-    PlayerJoinPayload, PlayerUpdatePayload,
-};
+use super::payloads::{CommandPayload, JoinPayload, NoticePayload, PlayerUpdatePayload};
 
 pub struct IncomingMessage<'a> {
     bytes: &'a [u8],
@@ -22,7 +19,7 @@ impl<'a> IncomingMessage<'a> {
         let mut msg = Self {
             bytes,
             count: 0,
-            message_type: MessageType::PlayerJoin,
+            message_type: MessageType::Join,
         };
         let message_type_raw = msg.read_i32()?;
         let message_type = MessageType::try_from(message_type_raw)
@@ -107,24 +104,16 @@ impl<'a> IncomingMessage<'a> {
         T::decode_body(self)
     }
 
-    pub fn read_player_join(&mut self) -> Result<PlayerJoinPayload> {
-        self.read_payload::<PlayerJoinPayload>()
+    pub fn read_join(&mut self) -> Result<JoinPayload> {
+        self.read_payload::<JoinPayload>()
     }
 
     pub fn read_player_update(&mut self) -> Result<PlayerUpdatePayload> {
         self.read_payload::<PlayerUpdatePayload>()
     }
 
-    pub fn read_player_info_request(&mut self) -> Result<PlayerInfoRequestPayload> {
-        self.read_payload::<PlayerInfoRequestPayload>()
-    }
-
     pub fn read_command(&mut self) -> Result<CommandPayload> {
         self.read_payload::<CommandPayload>()
-    }
-
-    pub fn read_collectible_touched(&mut self) -> Result<CollectibleTouchedPayload> {
-        self.read_payload::<CollectibleTouchedPayload>()
     }
 
     pub fn read_notice(&mut self) -> Result<NoticePayload> {
@@ -133,22 +122,20 @@ impl<'a> IncomingMessage<'a> {
 }
 
 pub struct OutgoingMessage {
-    bytes: [u8; MAX_MESSAGE_SIZE],
-    count: usize,
+    bytes: Vec<u8>,
 }
 
 impl OutgoingMessage {
     pub fn start(message_type: MessageType) -> Result<Self> {
         let mut msg = Self {
-            bytes: [0; MAX_MESSAGE_SIZE],
-            count: 0,
+            bytes: Vec::with_capacity(64),
         };
         msg.add_i32(message_type as i32)?;
         Ok(msg)
     }
 
     fn ensure_capacity(&self, add_count: usize) -> Result<()> {
-        if self.count + add_count > MAX_MESSAGE_SIZE {
+        if self.bytes.len() + add_count > MAX_MESSAGE_SIZE {
             bail!("message exceeds max size");
         }
         Ok(())
@@ -158,19 +145,13 @@ impl OutgoingMessage {
         let bytes = value.as_bytes();
         self.ensure_capacity(4 + bytes.len())?;
         self.add_i32(bytes.len() as i32)?;
-        let end = self.count + bytes.len();
-        self.bytes[self.count..end].copy_from_slice(bytes);
-        self.count = end;
+        self.bytes.extend_from_slice(bytes);
         Ok(())
     }
 
     pub fn add_i32(&mut self, value: i32) -> Result<()> {
         self.ensure_capacity(4)?;
-        self.bytes[self.count] = (value >> 24) as u8;
-        self.bytes[self.count + 1] = (value >> 16) as u8;
-        self.bytes[self.count + 2] = (value >> 8) as u8;
-        self.bytes[self.count + 3] = value as u8;
-        self.count += 4;
+        self.bytes.extend_from_slice(&value.to_be_bytes());
         Ok(())
     }
 
@@ -180,8 +161,7 @@ impl OutgoingMessage {
 
     pub fn add_bool(&mut self, value: bool) -> Result<()> {
         self.ensure_capacity(1)?;
-        self.bytes[self.count] = if value { 1 } else { 0 };
-        self.count += 1;
+        self.bytes.push(u8::from(value));
         Ok(())
     }
 
@@ -208,7 +188,7 @@ impl OutgoingMessage {
     }
 
     pub fn as_slice(&self) -> &[u8] {
-        &self.bytes[..self.count]
+        &self.bytes
     }
 
     pub fn from_payload<T: MessageEncode>(payload: &T) -> Result<Self> {

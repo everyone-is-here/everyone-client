@@ -70,7 +70,6 @@ pub fn advance(client: &Client) {
     advance_players(client, dt);
     crate::debug::advance(client);
     advance_pets(client, dt);
-    client.collect_touched_collectibles();
 }
 
 fn advance_players(client: &Client, dt: f32) {

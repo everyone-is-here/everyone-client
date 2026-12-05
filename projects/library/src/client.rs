@@ -1,12 +1,12 @@
-use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use anyhow::Result;
 use everyone_protocol::codec::OutgoingMessage;
 use everyone_protocol::message_types::{Bool3, EveryoneCommand, Quaternion, Vector3};
-use everyone_protocol::payloads::{ChatCreatePayload, CollectibleTouchedPayload, CommandPayload};
+use everyone_protocol::payloads::{ChatCreatePayload, CommandPayload};
 
 use crate::config::Config;
 use crate::debug::DebugState;
@@ -59,6 +59,7 @@ pub struct PlayerRender {
     pub origin: i32,
     pub scale_signs: Bool3,
     pub has_pet: bool,
+    pub collected: HashSet<i32>,
     pub render_position: [f32; 3],
     pub render_rotation: [f32; 4],
     pub seeded: bool,
@@ -164,7 +165,9 @@ pub struct Client {
     pub outgoing: Mutex<VecDeque<Vec<u8>>>,
     pub players: Mutex<HashMap<i32, PlayerRender>>,
     pub pets: Mutex<HashMap<i32, PetRender>>,
+    pub self_player_id: AtomicI32,
     pub local_has_pet: AtomicBool,
+    pub local_collected: Mutex<HashSet<i32>>,
     pub notes: Mutex<Vec<NoteRender>>,
     pub collectibles: Mutex<HashMap<i32, CollectibleRender>>,
     pub origins: Mutex<HashMap<i32, OriginTransform>>,
@@ -202,7 +205,9 @@ impl Client {
             outgoing: Mutex::new(VecDeque::new()),
             players: Mutex::new(HashMap::new()),
             pets: Mutex::new(HashMap::new()),
+            self_player_id: AtomicI32::new(-1),
             local_has_pet: AtomicBool::new(false),
+            local_collected: Mutex::new(HashSet::new()),
             notes: Mutex::new(Vec::new()),
             collectibles: Mutex::new(HashMap::new()),
             origins: Mutex::new(HashMap::new()),
@@ -270,12 +275,6 @@ impl Client {
         Ok(())
     }
 
-    pub fn send_collectible_touched(&self, collectible_id: i32) -> Result<()> {
-        let message = OutgoingMessage::from_payload(&CollectibleTouchedPayload { collectible_id })?;
-        push_message(self, message);
-        Ok(())
-    }
-
     pub fn send_command(&self, command: EveryoneCommand, argument: &str) -> Result<()> {
         let message = OutgoingMessage::from_payload(&CommandPayload {
             command,
@@ -288,12 +287,10 @@ impl Client {
     pub fn set_player(
         &self,
         player_id: i32,
-        name: String,
         position: Vector3,
         rotation: Quaternion,
         origin: i32,
         scale_signs: Bool3,
-        has_pet: bool,
     ) {
         let mut players = self
             .players
@@ -305,11 +302,7 @@ impl Client {
                 player.rotation = rotation;
                 player.origin = origin;
                 player.scale_signs = scale_signs;
-                player.has_pet = has_pet;
                 player.idle = 0.0;
-                if !name.is_empty() {
-                    player.name = name;
-                }
             }
             None => {
                 players.insert(
@@ -318,10 +311,11 @@ impl Client {
                         id: player_id,
                         position,
                         rotation,
-                        name,
+                        name: String::new(),
                         origin,
                         scale_signs,
-                        has_pet,
+                        has_pet: false,
+                        collected: HashSet::new(),
                         render_position: [position.x, position.y, position.z],
                         render_rotation: [rotation.x, rotation.y, rotation.z, rotation.w],
                         seeded: false,
@@ -332,6 +326,56 @@ impl Client {
         }
     }
 
+    pub fn set_player_info(
+        &self,
+        player_id: i32,
+        name: String,
+        has_pet: bool,
+        collected: Vec<i32>,
+    ) -> bool {
+        let collected: HashSet<i32> = collected.into_iter().collect();
+        let mut players = self
+            .players
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match players.get_mut(&player_id) {
+            Some(player) => {
+                player.name = name;
+                player.has_pet = has_pet;
+                player.collected = collected;
+                false
+            }
+            None => {
+                players.insert(
+                    player_id,
+                    PlayerRender {
+                        id: player_id,
+                        position: Vector3::default(),
+                        rotation: Quaternion::default(),
+                        name,
+                        origin: 0,
+                        scale_signs: Bool3::default(),
+                        has_pet,
+                        collected,
+                        render_position: [0.0; 3],
+                        render_rotation: [0.0, 0.0, 0.0, 1.0],
+                        seeded: false,
+                        idle: 0.0,
+                    },
+                );
+                true
+            }
+        }
+    }
+
+    pub fn player_has_pet(&self, player_id: i32) -> bool {
+        self.players
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&player_id)
+            .is_some_and(|player| player.has_pet)
+    }
+
     pub fn set_local_scene(&self, scene: i32, origin: i32, scale_signs: Bool3) {
         let changed = self.local.has_scene() && self.local.scene() != scene;
         self.local.set_scene(scene, origin, scale_signs);
@@ -340,6 +384,10 @@ impl Client {
             self.clear_notes();
             self.clear_collectibles();
             self.set_local_has_pet(false);
+            self.local_collected
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clear();
         }
     }
 
@@ -369,8 +417,26 @@ impl Client {
             .clear();
     }
 
+    pub fn self_player_id(&self) -> i32 {
+        self.self_player_id.load(Ordering::Acquire)
+    }
+
+    pub fn set_self_player_id(&self, value: i32) {
+        self.self_player_id.store(value, Ordering::Release);
+    }
+
     pub fn local_has_pet(&self) -> bool {
         self.local_has_pet.load(Ordering::Acquire)
+    }
+
+    pub fn set_local_info(&self, has_pet: bool, collected: Vec<i32>) {
+        self.set_local_has_pet(has_pet);
+        let mut local_collected = self
+            .local_collected
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        local_collected.clear();
+        local_collected.extend(collected);
     }
 
     pub fn set_local_has_pet(&self, value: bool) {
@@ -435,64 +501,17 @@ impl Client {
     }
 
     pub fn collectibles(&self) -> Vec<CollectibleRender> {
+        let local_collected = self
+            .local_collected
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.collectibles
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
+            .filter(|collectible| !local_collected.contains(&collectible.id))
             .copied()
             .collect()
-    }
-
-    pub fn remove_collectible(&self, id: i32) {
-        self.collectibles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&id);
-    }
-
-    pub fn collect_touched_collectibles(&self) {
-        if !self.local.has_transform() {
-            return;
-        }
-
-        let local_origin = self.local.origin();
-        let local_transform = self
-            .origin_transform(local_origin)
-            .unwrap_or(OriginTransform::IDENTITY);
-        let position = self.local.position();
-        let player = [position.x, position.y, position.z];
-        let touch_distance = everyone_protocol::COLLECTIBLE_TOUCH_HALF_EXTENT;
-
-        let touched: Vec<i32> = self
-            .collectibles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .values()
-            .filter_map(|collectible| {
-                let transform = self
-                    .origin_transform(collectible.origin)
-                    .unwrap_or(OriginTransform::IDENTITY);
-                let (local_position, _) = transform.relative_to(
-                    local_transform,
-                    [
-                        collectible.position.x,
-                        collectible.position.y,
-                        collectible.position.z,
-                    ],
-                    [0.0, 0.0, 0.0, 1.0],
-                );
-                let dx = local_position[0] - player[0];
-                let dy = local_position[1] - player[1];
-                let dz = local_position[2] - player[2];
-                (dx * dx + dy * dy + dz * dz <= touch_distance * touch_distance)
-                    .then_some(collectible.id)
-            })
-            .collect();
-
-        for id in touched {
-            self.remove_collectible(id);
-            let _ = self.send_collectible_touched(id);
-        }
     }
 
     pub fn set_origin_transform(&self, id: i32, position: Vector3, rotation: Quaternion) {

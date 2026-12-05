@@ -254,7 +254,6 @@ pub(crate) fn advance(client: &Client) {
             .contains_key(&player.id);
         client.set_player(
             player.id,
-            player.name.clone(),
             sample.position,
             sample.rotation,
             sample.origin,
@@ -263,8 +262,8 @@ pub(crate) fn advance(client: &Client) {
                 y: sample.scale_signs[1],
                 z: sample.scale_signs[2],
             },
-            false,
         );
+        client.set_player_info(player.id, player.name.clone(), false, Vec::new());
         if !was_present
             || sample.origin != player.last_origin
             || sample.scale_signs != player.last_scale_signs
@@ -279,7 +278,6 @@ pub(crate) fn advance(client: &Client) {
 fn spawn(client: &Client, name: &str, id: i32, sample: Sample) {
     client.set_player(
         id,
-        name.to_string(),
         sample.position,
         sample.rotation,
         sample.origin,
@@ -288,8 +286,8 @@ fn spawn(client: &Client, name: &str, id: i32, sample: Sample) {
             y: sample.scale_signs[1],
             z: sample.scale_signs[2],
         },
-        false,
     );
+    client.set_player_info(id, name.to_string(), false, Vec::new());
     push_placement(client, id, sample);
 }
 

@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::sync::Arc;
@@ -10,9 +9,9 @@ use everyone_protocol::MAX_MESSAGE_SIZE;
 use everyone_protocol::codec::{IncomingMessage, OutgoingMessage};
 use everyone_protocol::message_types::{EveryoneCommand, MessageType, NoticeSeverity};
 use everyone_protocol::payloads::{
-    ChatBroadcastPayload, CollectibleNearbyPayload, CommandPayload, NoteBroadcastPayload,
-    PlayerInfoRequestPayload, PlayerJoinBroadcastPayload, PlayerJoinPayload,
-    PlayerUpdateBroadcastPayload, PlayerUpdatePayload,
+    ChatBroadcastPayload, CollectibleNearbyPayload, CommandPayload, JoinAcceptedPayload,
+    JoinPayload, NoteBroadcastPayload, PlayerInfoPayload, PlayerUpdateBroadcastPayload,
+    PlayerUpdatePayload,
 };
 
 use crate::client::{Client, SystemMessageKind};
@@ -50,6 +49,7 @@ pub fn spawn(client: Arc<Client>) {
                 client.clear_players();
                 client.clear_notes();
                 client.clear_collectibles();
+                client.set_local_info(false, Vec::new());
                 client.clear_chat();
                 client.events.push(Event::disconnected());
                 #[cfg(feature = "overlay")]
@@ -102,7 +102,6 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
     #[cfg(feature = "overlay")]
     report_status(&client, CONNECTED_TEXT, SystemMessageKind::Success, true);
 
-    let mut known_names: HashMap<i32, Option<String>> = HashMap::new();
     let mut read_buffer: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 8192];
     let mut last_update = Instant::now()
@@ -129,7 +128,7 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
                 if let Some(bytes) = chunk.get(..count) {
                     read_buffer.extend_from_slice(bytes);
                 }
-                process_frames(client, &mut stream, &mut known_names, &mut read_buffer)?;
+                process_frames(client, &mut read_buffer)?;
             }
             Err(err) if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
             Err(err) => return Err(err.into()),
@@ -137,12 +136,7 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
     }
 }
 
-fn process_frames(
-    client: &Arc<Client>,
-    stream: &mut TcpStream,
-    known_names: &mut HashMap<i32, Option<String>>,
-    read_buffer: &mut Vec<u8>,
-) -> Result<()> {
+fn process_frames(client: &Arc<Client>, read_buffer: &mut Vec<u8>) -> Result<()> {
     loop {
         if read_buffer.len() < 4 {
             return Ok(());
@@ -161,42 +155,35 @@ fn process_frames(
         let frame = read_buffer[4..total].to_vec();
         read_buffer.drain(0..total);
 
-        if let Err(err) = dispatch(client, stream, known_names, &frame) {
+        if let Err(err) = dispatch(client, &frame) {
             log::warn!("Failed to handle server message: {err:#}");
         }
     }
 }
 
-fn dispatch(
-    client: &Arc<Client>,
-    stream: &mut TcpStream,
-    known_names: &mut HashMap<i32, Option<String>>,
-    frame: &[u8],
-) -> Result<()> {
+fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
     let mut incoming = IncomingMessage::new(frame)?;
 
     match incoming.message_type {
-        MessageType::PlayerJoin => {
-            let payload = incoming.read_payload::<PlayerJoinBroadcastPayload>()?;
-            known_names.insert(payload.player_id, Some(payload.player_name.clone()));
-            client.events.push(Event::player_join(payload.player_id));
+        MessageType::JoinAccepted => {
+            let payload = incoming.read_payload::<JoinAcceptedPayload>()?;
+            client.set_self_player_id(payload.player_id);
+        }
+        MessageType::PlayerInfo => {
+            let payload = incoming.read_payload::<PlayerInfoPayload>()?;
+            if payload.player_id == client.self_player_id() {
+                client.set_local_info(payload.has_pet, payload.collected);
+            } else if client.set_player_info(
+                payload.player_id,
+                payload.player_name,
+                payload.has_pet,
+                payload.collected,
+            ) {
+                client.events.push(Event::player_join(payload.player_id));
+            }
         }
         MessageType::PlayerUpdate => {
             let payload = incoming.read_payload::<PlayerUpdateBroadcastPayload>()?;
-
-            // The server broadcasts updates before we have a name; request it
-            // once and skip updates until the join response resolves it.
-            // `None` means "requested".
-            let known = known_names.get(&payload.player_id).cloned().flatten();
-            if payload.player_id >= 0 && known.is_none() {
-                if let std::collections::hash_map::Entry::Vacant(e) =
-                    known_names.entry(payload.player_id)
-                {
-                    e.insert(None);
-                    request_player_info(stream, payload.player_id)?;
-                }
-                return Ok(());
-            }
 
             if payload.player_id >= 0
                 && client.local.has_scene()
@@ -205,25 +192,19 @@ fn dispatch(
                 return Ok(());
             }
 
-            if payload.player_id == -1 {
-                client.set_local_has_pet(payload.has_pet);
-            } else {
-                client.set_player(
-                    payload.player_id,
-                    known.clone().unwrap_or_default(),
-                    payload.position,
-                    payload.rotation,
-                    payload.origin,
-                    payload.scale_signs,
-                    payload.has_pet,
-                );
-            }
+            client.set_player(
+                payload.player_id,
+                payload.position,
+                payload.rotation,
+                payload.origin,
+                payload.scale_signs,
+            );
 
             client.events.push(Event::player_update(
                 payload.player_id,
                 payload.scene,
                 payload.origin,
-                payload.has_pet,
+                client.player_has_pet(payload.player_id),
                 payload.scale_signs,
                 payload.position,
                 payload.rotation,
@@ -293,7 +274,7 @@ fn dispatch(
 }
 
 fn send_player_join(stream: &mut TcpStream, game_name: &str, token: &str) -> Result<()> {
-    let message = OutgoingMessage::from_payload(&PlayerJoinPayload {
+    let message = OutgoingMessage::from_payload(&JoinPayload {
         game_name: game_name.to_string(),
         oauth_token: token.to_string(),
         client_version: crate::VERSION.to_string(),
@@ -312,13 +293,6 @@ fn send_local_update(stream: &mut TcpStream, client: &Arc<Client>) -> Result<()>
         rotation: client.local.rotation(),
         scale_signs: client.local.scale_signs(),
         origin: client.local.origin(),
-    })?;
-    write_frame(stream, message.as_slice())
-}
-
-fn request_player_info(stream: &mut TcpStream, player_id: i32) -> Result<()> {
-    let message = OutgoingMessage::from_payload(&PlayerInfoRequestPayload {
-        other_player_id: player_id,
     })?;
     write_frame(stream, message.as_slice())
 }

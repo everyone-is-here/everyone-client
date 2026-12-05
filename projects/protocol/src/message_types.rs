@@ -3,14 +3,13 @@ use num_enum::TryFromPrimitive;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, TryFromPrimitive)]
 #[repr(i32)]
 pub enum MessageType {
-    PlayerJoin = 0,
-    // UNUSED = 1,
+    Join = 0,
+    PlayerInfo = 1,
     PlayerUpdate = 2,
-    PlayerInfoRequest = 3,
+    JoinAccepted = 3,
     Note = 4,
     Command = 5,
     CollectibleNearby = 6,
-    CollectibleTouched = 7,
     Chat = 8,
     Notice = 9,
 }
@@ -28,10 +27,8 @@ pub enum NoticeSeverity {
 pub enum ClientAction {
     Join = 0,
     Update = 1,
-    PlayerInfo = 2,
     Chat = 3,
     Command = 4,
-    Collectible = 5,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, TryFromPrimitive)]
