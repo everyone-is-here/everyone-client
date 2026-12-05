@@ -258,6 +258,11 @@ pub(crate) fn advance(client: &Client) {
             sample.position,
             sample.rotation,
             sample.origin,
+            Bool3 {
+                x: sample.scale_signs[0],
+                y: sample.scale_signs[1],
+                z: sample.scale_signs[2],
+            },
             false,
         );
         if !was_present
@@ -278,6 +283,11 @@ fn spawn(client: &Client, name: &str, id: i32, sample: Sample) {
         sample.position,
         sample.rotation,
         sample.origin,
+        Bool3 {
+            x: sample.scale_signs[0],
+            y: sample.scale_signs[1],
+            z: sample.scale_signs[2],
+        },
         false,
     );
     push_placement(client, id, sample);

@@ -19,9 +19,16 @@ pub struct FramePlayer {
     pub position: [f32; 3],
     pub rotation: [f32; 4],
     pub origin: i32,
+    pub scale_signs: [i32; 3],
     pub has_pet: bool,
     pub pet_position: [f32; 3],
     pub pet_rotation: [f32; 4],
+}
+
+pub struct FrameCollectible {
+    pub id: i32,
+    pub position: [f32; 3],
+    pub origin: i32,
 }
 
 pub struct FrameNote {
@@ -43,6 +50,7 @@ pub struct Frame {
     pub local_pet: Option<PetRender>,
     pub local_has_pet: bool,
     pub notes: Vec<FrameNote>,
+    pub collectibles: Vec<FrameCollectible>,
     pub chat: Vec<FrameChat>,
     pub own_chat: Vec<String>,
 }
@@ -207,6 +215,11 @@ pub fn frame(client: &Client) -> Frame {
                 position,
                 rotation,
                 origin: player.origin,
+                scale_signs: [
+                    i32::from(player.scale_signs.x),
+                    i32::from(player.scale_signs.y),
+                    i32::from(player.scale_signs.z),
+                ],
                 has_pet: player.has_pet,
                 pet_position: add(
                     pet.position,
@@ -252,6 +265,20 @@ pub fn frame(client: &Client) -> Frame {
         })
         .collect();
 
+    let collectibles = client
+        .collectibles()
+        .into_iter()
+        .map(|collectible| FrameCollectible {
+            id: collectible.id,
+            position: [
+                collectible.position.x,
+                collectible.position.y,
+                collectible.position.z,
+            ],
+            origin: collectible.origin,
+        })
+        .collect();
+
     let chat_start = chat.len().saturating_sub(CHAT_DISPLAY_LINES);
     let mut own_chat: Vec<String> = chat
         .iter()
@@ -277,6 +304,7 @@ pub fn frame(client: &Client) -> Frame {
         local_pet,
         local_has_pet,
         notes,
+        collectibles,
         chat,
         own_chat,
     }

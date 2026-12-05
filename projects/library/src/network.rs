@@ -49,6 +49,7 @@ pub fn spawn(client: Arc<Client>) {
                 client.status.set_connected(false);
                 client.clear_players();
                 client.clear_notes();
+                client.clear_collectibles();
                 client.clear_chat();
                 client.events.push(Event::disconnected());
                 #[cfg(feature = "overlay")]
@@ -213,6 +214,7 @@ fn dispatch(
                     payload.position,
                     payload.rotation,
                     payload.origin,
+                    payload.scale_signs,
                     payload.has_pet,
                 );
             }
@@ -254,6 +256,7 @@ fn dispatch(
         }
         MessageType::CollectibleNearby => {
             let payload = incoming.read_payload::<CollectibleNearbyPayload>()?;
+            client.set_collectible(payload.collectible_id, payload.position, payload.origin);
             client.events.push(Event::collectible_nearby(
                 payload.collectible_id,
                 payload.position,

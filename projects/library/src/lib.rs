@@ -48,10 +48,18 @@ const CLIENT_ERROR: i32 = 0i32.wrapping_sub(1);
 pub struct EveryoneRenderPlayer {
     pub id: i32,
     pub has_pet: i32,
+    pub scale_signs: [i32; 3],
     pub position: [f32; 3],
     pub rotation: [f32; 4],
     pub pet_position: [f32; 3],
     pub pet_rotation: [f32; 4],
+}
+
+#[repr(C)]
+pub struct EveryoneRenderCollectible {
+    pub id: i32,
+    pub position: [f32; 3],
+    pub origin: i32,
 }
 
 #[repr(C)]
@@ -289,6 +297,16 @@ pub extern "C" fn everyone_library_base_scale() -> f32 {
     .unwrap_or(1.0)
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn everyone_library_units_per_meter() -> f32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        CLIENT
+            .get()
+            .map_or(1.0, |client| client.local.units_per_meter())
+    }))
+    .unwrap_or(1.0)
+}
+
 pub const SEARCH_LOCAL_PLAYER: i32 = 0;
 pub const SEARCH_MAIN_CAMERA: i32 = 1;
 pub const SEARCH_ORIGIN: i32 = 2;
@@ -412,6 +430,9 @@ pub extern "C" fn everyone_library_render_frame(
     players: *mut EveryoneRenderPlayer,
     max_players: i32,
     player_count: *mut i32,
+    collectibles: *mut EveryoneRenderCollectible,
+    max_collectibles: i32,
+    collectible_count: *mut i32,
 ) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         let Some(client) = CLIENT.get() else {
@@ -463,6 +484,7 @@ pub extern "C" fn everyone_library_render_frame(
                 let mut out: EveryoneRenderPlayer = unsafe { std::mem::zeroed() };
                 out.id = player.id;
                 out.has_pet = i32::from(player.has_pet);
+                out.scale_signs = player.scale_signs;
                 out.position = scale3(player.position);
                 out.rotation = player.rotation;
                 out.pet_position = scale3(player.pet_position);
@@ -471,6 +493,26 @@ pub extern "C" fn everyone_library_render_frame(
                 count += 1;
             }
             unsafe { *player_count = count as i32 };
+        }
+
+        if !collectible_count.is_null() {
+            unsafe { *collectible_count = 0 };
+        }
+
+        if !collectibles.is_null() && !collectible_count.is_null() {
+            let mut count = 0usize;
+            for collectible in &frame.collectibles {
+                if count >= max_collectibles.max(0) as usize {
+                    break;
+                }
+                let mut out: EveryoneRenderCollectible = unsafe { std::mem::zeroed() };
+                out.id = collectible.id;
+                out.position = scale3(collectible.position);
+                out.origin = collectible.origin;
+                unsafe { std::ptr::write(collectibles.add(count), out) };
+                count += 1;
+            }
+            unsafe { *collectible_count = count as i32 };
         }
 
         frame.players.len() as i32

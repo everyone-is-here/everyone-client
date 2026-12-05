@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use anyhow::Result;
 use everyone_protocol::codec::OutgoingMessage;
-use everyone_protocol::message_types::{EveryoneCommand, Quaternion, Vector3};
+use everyone_protocol::message_types::{Bool3, EveryoneCommand, Quaternion, Vector3};
 use everyone_protocol::payloads::{ChatCreatePayload, CommandPayload};
 
 use crate::config::Config;
@@ -56,6 +56,7 @@ pub struct PlayerRender {
     pub rotation: Quaternion,
     pub name: String,
     pub origin: i32,
+    pub scale_signs: Bool3,
     pub has_pet: bool,
     pub render_position: [f32; 3],
     pub render_rotation: [f32; 4],
@@ -67,6 +68,13 @@ pub struct PlayerRender {
 pub struct NoteRender {
     pub position: Vector3,
     pub text: String,
+}
+
+#[derive(Clone, Copy)]
+pub struct CollectibleRender {
+    pub id: i32,
+    pub position: Vector3,
+    pub origin: i32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -107,6 +115,7 @@ pub struct Client {
     pub pets: Mutex<HashMap<i32, PetRender>>,
     pub local_has_pet: AtomicBool,
     pub notes: Mutex<Vec<NoteRender>>,
+    pub collectibles: Mutex<HashMap<i32, CollectibleRender>>,
     pub chat: Mutex<VecDeque<ChatRender>>,
     pub render_clock: Mutex<Instant>,
     pub(crate) debug: Mutex<DebugState>,
@@ -143,6 +152,7 @@ impl Client {
             pets: Mutex::new(HashMap::new()),
             local_has_pet: AtomicBool::new(false),
             notes: Mutex::new(Vec::new()),
+            collectibles: Mutex::new(HashMap::new()),
             chat: Mutex::new(VecDeque::new()),
             render_clock: Mutex::new(Instant::now()),
             debug: Mutex::new(DebugState::new()),
@@ -223,6 +233,7 @@ impl Client {
         position: Vector3,
         rotation: Quaternion,
         origin: i32,
+        scale_signs: Bool3,
         has_pet: bool,
     ) {
         let mut players = self
@@ -234,6 +245,7 @@ impl Client {
                 player.position = position;
                 player.rotation = rotation;
                 player.origin = origin;
+                player.scale_signs = scale_signs;
                 player.has_pet = has_pet;
                 player.idle = 0.0;
                 if !name.is_empty() {
@@ -249,6 +261,7 @@ impl Client {
                         rotation,
                         name,
                         origin,
+                        scale_signs,
                         has_pet,
                         render_position: [position.x, position.y, position.z],
                         render_rotation: [rotation.x, rotation.y, rotation.z, rotation.w],
@@ -315,6 +328,45 @@ impl Client {
             notes.remove(0);
         }
         notes.push(NoteRender { position, text });
+    }
+
+    pub fn set_collectible(&self, id: i32, position: Vector3, origin: i32) {
+        let mut collectibles = self
+            .collectibles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match collectibles.get_mut(&id) {
+            Some(collectible) => {
+                collectible.position = position;
+                collectible.origin = origin;
+            }
+            None => {
+                collectibles.insert(
+                    id,
+                    CollectibleRender {
+                        id,
+                        position,
+                        origin,
+                    },
+                );
+            }
+        }
+    }
+
+    pub fn clear_collectibles(&self) {
+        self.collectibles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
+    pub fn collectibles(&self) -> Vec<CollectibleRender> {
+        self.collectibles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .copied()
+            .collect()
     }
 
     pub fn clear_notes(&self) {

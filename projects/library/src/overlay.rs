@@ -33,6 +33,7 @@ type FrameFn = unsafe extern "C" fn(
     engine_forward: *mut f32,
     players: *mut f32,
     player_rotations: *mut f32,
+    player_scale_signs: *mut i32,
     names: *mut c_char,
     pet_positions: *mut f32,
     pet_rotations: *mut f32,
@@ -47,6 +48,9 @@ type FrameFn = unsafe extern "C" fn(
     note_revealed: *mut i32,
     max_notes: c_int,
     note_count: *mut c_int,
+    collectible_positions: *mut f32,
+    max_collectibles: c_int,
+    collectible_count: *mut c_int,
     chat_texts: *mut c_char,
     max_chat_lines: c_int,
     chat_count: *mut c_int,
@@ -216,6 +220,7 @@ unsafe extern "C" fn get_frame(
     engine_forward: *mut f32,
     players: *mut f32,
     player_rotations: *mut f32,
+    player_scale_signs: *mut i32,
     names: *mut c_char,
     pet_positions: *mut f32,
     pet_rotations: *mut f32,
@@ -230,6 +235,9 @@ unsafe extern "C" fn get_frame(
     note_revealed: *mut i32,
     max_notes: c_int,
     note_count: *mut c_int,
+    collectible_positions: *mut f32,
+    max_collectibles: c_int,
+    collectible_count: *mut c_int,
     chat_texts: *mut c_char,
     max_chat_lines: c_int,
     chat_count: *mut c_int,
@@ -299,6 +307,30 @@ unsafe extern "C" fn get_frame(
 
     if !note_count.is_null() {
         unsafe { *note_count = 0 };
+    }
+
+    if !collectible_count.is_null() {
+        unsafe { *collectible_count = 0 };
+    }
+
+    if !collectible_positions.is_null() && !collectible_count.is_null() && max_collectibles > 0 {
+        let local_origin = client.local.origin();
+        let mut collectible_total = 0usize;
+        for collectible in &frame.collectibles {
+            if collectible_total >= max_collectibles as usize {
+                break;
+            }
+            if collectible.origin != local_origin {
+                continue;
+            }
+
+            write3(
+                unsafe { collectible_positions.add(collectible_total * 3) },
+                collectible.position,
+            );
+            collectible_total += 1;
+        }
+        unsafe { *collectible_count = collectible_total as c_int };
     }
 
     if !note_positions.is_null()
@@ -397,6 +429,7 @@ unsafe extern "C" fn get_frame(
 
     if players.is_null()
         || player_rotations.is_null()
+        || player_scale_signs.is_null()
         || names.is_null()
         || pet_positions.is_null()
         || pet_rotations.is_null()
@@ -426,6 +459,9 @@ unsafe extern "C" fn get_frame(
 
             write3(unsafe { players.add(count * 3) }, player.position);
             write4(unsafe { player_rotations.add(count * 4) }, player.rotation);
+            for (axis, sign) in player.scale_signs.iter().enumerate() {
+                unsafe { *player_scale_signs.add(count * 3 + axis) = *sign };
+            }
 
             let name_out = unsafe { names.add(count * NAME_CAPACITY) };
             let name_slice =
