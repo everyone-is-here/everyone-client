@@ -6,7 +6,7 @@ use std::time::Instant;
 use anyhow::Result;
 use everyone_protocol::codec::OutgoingMessage;
 use everyone_protocol::message_types::{Bool3, EveryoneCommand, Quaternion, Vector3};
-use everyone_protocol::payloads::{ChatCreatePayload, CommandPayload};
+use everyone_protocol::payloads::{ChatCreatePayload, CollectibleTouchedPayload, CommandPayload};
 
 use crate::config::Config;
 use crate::debug::DebugState;
@@ -260,6 +260,12 @@ impl Client {
         Ok(())
     }
 
+    pub fn send_collectible_touched(&self, collectible_id: i32) -> Result<()> {
+        let message = OutgoingMessage::from_payload(&CollectibleTouchedPayload { collectible_id })?;
+        push_message(self, message);
+        Ok(())
+    }
+
     pub fn send_command(&self, command: EveryoneCommand, argument: &str) -> Result<()> {
         let message = OutgoingMessage::from_payload(&CommandPayload {
             command,
@@ -414,6 +420,59 @@ impl Client {
             .values()
             .copied()
             .collect()
+    }
+
+    pub fn remove_collectible(&self, id: i32) {
+        self.collectibles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&id);
+    }
+
+    pub fn collect_touched_collectibles(&self) {
+        if !self.local.has_transform() {
+            return;
+        }
+
+        let local_origin = self.local.origin();
+        let local_transform = self
+            .origin_transform(local_origin)
+            .unwrap_or(OriginTransform::IDENTITY);
+        let position = self.local.position();
+        let player = [position.x, position.y, position.z];
+        let touch_distance = everyone_protocol::COLLECTIBLE_TOUCH_HALF_EXTENT;
+
+        let touched: Vec<i32> = self
+            .collectibles
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .filter_map(|collectible| {
+                let transform = self
+                    .origin_transform(collectible.origin)
+                    .unwrap_or(OriginTransform::IDENTITY);
+                let (world_position, _) = transform.local_to_world(
+                    [
+                        collectible.position.x,
+                        collectible.position.y,
+                        collectible.position.z,
+                    ],
+                    [0.0, 0.0, 0.0, 1.0],
+                );
+                let (local_position, _) =
+                    local_transform.world_to_local(world_position, [0.0, 0.0, 0.0, 1.0]);
+                let dx = local_position[0] - player[0];
+                let dy = local_position[1] - player[1];
+                let dz = local_position[2] - player[2];
+                (dx * dx + dy * dy + dz * dz <= touch_distance * touch_distance)
+                    .then_some(collectible.id)
+            })
+            .collect();
+
+        for id in touched {
+            self.remove_collectible(id);
+            let _ = self.send_collectible_touched(id);
+        }
     }
 
     pub fn set_origin_transform(&self, id: i32, position: Vector3, rotation: Quaternion) {
