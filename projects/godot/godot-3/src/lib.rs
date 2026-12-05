@@ -319,7 +319,11 @@ fn destroy_variant(variant: &mut GdVariant) {
 }
 
 fn sign(value: bool) -> f32 {
-    if value { 1.0 } else { -1.0 }
+    if value {
+        1.0
+    } else {
+        -1.0
+    }
 }
 
 fn read_bool(variant: *const GdVariant) -> bool {
@@ -582,6 +586,47 @@ fn make_render_player(player: &everyone_library::render::FramePlayer) -> GdVaria
     }
 }
 
+fn make_render_collectible(collectible: &everyone_library::render::FrameCollectible) -> GdVariant {
+    unsafe {
+        let (Some(dictionary_new), Some(dictionary_set), Some(variant_new_dictionary)) = (
+            core_fn::<FnDictionaryNew>(FN_DICTIONARY_NEW),
+            core_fn::<FnDictionarySet>(FN_DICTIONARY_SET),
+            core_fn::<FnVariantNewDictionary>(FN_VARIANT_NEW_DICTIONARY),
+        ) else {
+            return make_nil();
+        };
+
+        let mut dictionary = GdDictionary::zeroed();
+        dictionary_new(&mut dictionary);
+
+        let entries = [
+            (
+                "position",
+                make_vector3(GdVector3 {
+                    x: collectible.position[0],
+                    y: collectible.position[1],
+                    z: collectible.position[2],
+                }),
+            ),
+            ("origin", make_int(i64::from(collectible.origin))),
+        ];
+
+        for (key, mut value) in entries {
+            let mut key_variant = make_string(key);
+            dictionary_set(&mut dictionary, &key_variant, &value);
+            destroy_variant(&mut key_variant);
+            destroy_variant(&mut value);
+        }
+
+        let mut ret = GdVariant::zeroed();
+        variant_new_dictionary(&mut ret, &dictionary);
+        if let Some(dictionary_destroy) = core_fn::<FnDictionaryDestroy>(FN_DICTIONARY_DESTROY) {
+            dictionary_destroy(&mut dictionary);
+        }
+        ret
+    }
+}
+
 fn make_render_frame(frame: &everyone_library::render::Frame) -> GdVariant {
     unsafe {
         let (Some(dictionary_new), Some(dictionary_set), Some(variant_new_dictionary)) = (
@@ -607,6 +652,21 @@ fn make_render_frame(frame: &everyone_library::render::Frame) -> GdVariant {
             dictionary_destroy(&mut players);
         }
 
+        let mut collectibles = GdDictionary::zeroed();
+        dictionary_new(&mut collectibles);
+        for collectible in &frame.collectibles {
+            let mut key = make_int(i64::from(collectible.id));
+            let mut value = make_render_collectible(collectible);
+            dictionary_set(&mut collectibles, &key, &value);
+            destroy_variant(&mut key);
+            destroy_variant(&mut value);
+        }
+        let mut collectibles_variant = GdVariant::zeroed();
+        variant_new_dictionary(&mut collectibles_variant, &collectibles);
+        if let Some(dictionary_destroy) = core_fn::<FnDictionaryDestroy>(FN_DICTIONARY_DESTROY) {
+            dictionary_destroy(&mut collectibles);
+        }
+
         let mut dictionary = GdDictionary::zeroed();
         dictionary_new(&mut dictionary);
 
@@ -614,6 +674,11 @@ fn make_render_frame(frame: &everyone_library::render::Frame) -> GdVariant {
         dictionary_set(&mut dictionary, &players_key, &players_variant);
         destroy_variant(&mut players_key);
         destroy_variant(&mut players_variant);
+
+        let mut collectibles_key = make_string("collectibles");
+        dictionary_set(&mut dictionary, &collectibles_key, &collectibles_variant);
+        destroy_variant(&mut collectibles_key);
+        destroy_variant(&mut collectibles_variant);
 
         let pet = frame.local_pet.unwrap_or(PetRender {
             position: [0.0, 0.0, 0.0],
@@ -672,8 +737,9 @@ const METHOD_SHAPE_BOX_COUNT: usize = 7;
 const METHOD_SHAPE_BOX: usize = 8;
 const METHOD_RENDER_FRAME: usize = 9;
 const METHOD_LOAD_SETTINGS: usize = 10;
+const METHOD_UNITS_PER_METER: usize = 11;
 
-const METHODS: [&str; 11] = [
+const METHODS: [&str; 12] = [
     "start",
     "stop",
     "set_engine_space",
@@ -685,6 +751,7 @@ const METHODS: [&str; 11] = [
     "shape_box",
     "render_frame",
     "load_settings",
+    "units_per_meter",
 ];
 
 extern "C" fn create_instance(_instance: *mut c_void, _method_data: *mut c_void) -> *mut c_void {
@@ -839,9 +906,14 @@ unsafe extern "C" fn method_invoke(
             METHOD_LOAD_SETTINGS => {
                 let config_dir = read_string(arg(0));
                 if let Ok(config_dir) = CString::new(config_dir) {
-                    ret = make_int(i64::from(
-                        everyone_library::everyone_library_load_settings(config_dir.as_ptr()),
-                    ));
+                    ret = make_int(i64::from(everyone_library::everyone_library_load_settings(
+                        config_dir.as_ptr(),
+                    )));
+                }
+            }
+            METHOD_UNITS_PER_METER => {
+                if let Some(client) = &instance.client {
+                    ret = make_real(f64::from(client.local.units_per_meter()));
                 }
             }
             _ => {}

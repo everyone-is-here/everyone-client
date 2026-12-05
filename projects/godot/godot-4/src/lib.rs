@@ -14,7 +14,11 @@ struct EveryoneClientExtension;
 unsafe impl ExtensionLibrary for EveryoneClientExtension {}
 
 fn sign(value: bool) -> f32 {
-    if value { 1.0 } else { -1.0 }
+    if value {
+        1.0
+    } else {
+        -1.0
+    }
 }
 
 #[derive(GodotClass, Default)]
@@ -145,6 +149,14 @@ impl EveryoneClient {
     }
 
     #[func]
+    fn units_per_meter(&self) -> f64 {
+        let Some(client) = &self.client else {
+            return 1.0;
+        };
+        f64::from(client.local.units_per_meter())
+    }
+
+    #[func]
     fn render_frame(&mut self) -> VarDictionary {
         let mut dict = VarDictionary::new();
         let Some(client) = &self.client else {
@@ -190,6 +202,22 @@ impl EveryoneClient {
         }
         dict.set("players", &players);
 
+        let mut collectibles = VarDictionary::new();
+        for collectible in &frame.collectibles {
+            let mut entry = VarDictionary::new();
+            entry.set(
+                "position",
+                Vector3::new(
+                    collectible.position[0],
+                    collectible.position[1],
+                    collectible.position[2],
+                ),
+            );
+            entry.set("origin", i64::from(collectible.origin));
+            collectibles.set(collectible.id, &entry);
+        }
+        dict.set("collectibles", &collectibles);
+
         dict.set("has_local_pet", frame.local_has_pet);
         dict.set(
             "local_pet_position",
@@ -201,9 +229,12 @@ impl EveryoneClient {
         dict.set(
             "local_pet_rotation",
             match frame.local_pet {
-                Some(pet) => {
-                    Quaternion::new(pet.rotation[0], pet.rotation[1], pet.rotation[2], pet.rotation[3])
-                }
+                Some(pet) => Quaternion::new(
+                    pet.rotation[0],
+                    pet.rotation[1],
+                    pet.rotation[2],
+                    pet.rotation[3],
+                ),
                 None => Quaternion::IDENTITY,
             },
         );

@@ -26,7 +26,9 @@ enum EventKind {
 var _client: Object = null
 var _remote_cubes := {}
 var _remote_players := {}
+var _collectibles := {}
 var _notes := []
+var _units_per_meter := 1.0
 var _local_pet: Node = null
 var _camera_node: Node = null
 var _is_2d := false
@@ -77,6 +79,7 @@ func _start_client() -> void:
 	var log_path := OS.get_user_data_dir().path_join("everyone-library.log")
 	_client.start(RAI_PAL_HOST, log_path)
 	_client.set_engine_space(1.0, ENGINE_RIGHT, ENGINE_FORWARD, ENGINE_UP)
+	_units_per_meter = _client.units_per_meter()
 	print("EveryoneClient: native client started, log=", log_path)
 
 	_primary_material = StandardMaterial3D.new()
@@ -230,9 +233,32 @@ func _sync_render_frame() -> void:
 			_remote_cubes[player_id].queue_free()
 			_remote_cubes.erase(player_id)
 
+	_sync_collectibles(frame["collectibles"])
+
 	_set_local_pet(frame["has_local_pet"])
 	if _local_pet != null:
 		_local_pet.apply_transform(frame["local_pet_position"], frame["local_pet_rotation"])
+
+func _sync_collectibles(collectibles: Dictionary) -> void:
+	var present := {}
+	for collectible_id in collectibles:
+		var data: Dictionary = collectibles[collectible_id]
+		present[collectible_id] = true
+		var node = _collectibles.get(collectible_id)
+		if node == null:
+			node = Collectible3D.new(self)
+			var origin_parent = get_origin_transform(int(data["origin"]))
+			if origin_parent != null:
+				origin_parent.add_child(node)
+			else:
+				add_child(node)
+			_collectibles[collectible_id] = node
+		node.apply_frame(data["position"], int(data["origin"]))
+
+	for collectible_id in _collectibles.keys():
+		if not present.has(collectible_id):
+			_collectibles[collectible_id].queue_free()
+			_collectibles.erase(collectible_id)
 
 func get_camera_node() -> Node:
 	return _get_camera_node()
@@ -247,7 +273,7 @@ func build_shape(parent: Node3D, shape_id: int) -> void:
 		return
 
 	var shape_root := Node3D.new()
-	shape_root.basis = Basis(ENGINE_RIGHT, ENGINE_UP, ENGINE_FORWARD)
+	shape_root.basis = Basis(ENGINE_RIGHT, ENGINE_UP, ENGINE_FORWARD).scaled(Vector3.ONE * _units_per_meter)
 	parent.add_child(shape_root)
 
 	var count: int = _client.shape_box_count(shape_id)
@@ -428,7 +454,7 @@ class RemotePlayer3D:
 		if camera == null or model == null or not (camera is Node3D):
 			return
 		var distance := (camera as Node3D).global_position.distance_to(global_position)
-		model.visible = distance >= HIDE_DISTANCE
+		model.visible = distance >= HIDE_DISTANCE * ctx._units_per_meter
 
 
 class Pet3D:
@@ -469,7 +495,7 @@ class Pet3D:
 		if camera == null or model == null or not (camera is Node3D):
 			return
 		var distance := (camera as Node3D).global_position.distance_to(global_position)
-		model.visible = distance >= HIDE_DISTANCE
+		model.visible = distance >= HIDE_DISTANCE * ctx._units_per_meter
 
 
 class Note3D:
@@ -515,7 +541,50 @@ class Note3D:
 		if camera == null or dot == null or not (camera is Node3D):
 			return
 		var distance := (camera as Node3D).global_position.distance_to(global_position)
-		dot.visible = distance >= HIDE_DISTANCE
+		dot.visible = distance >= HIDE_DISTANCE * ctx._units_per_meter
+
+
+class Collectible3D:
+	extends Node3D
+
+	const SHAPE_COLLECTIBLE := 2
+	const HIDE_DISTANCE := 0.3
+
+	var ctx: Node
+	var origin := 0
+	var model: Node3D
+
+	func _init(context: Node) -> void:
+		ctx = context
+
+	func _ready() -> void:
+		name = "EveryoneCollectible"
+		model = Node3D.new()
+		model.name = "Model"
+		add_child(model)
+		ctx.build_shape(model, SHAPE_COLLECTIBLE)
+
+	func apply_frame(new_position: Vector3, origin_id: int) -> void:
+		if origin_id != origin:
+			origin = origin_id
+			var parent: Node3D = ctx.get_origin_transform(origin_id)
+			if parent != null and get_parent() != parent:
+				if get_parent() != null:
+					get_parent().remove_child(self)
+				parent.add_child(self)
+
+		position = new_position
+
+	func _process(delta: float) -> void:
+		if model != null:
+			model.rotate_y(deg_to_rad(50.0) * delta)
+			model.rotate_object_local(Vector3.RIGHT, deg_to_rad(30.0) * delta)
+
+		var camera: Node = ctx.get_camera_node()
+		if camera == null or model == null or not (camera is Node3D):
+			return
+		var distance := (camera as Node3D).global_position.distance_to(global_position)
+		model.visible = distance >= HIDE_DISTANCE * ctx._units_per_meter
 
 
 class OriginManager:

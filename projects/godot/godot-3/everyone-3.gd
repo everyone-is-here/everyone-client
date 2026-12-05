@@ -26,6 +26,8 @@ var _client = null
 var _remote_cubes := {}
 var _remote_players := {}
 var _notes := []
+var _collectibles := {}
+var _units_per_meter := 1.0
 var _local_pet: Spatial = null
 var _camera_node: Node = null
 var _is_2d := false
@@ -46,6 +48,7 @@ func _ready() -> void:
 	var log_path = OS.get_user_data_dir().plus_file("everyone-library.log")
 	_client.start(RAI_PAL_HOST, log_path)
 	_client.set_engine_space(1.0, ENGINE_RIGHT, ENGINE_FORWARD, ENGINE_UP)
+	_units_per_meter = _client.units_per_meter()
 	print("EveryoneClient: native client started, log=", log_path)
 
 	_primary_material = SpatialMaterial.new()
@@ -237,9 +240,32 @@ func _sync_render_frame() -> void:
 			_remote_cubes[player_id].queue_free()
 			_remote_cubes.erase(player_id)
 
+	_sync_collectibles(frame["collectibles"])
+
 	_set_local_pet(frame["has_local_pet"])
 	if _local_pet != null:
 		_local_pet.apply_transform(frame["local_pet_position"], frame["local_pet_rotation"])
+
+func _sync_collectibles(collectibles: Dictionary) -> void:
+	var present := {}
+	for collectible_id in collectibles:
+		var data: Dictionary = collectibles[collectible_id]
+		present[collectible_id] = true
+		var node = _collectibles.get(collectible_id)
+		if node == null:
+			node = Collectible3D.new(self)
+			var origin_parent = get_origin_transform(int(data["origin"]))
+			if origin_parent != null:
+				origin_parent.add_child(node)
+			else:
+				add_child(node)
+			_collectibles[collectible_id] = node
+		node.apply_frame(data["position"], int(data["origin"]))
+
+	for collectible_id in _collectibles.keys():
+		if not present.has(collectible_id):
+			_collectibles[collectible_id].queue_free()
+			_collectibles.erase(collectible_id)
 
 func get_camera_node() -> Node:
 	return _get_camera_node()
@@ -254,7 +280,7 @@ func build_shape(parent: Spatial, shape_id: int) -> void:
 		return
 
 	var shape_root := Spatial.new()
-	shape_root.transform.basis = Basis(ENGINE_RIGHT, ENGINE_UP, ENGINE_FORWARD)
+	shape_root.transform.basis = Basis(ENGINE_RIGHT, ENGINE_UP, ENGINE_FORWARD).scaled(Vector3.ONE * _units_per_meter)
 	parent.add_child(shape_root)
 
 	var count: int = _client.shape_box_count(shape_id)
@@ -450,7 +476,7 @@ class RemotePlayer3D:
 		if camera == null or model == null or not (camera is Spatial):
 			return
 		var distance := (camera as Spatial).global_transform.origin.distance_to(global_transform.origin)
-		model.visible = distance >= HIDE_DISTANCE
+		model.visible = distance >= HIDE_DISTANCE * ctx._units_per_meter
 
 
 class Pet3D:
@@ -490,7 +516,7 @@ class Pet3D:
 		if camera == null or model == null or not (camera is Spatial):
 			return
 		var distance := (camera as Spatial).global_transform.origin.distance_to(global_transform.origin)
-		model.visible = distance >= HIDE_DISTANCE
+		model.visible = distance >= HIDE_DISTANCE * ctx._units_per_meter
 
 
 class Note3D:
@@ -536,7 +562,50 @@ class Note3D:
 		if camera == null or dot == null or not (camera is Spatial):
 			return
 		var distance := (camera as Spatial).global_transform.origin.distance_to(global_transform.origin)
-		dot.visible = distance >= HIDE_DISTANCE
+		dot.visible = distance >= HIDE_DISTANCE * ctx._units_per_meter
+
+
+class Collectible3D:
+	extends Spatial
+
+	const SHAPE_COLLECTIBLE := 2
+	const HIDE_DISTANCE := 0.3
+
+	var ctx: Node
+	var origin := 0
+	var model: Spatial
+
+	func _init(context: Node) -> void:
+		ctx = context
+
+	func _ready() -> void:
+		name = "EveryoneCollectible"
+		model = Spatial.new()
+		model.name = "Model"
+		add_child(model)
+		ctx.build_shape(model, SHAPE_COLLECTIBLE)
+
+	func apply_frame(new_position: Vector3, origin_id: int) -> void:
+		if origin_id != origin:
+			origin = origin_id
+			var parent: Spatial = ctx.get_origin_transform(origin_id)
+			if parent != null and get_parent() != parent:
+				if get_parent() != null:
+					get_parent().remove_child(self)
+				parent.add_child(self)
+
+		translation = new_position
+
+	func _process(delta: float) -> void:
+		if model != null:
+			model.rotate_y(deg2rad(50.0) * delta)
+			model.rotate_object_local(Vector3(1, 0, 0), deg2rad(30.0) * delta)
+
+		var camera: Node = ctx.get_camera_node()
+		if camera == null or model == null or not (camera is Spatial):
+			return
+		var distance := (camera as Spatial).global_transform.origin.distance_to(global_transform.origin)
+		model.visible = distance >= HIDE_DISTANCE * ctx._units_per_meter
 
 
 class OriginManager:
