@@ -115,28 +115,28 @@ func _update_local_state() -> void:
 	if target == null:
 		return
 
-	_client.set_player_pose(
-		_camera_position(target),
-		_camera_rotation(target))
-
-	var camera := _get_camera_node()
-	if camera != null:
-		var scale := _camera_scale(camera)
-		_client.set_camera_pose(
-			_camera_position(camera),
-			_camera_rotation(camera),
-			scale.x, scale.y, _camera_horizontal_fov(camera))
-
-	var scene_hash := 0
-	if get_tree().current_scene and get_tree().current_scene.scene_file_path != "":
-		scene_hash = get_tree().current_scene.scene_file_path.hash()
-
 	if _origin_manager != null:
 		_origin_check_time += get_process_delta_time()
 		if _origin_check_time > ORIGIN_CHECK_INTERVAL:
 			_origin_manager.refresh()
 			_origin_manager.check(target)
 			_origin_check_time = 0.0
+
+	_client.set_player_pose(
+		_origin_manager.to_local_position(_camera_position(target)),
+		_origin_manager.to_local_rotation(_camera_rotation(target)))
+
+	var camera := _get_camera_node()
+	if camera != null:
+		var scale := _camera_scale(camera)
+		_client.set_camera_pose(
+			_origin_manager.to_local_position(_camera_position(camera)),
+			_origin_manager.to_local_rotation(_camera_rotation(camera)),
+			scale.x, scale.y, _camera_horizontal_fov(camera))
+
+	var scene_hash := 0
+	if get_tree().current_scene and get_tree().current_scene.scene_file_path != "":
+		scene_hash = get_tree().current_scene.scene_file_path.hash()
 
 	var origin_id := 0 if _origin_manager == null else _origin_manager.current_id
 	var signs := _scale_signs(target)
@@ -592,6 +592,7 @@ class OriginManager:
 	var client: Object
 	var origins := {}
 	var current_id := 0
+	var current: Node3D = null
 	var uses_origins := false
 
 	func _init(scene_tree: SceneTree, native_client: Object) -> void:
@@ -604,9 +605,14 @@ class OriginManager:
 			if node is Node3D:
 				origins[client.origin_id(String(node.get_path()))] = node
 		uses_origins = origins.size() > 0
+		if not origins.has(current_id):
+			current = null
+			current_id = 0
 
 	func check(local_player: Node) -> void:
 		if not uses_origins or not (local_player is Node3D):
+			current = null
+			current_id = 0
 			return
 
 		var player_position := (local_player as Node3D).global_position
@@ -624,6 +630,17 @@ class OriginManager:
 
 		if found:
 			current_id = closest_id
+			current = origins[closest_id]
+
+	func to_local_position(position: Vector3) -> Vector3:
+		if current == null:
+			return position
+		return current.global_transform.affine_inverse() * position
+
+	func to_local_rotation(rotation: Quaternion) -> Quaternion:
+		if current == null:
+			return rotation
+		return (current.global_basis.inverse() * Basis(rotation)).get_rotation_quaternion()
 
 	func get_transform(origin_id: int) -> Node3D:
 		return origins.get(origin_id)
