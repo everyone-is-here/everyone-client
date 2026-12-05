@@ -109,6 +109,16 @@ impl OriginTransform {
         );
         (offset, quaternion_multiply(inverse, rotation))
     }
+
+    pub fn relative_to(
+        &self,
+        other: Self,
+        position: [f32; 3],
+        rotation: [f32; 4],
+    ) -> ([f32; 3], [f32; 4]) {
+        let (world_position, world_rotation) = self.local_to_world(position, rotation);
+        other.world_to_local(world_position, world_rotation)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -462,7 +472,8 @@ impl Client {
                 let transform = self
                     .origin_transform(collectible.origin)
                     .unwrap_or(OriginTransform::IDENTITY);
-                let (world_position, _) = transform.local_to_world(
+                let (local_position, _) = transform.relative_to(
+                    local_transform,
                     [
                         collectible.position.x,
                         collectible.position.y,
@@ -470,8 +481,6 @@ impl Client {
                     ],
                     [0.0, 0.0, 0.0, 1.0],
                 );
-                let (local_position, _) =
-                    local_transform.world_to_local(world_position, [0.0, 0.0, 0.0, 1.0]);
                 let dx = local_position[0] - player[0];
                 let dy = local_position[1] - player[1];
                 let dz = local_position[2] - player[2];

@@ -22,8 +22,7 @@ fn to_local(
     let transform = client
         .origin_transform(origin)
         .unwrap_or(OriginTransform::IDENTITY);
-    let (world_position, world_rotation) = transform.local_to_world(position, rotation);
-    local_transform.world_to_local(world_position, world_rotation)
+    transform.relative_to(local_transform, position, rotation)
 }
 
 // The mod's launcher cannot easily pass env vars, so the overlay log path is
