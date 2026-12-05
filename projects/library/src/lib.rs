@@ -290,14 +290,6 @@ pub extern "C" fn everyone_library_set_overlay_rendering(enabled: i32) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn everyone_library_base_scale() -> f32 {
-    catch_unwind(AssertUnwindSafe(|| {
-        CLIENT.get().map_or(1.0, |client| client.local.base_scale())
-    }))
-    .unwrap_or(1.0)
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn everyone_library_units_per_meter() -> f32 {
     catch_unwind(AssertUnwindSafe(|| {
         CLIENT
