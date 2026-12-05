@@ -18,6 +18,9 @@ typedef void (*SetCameraFn)(float, float, float, float, float, float, float,
                             float, float, float);
 typedef void (*SetOverlayRenderingFn)(int32_t);
 typedef int32_t (*OriginIdFn)(const char *);
+typedef void (*SetOriginTransformFn)(int32_t, float, float, float, float, float,
+                                     float, float);
+typedef void (*ClearOriginsFn)(void);
 
 static HMODULE g_library;
 static InitFn g_init;
@@ -29,6 +32,8 @@ static SetLocalSceneFn g_set_local_scene;
 static SetCameraFn g_set_camera;
 static SetOverlayRenderingFn g_set_overlay_rendering;
 static OriginIdFn g_origin_id;
+static SetOriginTransformFn g_set_origin_transform;
+static ClearOriginsFn g_clear_origins;
 
 static void raise_last_error(lua_State *L, const char *operation) {
   luaL_error(L, "%s failed (Windows error %lu)", operation,
@@ -207,6 +212,28 @@ static int l_origin_id(lua_State *L) {
   return 1;
 }
 
+static int l_set_origin_transform(lua_State *L) {
+  if (g_set_origin_transform == NULL) {
+    g_set_origin_transform = (SetOriginTransformFn)(void *)resolve(
+        L, "everyone_library_set_origin_transform");
+  }
+  g_set_origin_transform(
+      (int32_t)luaL_checkinteger(L, 1), (float)luaL_checknumber(L, 2),
+      (float)luaL_checknumber(L, 3), (float)luaL_checknumber(L, 4),
+      (float)luaL_checknumber(L, 5), (float)luaL_checknumber(L, 6),
+      (float)luaL_checknumber(L, 7), (float)luaL_checknumber(L, 8));
+  return 0;
+}
+
+static int l_clear_origins(lua_State *L) {
+  if (g_clear_origins == NULL) {
+    g_clear_origins =
+        (ClearOriginsFn)(void *)resolve(L, "everyone_library_clear_origins");
+  }
+  g_clear_origins();
+  return 0;
+}
+
 static int l_set_overlay_rendering(lua_State *L) {
   if (g_set_overlay_rendering == NULL) {
     g_set_overlay_rendering = (SetOverlayRenderingFn)(void *)resolve(
@@ -227,6 +254,8 @@ static const luaL_Reg kFunctions[] = {
     {"set_camera", l_set_camera},
     {"set_overlay_rendering", l_set_overlay_rendering},
     {"origin_id", l_origin_id},
+    {"set_origin_transform", l_set_origin_transform},
+    {"clear_origins", l_clear_origins},
     {NULL, NULL},
 };
 

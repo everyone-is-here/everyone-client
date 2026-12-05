@@ -87,6 +87,7 @@ public class OriginManager : MonoBehaviour
 
         _usesOrigins = _originTransforms.Count > 0;
         _originCheckTime = Time.realtimeSinceStartup;
+        PushOrigins();
 
         if (_usesOrigins)
         {
@@ -164,6 +165,21 @@ public class OriginManager : MonoBehaviour
         // so look them up again if none of the cached ones are still alive.
         if (!HasValidOriginTransforms()) RefreshOrigins();
 
-        if (_usesOrigins) CheckForOrigin();
+        if (_usesOrigins)
+        {
+            CheckForOrigin();
+            PushOrigins();
+        }
+    }
+
+    private void PushOrigins()
+    {
+        EveryoneNative.ClearOrigins();
+        foreach (var entry in _originTransforms)
+        {
+            var originTransform = entry.Value;
+            if (originTransform == null) continue;
+            EveryoneNative.SetOriginTransform(entry.Key, originTransform.position, originTransform.rotation);
+        }
     }
 }

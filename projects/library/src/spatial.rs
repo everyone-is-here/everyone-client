@@ -196,7 +196,16 @@ fn normalize_quaternion(q: [f32; 4]) -> [f32; 4] {
     [q[0] / length, q[1] / length, q[2] / length, q[3] / length]
 }
 
-fn rotate_vector(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
+pub(crate) fn quaternion_multiply(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+    ]
+}
+
+pub(crate) fn rotate_vector(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
     let [x, y, z, w] = q;
     let u = [x, y, z];
     let uv = cross(u, v);

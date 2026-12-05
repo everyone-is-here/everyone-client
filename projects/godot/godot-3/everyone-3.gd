@@ -622,9 +622,12 @@ class OriginManager:
 
 	func refresh() -> void:
 		origins.clear()
+		client.clear_origins()
 		for node in tree.get_nodes_in_group("everyone_origin"):
 			if node is Spatial:
-				origins[client.origin_id(String(node.get_path()))] = node
+				var origin_id := client.origin_id(String(node.get_path()))
+				origins[origin_id] = node
+				client.set_origin_transform(origin_id, node.global_transform.origin, Quat(node.global_transform.basis))
 		uses_origins = origins.size() > 0
 		if not origins.has(current_id):
 			current = null

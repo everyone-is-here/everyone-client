@@ -14,6 +14,7 @@ use crate::events::{Event, EventQueue};
 use crate::local::LocalState;
 use crate::network;
 use crate::settings::Settings;
+use crate::spatial::{quaternion_multiply, rotate_vector};
 #[cfg(feature = "audio")]
 use crate::voice;
 
@@ -67,7 +68,47 @@ pub struct PlayerRender {
 #[derive(Clone)]
 pub struct NoteRender {
     pub position: Vector3,
+    pub origin: i32,
     pub text: String,
+}
+
+#[derive(Clone, Copy)]
+pub struct OriginTransform {
+    pub position: [f32; 3],
+    pub rotation: [f32; 4],
+}
+
+impl OriginTransform {
+    pub const IDENTITY: Self = Self {
+        position: [0.0; 3],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+    };
+
+    pub fn local_to_world(&self, position: [f32; 3], rotation: [f32; 4]) -> ([f32; 3], [f32; 4]) {
+        let offset = rotate_vector(self.rotation, position);
+        (
+            [
+                self.position[0] + offset[0],
+                self.position[1] + offset[1],
+                self.position[2] + offset[2],
+            ],
+            quaternion_multiply(self.rotation, rotation),
+        )
+    }
+
+    pub fn world_to_local(&self, position: [f32; 3], rotation: [f32; 4]) -> ([f32; 3], [f32; 4]) {
+        let [x, y, z, w] = self.rotation;
+        let inverse = [-x, -y, -z, w];
+        let offset = rotate_vector(
+            inverse,
+            [
+                position[0] - self.position[0],
+                position[1] - self.position[1],
+                position[2] - self.position[2],
+            ],
+        );
+        (offset, quaternion_multiply(inverse, rotation))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -116,6 +157,7 @@ pub struct Client {
     pub local_has_pet: AtomicBool,
     pub notes: Mutex<Vec<NoteRender>>,
     pub collectibles: Mutex<HashMap<i32, CollectibleRender>>,
+    pub origins: Mutex<HashMap<i32, OriginTransform>>,
     pub chat: Mutex<VecDeque<ChatRender>>,
     pub render_clock: Mutex<Instant>,
     pub(crate) debug: Mutex<DebugState>,
@@ -153,6 +195,7 @@ impl Client {
             local_has_pet: AtomicBool::new(false),
             notes: Mutex::new(Vec::new()),
             collectibles: Mutex::new(HashMap::new()),
+            origins: Mutex::new(HashMap::new()),
             chat: Mutex::new(VecDeque::new()),
             render_clock: Mutex::new(Instant::now()),
             debug: Mutex::new(DebugState::new()),
@@ -319,7 +362,7 @@ impl Client {
             .collect()
     }
 
-    pub fn add_note(&self, position: Vector3, text: String) {
+    pub fn add_note(&self, position: Vector3, origin: i32, text: String) {
         let mut notes = self
             .notes
             .lock()
@@ -327,7 +370,11 @@ impl Client {
         if notes.len() >= MAX_NOTES {
             notes.remove(0);
         }
-        notes.push(NoteRender { position, text });
+        notes.push(NoteRender {
+            position,
+            origin,
+            text,
+        });
     }
 
     pub fn set_collectible(&self, id: i32, position: Vector3, origin: i32) {
@@ -367,6 +414,34 @@ impl Client {
             .values()
             .copied()
             .collect()
+    }
+
+    pub fn set_origin_transform(&self, id: i32, position: Vector3, rotation: Quaternion) {
+        self.origins
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                id,
+                OriginTransform {
+                    position: [position.x, position.y, position.z],
+                    rotation: [rotation.x, rotation.y, rotation.z, rotation.w],
+                },
+            );
+    }
+
+    pub fn clear_origins(&self) {
+        self.origins
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
+    pub fn origin_transform(&self, id: i32) -> Option<OriginTransform> {
+        self.origins
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .copied()
     }
 
     pub fn clear_notes(&self) {

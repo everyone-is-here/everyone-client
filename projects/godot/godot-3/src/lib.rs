@@ -739,8 +739,10 @@ const METHOD_RENDER_FRAME: usize = 9;
 const METHOD_LOAD_SETTINGS: usize = 10;
 const METHOD_UNITS_PER_METER: usize = 11;
 const METHOD_ORIGIN_ID: usize = 12;
+const METHOD_SET_ORIGIN_TRANSFORM: usize = 13;
+const METHOD_CLEAR_ORIGINS: usize = 14;
 
-const METHODS: [&str; 13] = [
+const METHODS: [&str; 15] = [
     "start",
     "stop",
     "set_engine_space",
@@ -754,6 +756,8 @@ const METHODS: [&str; 13] = [
     "load_settings",
     "units_per_meter",
     "origin_id",
+    "set_origin_transform",
+    "clear_origins",
 ];
 
 extern "C" fn create_instance(_instance: *mut c_void, _method_data: *mut c_void) -> *mut c_void {
@@ -920,6 +924,32 @@ unsafe extern "C" fn method_invoke(
             }
             METHOD_ORIGIN_ID => {
                 ret = make_int(i64::from(everyone_library::origin_id(&read_string(arg(0)))));
+            }
+            METHOD_SET_ORIGIN_TRANSFORM => {
+                if let Some(client) = &instance.client {
+                    let position = read_vector3(arg(1));
+                    let rotation = read_quat(arg(2));
+                    let inv = 1.0 / client.local.units_per_meter();
+                    client.set_origin_transform(
+                        read_int(arg(0)) as i32,
+                        everyone_library::ProtocolVector3 {
+                            x: position.x * inv,
+                            y: position.y * inv,
+                            z: position.z * inv,
+                        },
+                        everyone_library::ProtocolQuaternion {
+                            x: rotation.x,
+                            y: rotation.y,
+                            z: rotation.z,
+                            w: rotation.w,
+                        },
+                    );
+                }
+            }
+            METHOD_CLEAR_ORIGINS => {
+                if let Some(client) = &instance.client {
+                    client.clear_origins();
+                }
             }
             _ => {}
         }

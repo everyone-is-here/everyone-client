@@ -22,7 +22,7 @@ use std::ffi::{CStr, c_char};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, OnceLock};
 
-pub use client::{Client, PetRender, Status, SystemMessageKind};
+pub use client::{Client, OriginTransform, PetRender, Status, SystemMessageKind};
 pub use config::Config;
 pub use events::{
     Event, EventQueue, KIND_COLLECTIBLE_NEARBY, KIND_CONNECTED, KIND_DISCONNECTED, KIND_NOTE,
@@ -313,6 +313,49 @@ pub extern "C" fn everyone_library_origin_id(path: *const c_char) -> i32 {
         c_string(path).map_or(0, |path| local::origin_id(&path))
     }))
     .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn everyone_library_set_origin_transform(
+    id: i32,
+    position_x: f32,
+    position_y: f32,
+    position_z: f32,
+    rotation_x: f32,
+    rotation_y: f32,
+    rotation_z: f32,
+    rotation_w: f32,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let Some(client) = CLIENT.get() else {
+            return;
+        };
+        let inv = 1.0 / client.local.units_per_meter();
+        client.set_origin_transform(
+            id,
+            Vector3 {
+                x: position_x * inv,
+                y: position_y * inv,
+                z: position_z * inv,
+            },
+            Quaternion {
+                x: rotation_x,
+                y: rotation_y,
+                z: rotation_z,
+                w: rotation_w,
+            },
+        );
+    }));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn everyone_library_clear_origins() {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if let Some(client) = CLIENT.get() {
+            client.clear_origins();
+        }
+    }));
 }
 
 pub const SEARCH_LOCAL_PLAYER: i32 = 0;

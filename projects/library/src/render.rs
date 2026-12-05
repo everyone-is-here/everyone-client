@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
-use crate::client::{Client, PetRender, SystemMessageKind};
-use crate::spatial::Transform;
+use crate::client::{Client, OriginTransform, PetRender, SystemMessageKind};
+use crate::spatial::{Transform, quaternion_multiply, rotate_vector};
 
 const SMOOTH_TIME: f32 = 0.2;
 const IDLE_TIMEOUT: f32 = 1.0;
@@ -242,23 +242,34 @@ pub fn frame(client: &Client) -> Frame {
             [position.x, position.y, position.z]
         });
 
+    let local_origin = client.local.origin();
+    let local_transform = client
+        .origin_transform(local_origin)
+        .unwrap_or(OriginTransform::IDENTITY);
+
     let notes = client
         .notes()
         .into_iter()
         .map(|note| {
-            let position = [note.position.x, note.position.y, note.position.z];
-            let offset_position = [
-                position[0] + note_offset[0] * inv_units,
-                position[1] + note_offset[1] * inv_units,
-                position[2] + note_offset[2] * inv_units,
-            ];
-            let dx = offset_position[0] - listener_position[0];
-            let dy = offset_position[1] - listener_position[1];
-            let dz = offset_position[2] - listener_position[2];
+            let note_transform = client
+                .origin_transform(note.origin)
+                .unwrap_or(OriginTransform::IDENTITY);
+            let (world_position, world_rotation) = note_transform.local_to_world(
+                [note.position.x, note.position.y, note.position.z],
+                [0.0, 0.0, 0.0, 1.0],
+            );
+            let (mut position, rotation) =
+                local_transform.world_to_local(world_position, world_rotation);
+            position[0] += note_offset[0] * inv_units;
+            position[1] += note_offset[1] * inv_units;
+            position[2] += note_offset[2] * inv_units;
+            let dx = position[0] - listener_position[0];
+            let dy = position[1] - listener_position[1];
+            let dz = position[2] - listener_position[2];
             let distance = (dx * dx + dy * dy + dz * dz).sqrt();
             FrameNote {
-                position: offset_position,
-                rotation: euler_to_quaternion(note_euler),
+                position,
+                rotation: quaternion_multiply(rotation, euler_to_quaternion(note_euler)),
                 text: note.text,
                 revealed: distance < NOTE_REVEAL_DISTANCE,
             }
@@ -375,35 +386,6 @@ fn apply_offset(
         offset_position(position, rotation, offset, inv_units),
         quaternion_multiply(rotation, euler_to_quaternion(euler)),
     )
-}
-
-fn quaternion_multiply(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    [
-        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
-        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
-        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
-        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
-    ]
-}
-
-fn rotate_vector(rotation: [f32; 4], vector: [f32; 3]) -> [f32; 3] {
-    let [x, y, z, w] = rotation;
-    let u = [x, y, z];
-    let uv = cross(u, vector);
-    let uuv = cross(u, uv);
-    [
-        vector[0] + 2.0 * (w * uv[0] + uuv[0]),
-        vector[1] + 2.0 * (w * uv[1] + uuv[1]),
-        vector[2] + 2.0 * (w * uv[2] + uuv[2]),
-    ]
-}
-
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
 }
 
 pub(crate) fn euler_to_quaternion(euler: [f32; 3]) -> [f32; 4] {

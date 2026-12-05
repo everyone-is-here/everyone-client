@@ -4,9 +4,27 @@ use std::sync::{Arc, OnceLock};
 
 use everyone_protocol::message_types::EveryoneCommand;
 
-use crate::client::{Client, SystemMessageKind};
+use crate::client::{Client, OriginTransform, SystemMessageKind};
 
 const OVERLAY_LOG_FILE: &str = "everyone-overlay.log";
+
+fn to_local(
+    client: &Client,
+    local_origin: i32,
+    local_transform: OriginTransform,
+    origin: i32,
+    position: [f32; 3],
+    rotation: [f32; 4],
+) -> ([f32; 3], [f32; 4]) {
+    if origin == local_origin {
+        return (position, rotation);
+    }
+    let transform = client
+        .origin_transform(origin)
+        .unwrap_or(OriginTransform::IDENTITY);
+    let (world_position, world_rotation) = transform.local_to_world(position, rotation);
+    local_transform.world_to_local(world_position, world_rotation)
+}
 
 // The mod's launcher cannot easily pass env vars, so the overlay log path is
 // derived from the client's own log path and handed to the bridge at start.
@@ -315,18 +333,26 @@ unsafe extern "C" fn get_frame(
 
     if !collectible_positions.is_null() && !collectible_count.is_null() && max_collectibles > 0 {
         let local_origin = client.local.origin();
+        let local_transform = client
+            .origin_transform(local_origin)
+            .unwrap_or(OriginTransform::IDENTITY);
         let mut collectible_total = 0usize;
         for collectible in &frame.collectibles {
             if collectible_total >= max_collectibles as usize {
                 break;
             }
-            if collectible.origin != local_origin {
-                continue;
-            }
 
+            let (position, _) = to_local(
+                client,
+                local_origin,
+                local_transform,
+                collectible.origin,
+                collectible.position,
+                [0.0, 0.0, 0.0, 1.0],
+            );
             write3(
                 unsafe { collectible_positions.add(collectible_total * 3) },
-                collectible.position,
+                position,
             );
             collectible_total += 1;
         }
@@ -444,21 +470,33 @@ unsafe extern "C" fn get_frame(
     let mut count = 0usize;
     if frame.camera.is_some() {
         let local_origin = client.local.origin();
+        let local_transform = client
+            .origin_transform(local_origin)
+            .unwrap_or(OriginTransform::IDENTITY);
         for player in &frame.players {
             if count >= max_players as usize {
                 break;
             }
 
-            // Overlay projection works in the local origin's space, so players
-            // tracked against other origins can't be placed on screen.
-            // Mod-rendered clients parent each player under its own origin
-            // instead, so they don't need this filter.
-            if player.origin != local_origin {
-                continue;
-            }
+            let (position, rotation) = to_local(
+                client,
+                local_origin,
+                local_transform,
+                player.origin,
+                player.position,
+                player.rotation,
+            );
+            let (pet_position, pet_rotation) = to_local(
+                client,
+                local_origin,
+                local_transform,
+                player.origin,
+                player.pet_position,
+                player.pet_rotation,
+            );
 
-            write3(unsafe { players.add(count * 3) }, player.position);
-            write4(unsafe { player_rotations.add(count * 4) }, player.rotation);
+            write3(unsafe { players.add(count * 3) }, position);
+            write4(unsafe { player_rotations.add(count * 4) }, rotation);
             for (axis, sign) in player.scale_signs.iter().enumerate() {
                 unsafe { *player_scale_signs.add(count * 3 + axis) = *sign };
             }
@@ -469,8 +507,8 @@ unsafe extern "C" fn get_frame(
             let length = crate::copy_string(&player.name, name_slice) as usize;
             unsafe { *name_out.add(length) = 0 };
 
-            write3(unsafe { pet_positions.add(count * 3) }, player.pet_position);
-            write4(unsafe { pet_rotations.add(count * 4) }, player.pet_rotation);
+            write3(unsafe { pet_positions.add(count * 3) }, pet_position);
+            write4(unsafe { pet_rotations.add(count * 4) }, pet_rotation);
             unsafe { *has_pet.add(count) = i32::from(player.has_pet) };
 
             count += 1;

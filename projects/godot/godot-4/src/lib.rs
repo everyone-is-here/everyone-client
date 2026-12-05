@@ -162,6 +162,35 @@ impl EveryoneClient {
     }
 
     #[func]
+    fn set_origin_transform(&self, id: i32, position: Vector3, rotation: Quaternion) {
+        let Some(client) = &self.client else {
+            return;
+        };
+        let inv = 1.0 / client.local.units_per_meter();
+        client.set_origin_transform(
+            id,
+            ProtocolVector3 {
+                x: position.x * inv,
+                y: position.y * inv,
+                z: position.z * inv,
+            },
+            ProtocolQuaternion {
+                x: rotation.x,
+                y: rotation.y,
+                z: rotation.z,
+                w: rotation.w,
+            },
+        );
+    }
+
+    #[func]
+    fn clear_origins(&self) {
+        if let Some(client) = &self.client {
+            client.clear_origins();
+        }
+    }
+
+    #[func]
     fn render_frame(&mut self) -> VarDictionary {
         let mut dict = VarDictionary::new();
         let Some(client) = &self.client else {

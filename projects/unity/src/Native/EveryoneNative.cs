@@ -115,6 +115,11 @@ namespace EveryoneClient.Native
         private delegate int RenderingSettingsDelegate(IntPtr outSettings);
         private delegate float UnitsPerMeterDelegate();
         private delegate int OriginIdDelegate(IntPtr path);
+        private delegate void SetOriginTransformDelegate(
+            int id,
+            float positionX, float positionY, float positionZ,
+            float rotationX, float rotationY, float rotationZ, float rotationW);
+        private delegate void ClearOriginsDelegate();
         private delegate void SetEngineSpaceDelegate(
             float unitsPerMeter,
             float rightX, float rightY, float rightZ,
@@ -149,6 +154,8 @@ namespace EveryoneClient.Native
         private static RenderingSettingsDelegate _renderingSettings;
         private static UnitsPerMeterDelegate _unitsPerMeter;
         private static OriginIdDelegate _originId;
+        private static SetOriginTransformDelegate _setOriginTransform;
+        private static ClearOriginsDelegate _clearOrigins;
         private static SetEngineSpaceDelegate _setEngineSpace;
         private static SetPlayerPoseDelegate _setPlayerPose;
         private static SetCameraDelegate _setCamera;
@@ -184,6 +191,8 @@ namespace EveryoneClient.Native
             _renderingSettings = GetExport<RenderingSettingsDelegate>("everyone_library_rendering_settings");
             _unitsPerMeter = GetExport<UnitsPerMeterDelegate>("everyone_library_units_per_meter");
             _originId = GetExport<OriginIdDelegate>("everyone_library_origin_id");
+            _setOriginTransform = GetExport<SetOriginTransformDelegate>("everyone_library_set_origin_transform");
+            _clearOrigins = GetExport<ClearOriginsDelegate>("everyone_library_clear_origins");
             _setEngineSpace = GetExport<SetEngineSpaceDelegate>("everyone_library_set_engine_space");
             _setPlayerPose = GetExport<SetPlayerPoseDelegate>("everyone_library_set_player_pose");
             _setCamera = GetExport<SetCameraDelegate>("everyone_library_set_camera");
@@ -415,6 +424,19 @@ namespace EveryoneClient.Native
             {
                 return _originId(pathPtr.Pointer);
             }
+        }
+
+        public static void SetOriginTransform(int id, UnityEngine.Vector3 position, UnityEngine.Quaternion rotation)
+        {
+            _setOriginTransform?.Invoke(
+                id,
+                position.x, position.y, position.z,
+                rotation.x, rotation.y, rotation.z, rotation.w);
+        }
+
+        public static void ClearOrigins()
+        {
+            _clearOrigins?.Invoke();
         }
 
         public static GameSettings.SearchQuery[] GetSearchQueries(int kind, bool include)

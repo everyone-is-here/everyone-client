@@ -84,6 +84,8 @@ if not helpers_ok then
   UEHelpers = nil
 end
 
+local ORIGIN_CHECK_INTERVAL = 3.0
+
 local state = {
   controller = nil,
   camera_manager = nil,
@@ -93,6 +95,9 @@ local state = {
   level = nil,
   scene = nil,
   scene_sent = false,
+  origins = {},
+  current_origin = 0,
+  origin_check_time = 0,
   errors = {},
 }
 
@@ -147,6 +152,112 @@ local function quaternion(rotation)
     z = cr * cp * sy - sr * sp * cy,
     w = cr * cp * cy + sr * sp * sy,
   }
+end
+
+local function quat_multiply(a, b)
+  return {
+    x = a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y = a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z = a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+    w = a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+  }
+end
+
+local function quat_inverse(q)
+  return { x = -q.x, y = -q.y, z = -q.z, w = q.w }
+end
+
+local function rotate(q, v)
+  local uvx = q.y * v.z - q.z * v.y
+  local uvy = q.z * v.x - q.x * v.z
+  local uvz = q.x * v.y - q.y * v.x
+  local uuvx = q.y * uvz - q.z * uvy
+  local uuvy = q.z * uvx - q.x * uvz
+  local uuvz = q.x * uvy - q.y * uvx
+  return {
+    x = v.x + 2.0 * (q.w * uvx + uuvx),
+    y = v.y + 2.0 * (q.w * uvy + uuvy),
+    z = v.z + 2.0 * (q.w * uvz + uuvz),
+  }
+end
+
+local function closest_origin(position)
+  local closest_id = 0
+  local closest_distance = nil
+  for origin_id, origin in pairs(state.origins) do
+    local dx = origin.position.X - position.X
+    local dy = origin.position.Y - position.Y
+    local dz = origin.position.Z - position.Z
+    local distance = dx * dx + dy * dy + dz * dz
+    if closest_distance == nil or distance < closest_distance then
+      closest_id = origin_id
+      closest_distance = distance
+    end
+  end
+  return closest_id
+end
+
+local function to_origin_space(position, rotation)
+  local origin = state.origins[state.current_origin]
+  if not origin then
+    return { x = position.X, y = position.Y, z = position.Z }, rotation
+  end
+  local inverse = quat_inverse(origin.rotation)
+  local local_position = rotate(inverse, {
+    x = position.X - origin.position.X,
+    y = position.Y - origin.position.Y,
+    z = position.Z - origin.position.Z,
+  })
+  return local_position, quat_multiply(inverse, rotation)
+end
+
+local function refresh_origins()
+  everyone.clear_origins()
+  state.origins = {}
+  state.current_origin = 0
+
+  if type(FindAllOf) ~= "function" then
+    log_once("origins", "FindAllOf unavailable; origin discovery disabled")
+    return
+  end
+
+  local actors_ok, actors = pcall(FindAllOf, "Actor")
+  if not actors_ok or not actors then
+    log_once("origins", "failed to list actors: %s", tostring(actors))
+    return
+  end
+
+  for _, actor in ipairs(actors) do
+    if actor and actor:IsValid() then
+      local tagged_ok, tagged = pcall(function()
+        return actor:ActorHasTag("everyone_origin")
+      end)
+      if not tagged_ok then
+        log_once("origin_tag", "ActorHasTag failed: %s", tostring(tagged))
+        return
+      end
+      if tagged then
+        local path_ok, path = pcall(function()
+          return actor:GetFullName()
+        end)
+        if path_ok and path then
+          if type(path) ~= "string" then
+            path = path:ToString()
+          end
+          local origin_id = everyone.origin_id(path)
+          local location = actor:K2_GetActorLocation()
+          local rotation = quaternion(actor:K2_GetActorRotation())
+          everyone.set_origin_transform(origin_id, location.X, location.Y,
+                                        location.Z, rotation.x, rotation.y,
+                                        rotation.z, rotation.w)
+          state.origins[origin_id] = {
+            position = location,
+            rotation = rotation,
+          }
+        end
+      end
+    end
+  end
 end
 
 local function fnv1a(text)
@@ -215,8 +326,12 @@ local function update_player(pc)
   local location = pawn:K2_GetActorLocation()
   local rotation = pawn:K2_GetActorRotation()
   local quat = quaternion(rotation)
-  everyone.set_player_pose(location.X, location.Y, location.Z, quat.x, quat.y,
-                           quat.z, quat.w)
+  state.current_origin = closest_origin(location)
+  local local_position, local_rotation = to_origin_space(location, quat)
+  everyone.set_player_pose(local_position.x, local_position.y,
+                           local_position.z, local_rotation.x,
+                           local_rotation.y, local_rotation.z,
+                           local_rotation.w)
 
   local scale = pawn:GetActorScale3D()
   local scale_signs = {
@@ -235,6 +350,7 @@ local function update_player(pc)
     state.level = nil
     state.scene = nil
     state.scene_sent = false
+    state.origin_check_time = 0
   end
 
   if state.level == nil then
@@ -247,8 +363,9 @@ local function update_player(pc)
   end
 
   if state.scene then
-    everyone.set_local_scene(state.scene, 0, scale_signs[1] > 0,
-                             scale_signs[2] > 0, scale_signs[3] > 0)
+    everyone.set_local_scene(state.scene, state.current_origin,
+                             scale_signs[1] > 0, scale_signs[2] > 0,
+                             scale_signs[3] > 0)
     state.scene_sent = true
   end
 end
@@ -262,15 +379,27 @@ local function update_camera(pc)
   local location = camera:GetCameraLocation()
   local rotation = camera:GetCameraRotation()
   local quat = quaternion(rotation)
+  local local_position, local_rotation = to_origin_space(location, quat)
   local fov = math.rad(camera:GetFOVAngle())
-  everyone.set_camera(location.X, location.Y, location.Z, quat.x, quat.y,
-                      quat.z, quat.w, 0, 0, fov)
+  everyone.set_camera(local_position.x, local_position.y, local_position.z,
+                      local_rotation.x, local_rotation.y, local_rotation.z,
+                      local_rotation.w, 0, 0, fov)
 end
 
 local function tick()
   local pc = controller()
   if not pc then
     return
+  end
+
+  local now = os.clock()
+  if now - state.origin_check_time > ORIGIN_CHECK_INTERVAL then
+    state.origin_check_time = now
+    local origins_ok, origins_error = pcall(refresh_origins)
+    if not origins_ok then
+      log_once("origins", "origin refresh failed: %s",
+               tostring(origins_error))
+    end
   end
 
   local player_ok, player_error = pcall(update_player, pc)

@@ -245,7 +245,7 @@ fn dispatch(
             } else {
                 format!("{}: {}", payload.player_name, payload.text)
             };
-            client.add_note(payload.position, text);
+            client.add_note(payload.position, payload.origin, text);
             client
                 .events
                 .push(Event::note(payload.position, payload.origin));
