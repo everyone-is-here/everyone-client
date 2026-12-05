@@ -108,6 +108,7 @@ local state = {
   origin_check_time = -ORIGIN_CHECK_INTERVAL,
   local_player = nil,
   main_camera = nil,
+  search_configured = nil,
   errors = {},
 }
 
@@ -363,16 +364,11 @@ local function refresh_origins()
   state.origins = {}
   state.current_origin = 0
 
-  local found = {}
-  if #object_queries(SEARCH_ORIGIN, true) > 0 then
-    found = search_objects(SEARCH_ORIGIN)
-  else
-    for _, actor in ipairs(state.actors) do
-      if actor:IsValid() and actor_has_tag(actor, "everyone_origin") then
-        found[#found + 1] = actor
-      end
-    end
+  if #object_queries(SEARCH_ORIGIN, true) == 0 then
+    return
   end
+
+  local found = search_objects(SEARCH_ORIGIN)
 
   for _, actor in ipairs(found) do
     local path_ok, path = pcall(function()
@@ -545,26 +541,34 @@ local function tick()
     return
   end
 
-  local now = os.clock()
-  if not state.searched or now - state.search_check_time > OBJECT_CHECK_INTERVAL then
-    state.search_check_time = now
-    local actors_ok, actors_error = pcall(refresh_actors)
-    if not actors_ok then
-      log_once("actors", "actor refresh failed: %s", tostring(actors_error))
-    end
-    local search_ok, search_error = pcall(refresh_searches)
-    if not search_ok then
-      log_once("search", "object search failed: %s", tostring(search_error))
-    end
-    state.searched = true
+  if state.search_configured == nil then
+    state.search_configured = #object_queries(SEARCH_LOCAL_PLAYER, true) > 0
+        or #object_queries(SEARCH_MAIN_CAMERA, true) > 0
+        or #object_queries(SEARCH_ORIGIN, true) > 0
   end
 
-  if now - state.origin_check_time > ORIGIN_CHECK_INTERVAL then
-    state.origin_check_time = now
-    local origins_ok, origins_error = pcall(refresh_origins)
-    if not origins_ok then
-      log_once("origins", "origin refresh failed: %s",
-               tostring(origins_error))
+  local now = os.clock()
+  if state.search_configured then
+    if not state.searched or now - state.search_check_time > OBJECT_CHECK_INTERVAL then
+      state.search_check_time = now
+      local actors_ok, actors_error = pcall(refresh_actors)
+      if not actors_ok then
+        log_once("actors", "actor refresh failed: %s", tostring(actors_error))
+      end
+      local search_ok, search_error = pcall(refresh_searches)
+      if not search_ok then
+        log_once("search", "object search failed: %s", tostring(search_error))
+      end
+      state.searched = true
+    end
+
+    if now - state.origin_check_time > ORIGIN_CHECK_INTERVAL then
+      state.origin_check_time = now
+      local origins_ok, origins_error = pcall(refresh_origins)
+      if not origins_ok then
+        log_once("origins", "origin refresh failed: %s",
+                 tostring(origins_error))
+      end
     end
   end
 
