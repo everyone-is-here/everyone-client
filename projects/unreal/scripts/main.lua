@@ -105,7 +105,7 @@ local state = {
   actors = {},
   searched = false,
   search_check_time = 0,
-  origin_check_time = 0,
+  origin_check_time = -ORIGIN_CHECK_INTERVAL,
   local_player = nil,
   main_camera = nil,
   errors = {},
@@ -491,7 +491,7 @@ local function update_player(pc)
     state.level = nil
     state.scene = nil
     state.scene_sent = false
-    state.origin_check_time = 0
+    state.origin_check_time = -ORIGIN_CHECK_INTERVAL
   end
 
   if state.level == nil then

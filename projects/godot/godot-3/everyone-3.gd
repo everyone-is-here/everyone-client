@@ -41,7 +41,7 @@ var _is_2d := false
 var _primary_material: SpatialMaterial
 var _secondary_material: SpatialMaterial
 var _origin_manager: OriginManager
-var _origin_check_time := 0.0
+var _origin_check_time := ORIGIN_CHECK_INTERVAL
 var _last_scene := 0
 
 func _ready() -> void:
