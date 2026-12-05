@@ -719,7 +719,6 @@ class OriginManager:
 	const SEARCH_ORIGIN := 2
 
 	var ctx: Node
-	var tree: SceneTree
 	var client: Object
 	var origins := {}
 	var current_id := 0
@@ -728,7 +727,6 @@ class OriginManager:
 
 	func _init(context: Node, native_client: Object) -> void:
 		ctx = context
-		tree = context.get_tree()
 		client = native_client
 
 	func refresh() -> void:
@@ -737,8 +735,6 @@ class OriginManager:
 		var found := []
 		if client.object_search_count(SEARCH_ORIGIN, true) > 0:
 			found = ctx._find_objects(SEARCH_ORIGIN)
-		else:
-			found = tree.get_nodes_in_group("everyone_origin")
 		for node in found:
 			if node is Node3D:
 				var origin_id: int = client.origin_id(String(node.get_path()))
