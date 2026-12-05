@@ -85,6 +85,11 @@ if not helpers_ok then
 end
 
 local ORIGIN_CHECK_INTERVAL = 3.0
+local OBJECT_CHECK_INTERVAL = 1.0
+
+local SEARCH_LOCAL_PLAYER = 0
+local SEARCH_MAIN_CAMERA = 1
+local SEARCH_ORIGIN = 2
 
 local state = {
   controller = nil,
@@ -97,7 +102,12 @@ local state = {
   scene_sent = false,
   origins = {},
   current_origin = 0,
+  actors = {},
+  searched = false,
+  search_check_time = 0,
   origin_check_time = 0,
+  local_player = nil,
+  main_camera = nil,
   errors = {},
 }
 
@@ -211,51 +221,177 @@ local function to_origin_space(position, rotation)
   return local_position, quat_multiply(inverse, rotation)
 end
 
+local function object_queries(kind, include)
+  local result = {}
+  local flag = include and 1 or 0
+  local count = everyone.object_search_count(kind, flag)
+  for index = 0, count - 1 do
+    local query = everyone.object_search_query(kind, flag, index)
+    if query then
+      result[#result + 1] = query
+    end
+  end
+  return result
+end
+
+local function class_name_of(actor)
+  local class_ok, actor_class = pcall(function()
+    return actor:GetClass()
+  end)
+  if not class_ok or not actor_class then
+    return ""
+  end
+  local name_ok, name = pcall(function()
+    return actor_class:GetName()
+  end)
+  if not name_ok or not name then
+    return ""
+  end
+  if type(name) ~= "string" then
+    name = name:ToString()
+  end
+  return name
+end
+
+local function object_name_of(actor)
+  local ok, name = pcall(function()
+    return actor:GetName()
+  end)
+  if not ok or not name then
+    return ""
+  end
+  if type(name) ~= "string" then
+    name = name:ToString()
+  end
+  return name
+end
+
+local function actor_has_tag(actor, tag)
+  local ok, result = pcall(function()
+    return actor:ActorHasTag(tag)
+  end)
+  if not ok then
+    log_once("actor_tag", "ActorHasTag failed: %s", tostring(result))
+    return false
+  end
+  return result == true
+end
+
+local function actor_is_class(actor, component)
+  if class_name_of(actor) == component then
+    return true
+  end
+  local ok, result = pcall(function()
+    return actor:IsA(component)
+  end)
+  return ok and result == true
+end
+
+local function actor_matches(actor, query)
+  if query.component ~= "" and not actor_is_class(actor, query.component) then
+    return false
+  end
+  if query.tag ~= "" and not actor_has_tag(actor, query.tag) then
+    return false
+  end
+  if query.object_name ~= ""
+      and object_name_of(actor):lower() ~= query.object_name:lower() then
+    return false
+  end
+  return true
+end
+
+local function actor_excluded(actor, exclude)
+  for _, query in ipairs(exclude) do
+    if query.component ~= "" and actor_is_class(actor, query.component) then
+      return true
+    end
+    if query.tag ~= "" and actor_has_tag(actor, query.tag) then
+      return true
+    end
+    if query.object_name ~= ""
+        and object_name_of(actor):lower() == query.object_name:lower() then
+      return true
+    end
+  end
+  return false
+end
+
+local function search_objects(kind)
+  local result = {}
+  local include = object_queries(kind, true)
+  if #include == 0 then
+    return result
+  end
+  local exclude = object_queries(kind, false)
+  for _, query in ipairs(include) do
+    for _, actor in ipairs(state.actors) do
+      if actor:IsValid() and actor_matches(actor, query)
+          and not actor_excluded(actor, exclude) then
+        result[#result + 1] = actor
+      end
+    end
+  end
+  return result
+end
+
+local function search_one(kind)
+  local objects = search_objects(kind)
+  return objects[1]
+end
+
+local function refresh_actors()
+  if type(FindAllOf) ~= "function" then
+    log_once("actors", "FindAllOf unavailable; object search disabled")
+    return
+  end
+  local ok, actors = pcall(FindAllOf, "Actor")
+  if not ok or not actors then
+    log_once("actors", "failed to list actors: %s", tostring(actors))
+    return
+  end
+  state.actors = actors
+end
+
+local function refresh_searches()
+  state.local_player = search_one(SEARCH_LOCAL_PLAYER)
+  state.main_camera = search_one(SEARCH_MAIN_CAMERA)
+end
+
 local function refresh_origins()
   everyone.clear_origins()
   state.origins = {}
   state.current_origin = 0
 
-  if type(FindAllOf) ~= "function" then
-    log_once("origins", "FindAllOf unavailable; origin discovery disabled")
-    return
+  local found = {}
+  if #object_queries(SEARCH_ORIGIN, true) > 0 then
+    found = search_objects(SEARCH_ORIGIN)
+  else
+    for _, actor in ipairs(state.actors) do
+      if actor:IsValid() and actor_has_tag(actor, "everyone_origin") then
+        found[#found + 1] = actor
+      end
+    end
   end
 
-  local actors_ok, actors = pcall(FindAllOf, "Actor")
-  if not actors_ok or not actors then
-    log_once("origins", "failed to list actors: %s", tostring(actors))
-    return
-  end
-
-  for _, actor in ipairs(actors) do
-    if actor and actor:IsValid() then
-      local tagged_ok, tagged = pcall(function()
-        return actor:ActorHasTag("everyone_origin")
-      end)
-      if not tagged_ok then
-        log_once("origin_tag", "ActorHasTag failed: %s", tostring(tagged))
-        return
+  for _, actor in ipairs(found) do
+    local path_ok, path = pcall(function()
+      return actor:GetFullName()
+    end)
+    if path_ok and path then
+      if type(path) ~= "string" then
+        path = path:ToString()
       end
-      if tagged then
-        local path_ok, path = pcall(function()
-          return actor:GetFullName()
-        end)
-        if path_ok and path then
-          if type(path) ~= "string" then
-            path = path:ToString()
-          end
-          local origin_id = everyone.origin_id(path)
-          local location = actor:K2_GetActorLocation()
-          local rotation = quaternion(actor:K2_GetActorRotation())
-          everyone.set_origin_transform(origin_id, location.X, location.Y,
-                                        location.Z, rotation.x, rotation.y,
-                                        rotation.z, rotation.w)
-          state.origins[origin_id] = {
-            position = location,
-            rotation = rotation,
-          }
-        end
-      end
+      local origin_id = everyone.origin_id(path)
+      local location = actor:K2_GetActorLocation()
+      local rotation = quaternion(actor:K2_GetActorRotation())
+      everyone.set_origin_transform(origin_id, location.X, location.Y,
+                                    location.Z, rotation.x, rotation.y,
+                                    rotation.z, rotation.w)
+      state.origins[origin_id] = {
+        position = location,
+        rotation = rotation,
+      }
     end
   end
 end
@@ -323,8 +459,13 @@ local function update_player(pc)
     return
   end
 
-  local location = pawn:K2_GetActorLocation()
-  local rotation = pawn:K2_GetActorRotation()
+  local player_actor = state.local_player
+  if not player_actor or not player_actor:IsValid() then
+    player_actor = pawn
+  end
+
+  local location = player_actor:K2_GetActorLocation()
+  local rotation = player_actor:K2_GetActorRotation()
   local quat = quaternion(rotation)
   state.current_origin = closest_origin(location)
   local local_position, local_rotation = to_origin_space(location, quat)
@@ -333,7 +474,7 @@ local function update_player(pc)
                            local_rotation.y, local_rotation.z,
                            local_rotation.w)
 
-  local scale = pawn:GetActorScale3D()
+  local scale = player_actor:GetActorScale3D()
   local scale_signs = {
     scale.Y < 0 and -1 or 1,
     scale.Z < 0 and -1 or 1,
@@ -371,7 +512,19 @@ local function update_player(pc)
 end
 
 local function update_camera(pc)
-  local camera = camera_manager()
+  local configured = state.main_camera
+  local camera = nil
+  if configured and configured:IsValid() then
+    local ok = pcall(function()
+      return configured:GetCameraLocation()
+    end)
+    if ok then
+      camera = configured
+    end
+  end
+  if not camera then
+    camera = camera_manager()
+  end
   if not camera then
     return
   end
@@ -393,6 +546,19 @@ local function tick()
   end
 
   local now = os.clock()
+  if not state.searched or now - state.search_check_time > OBJECT_CHECK_INTERVAL then
+    state.search_check_time = now
+    local actors_ok, actors_error = pcall(refresh_actors)
+    if not actors_ok then
+      log_once("actors", "actor refresh failed: %s", tostring(actors_error))
+    end
+    local search_ok, search_error = pcall(refresh_searches)
+    if not search_ok then
+      log_once("search", "object search failed: %s", tostring(search_error))
+    end
+    state.searched = true
+  end
+
   if now - state.origin_check_time > ORIGIN_CHECK_INTERVAL then
     state.origin_check_time = now
     local origins_ok, origins_error = pcall(refresh_origins)

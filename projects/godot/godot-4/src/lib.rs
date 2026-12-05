@@ -310,6 +310,52 @@ impl EveryoneClient {
     }
 
     #[func]
+    fn object_search_count(&self, kind: i32, include: bool) -> i32 {
+        let Some(client) = &self.client else {
+            return 0;
+        };
+        let search = match kind {
+            0 => &client.settings.local_player,
+            1 => &client.settings.main_camera,
+            2 => &client.settings.origin,
+            _ => return 0,
+        };
+        let queries = if include {
+            &search.include
+        } else {
+            &search.exclude
+        };
+        queries.len() as i32
+    }
+
+    #[func]
+    fn object_search_query(&self, kind: i32, include: bool, index: i32) -> VarDictionary {
+        let mut dict = VarDictionary::new();
+        let Some(client) = &self.client else {
+            return dict;
+        };
+        let search = match kind {
+            0 => &client.settings.local_player,
+            1 => &client.settings.main_camera,
+            2 => &client.settings.origin,
+            _ => return dict,
+        };
+        let queries = if include {
+            &search.include
+        } else {
+            &search.exclude
+        };
+        let Some(query) = queries.get(index.max(0) as usize) else {
+            return dict;
+        };
+        dict.set("component", query.component.as_str());
+        dict.set("tag", query.tag.as_str());
+        dict.set("object_name", query.object_name.as_str());
+        dict.set("child_path", query.child_path.as_str());
+        dict
+    }
+
+    #[func]
     fn shape_box_count(&self, shape: i32) -> i32 {
         everyone_library::shapes::boxes(shape).len() as i32
     }

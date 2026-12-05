@@ -13,6 +13,11 @@ const ENGINE_FORWARD := Vector3(0.0, 0.0, -1.0)
 const ENGINE_UP := Vector3(0.0, 1.0, 0.0)
 
 const ORIGIN_CHECK_INTERVAL := 3.0
+const OBJECT_CHECK_INTERVAL := 1.0
+
+const SEARCH_LOCAL_PLAYER := 0
+const SEARCH_MAIN_CAMERA := 1
+const SEARCH_ORIGIN := 2
 
 enum EventKind {
 	PLAYER_JOIN = 0,
@@ -31,6 +36,8 @@ var _notes := []
 var _units_per_meter := 1.0
 var _local_pet: Node = null
 var _camera_node: Node = null
+var _local_player_node: Node = null
+var _search_check_time := 0.0
 var _is_2d := false
 var _primary_material: StandardMaterial3D
 var _secondary_material: StandardMaterial3D
@@ -92,7 +99,7 @@ func _start_client() -> void:
 	_secondary_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_secondary_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 
-	_origin_manager = OriginManager.new(get_tree(), _client)
+	_origin_manager = OriginManager.new(self, _client)
 
 func _process(delta: float) -> void:
 	if _client == null:
@@ -108,8 +115,10 @@ func _process(delta: float) -> void:
 	_sync_render_frame()
 
 func _update_local_state() -> void:
-	if not is_instance_valid(_camera_node):
-		_refresh_2d_mode()
+	_search_check_time += get_process_delta_time()
+	if _search_check_time > OBJECT_CHECK_INTERVAL or not is_instance_valid(_camera_node):
+		_refresh_searches()
+		_search_check_time = 0.0
 
 	var target := _get_local_player()
 	if target == null:
@@ -309,7 +318,113 @@ func _set_local_pet(has_pet: bool) -> void:
 		_local_pet = null
 
 func _get_local_player() -> Node:
+	if is_instance_valid(_local_player_node):
+		return _local_player_node
 	return _get_camera_node()
+
+func _search_queries(kind: int, include: bool) -> Array:
+	var result := []
+	var count: int = _client.object_search_count(kind, include)
+	for index in count:
+		result.append(_client.object_search_query(kind, include, index))
+	return result
+
+func _node_is_class(node: Node, type_name: String) -> bool:
+	if node.is_class(type_name):
+		return true
+	var script = node.get_script()
+	if script != null:
+		var path: String = script.resource_path
+		if path != "" and path.get_file().get_basename() == type_name:
+			return true
+	return false
+
+func _node_matches(node: Node, query: Dictionary) -> bool:
+	var component: String = query["component"]
+	if component != "" and not _node_is_class(node, component):
+		return false
+	var tag: String = query["tag"]
+	if tag != "" and not node.is_in_group(tag):
+		return false
+	var object_name: String = query["object_name"]
+	if object_name != "" and String(node.name).to_lower() != object_name.to_lower():
+		return false
+	return true
+
+func _node_excluded(node: Node, exclude: Array) -> bool:
+	for query in exclude:
+		var component: String = query["component"]
+		if component != "" and _node_is_class(node, component):
+			return true
+		var tag: String = query["tag"]
+		if tag != "" and node.is_in_group(tag):
+			return true
+		var object_name: String = query["object_name"]
+		if object_name != "" and String(node.name).to_lower() == object_name.to_lower():
+			return true
+	return false
+
+func _collect_nodes(node: Node, out: Array) -> void:
+	out.append(node)
+	for child in node.get_children():
+		_collect_nodes(child, out)
+
+func _candidates(query: Dictionary) -> Array:
+	var component: String = query["component"]
+	var tag: String = query["tag"]
+	var object_name: String = query["object_name"]
+	if component != "":
+		var all := []
+		_collect_nodes(get_tree().root, all)
+		var result := []
+		for node in all:
+			if _node_is_class(node, component):
+				result.append(node)
+		return result
+	if tag != "":
+		return get_tree().get_nodes_in_group(tag)
+	if object_name != "":
+		var all := []
+		_collect_nodes(get_tree().root, all)
+		for node in all:
+			if String(node.name).to_lower() == object_name.to_lower():
+				return [node]
+	return []
+
+func _find_query(query: Dictionary, exclude: Array) -> Node:
+	for node in _candidates(query):
+		if not _node_matches(node, query) or _node_excluded(node, exclude):
+			continue
+		var child_path: String = query["child_path"]
+		if child_path != "":
+			var child: Node = node.get_node_or_null(child_path)
+			if child != null:
+				return child
+		return node
+	return null
+
+func _find_configured(kind: int) -> Node:
+	var include := _search_queries(kind, true)
+	if include.is_empty():
+		return null
+	var exclude := _search_queries(kind, false)
+	for query in include:
+		var found := _find_query(query, exclude)
+		if found != null:
+			return found
+	return null
+
+func _find_objects(kind: int) -> Array:
+	var result := []
+	var include := _search_queries(kind, true)
+	if include.is_empty():
+		return result
+	var exclude := _search_queries(kind, false)
+	for query in include:
+		for node in _candidates(query):
+			if _node_matches(node, query) and not _node_excluded(node, exclude):
+				result.append(node)
+	return result
 
 func _active_camera() -> Node:
 	var cam_3d := get_viewport().get_camera_3d()
@@ -361,18 +476,21 @@ func _viewport_aspect() -> float:
 		return 1.0
 	return size.x / size.y
 
-func _refresh_2d_mode() -> void:
-	_camera_node = _active_camera()
+func _refresh_searches() -> void:
+	_local_player_node = _find_configured(SEARCH_LOCAL_PLAYER)
+	var camera := _find_configured(SEARCH_MAIN_CAMERA)
+	if camera == null:
+		camera = _active_camera()
+	_camera_node = camera
 	_is_2d = _camera_node is Camera2D
 
 func _get_camera_node() -> Node:
 	if is_instance_valid(_camera_node):
 		return _camera_node
-	_camera_node = _active_camera()
-	return _camera_node
+	return _active_camera()
 
 func _spawn_remote_cube(player_id: int) -> void:
-	_refresh_2d_mode()
+	_refresh_searches()
 	var cube := _make_2d_marker(MARKER_SIZE_2D_REMOTE)
 	add_child(cube)
 
@@ -588,6 +706,9 @@ class Collectible3D:
 
 
 class OriginManager:
+	const SEARCH_ORIGIN := 2
+
+	var ctx: Node
 	var tree: SceneTree
 	var client: Object
 	var origins := {}
@@ -595,16 +716,22 @@ class OriginManager:
 	var current: Node3D = null
 	var uses_origins := false
 
-	func _init(scene_tree: SceneTree, native_client: Object) -> void:
-		tree = scene_tree
+	func _init(context: Node, native_client: Object) -> void:
+		ctx = context
+		tree = context.get_tree()
 		client = native_client
 
 	func refresh() -> void:
 		origins.clear()
 		client.clear_origins()
-		for node in tree.get_nodes_in_group("everyone_origin"):
+		var found := []
+		if client.object_search_count(SEARCH_ORIGIN, true) > 0:
+			found = ctx._find_objects(SEARCH_ORIGIN)
+		else:
+			found = tree.get_nodes_in_group("everyone_origin")
+		for node in found:
 			if node is Node3D:
-				var origin_id := client.origin_id(String(node.get_path()))
+				var origin_id: int = client.origin_id(String(node.get_path()))
 				origins[origin_id] = node
 				client.set_origin_transform(origin_id, node.global_position, node.global_basis.get_rotation_quaternion())
 		uses_origins = origins.size() > 0

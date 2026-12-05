@@ -21,6 +21,19 @@ typedef int32_t (*OriginIdFn)(const char *);
 typedef void (*SetOriginTransformFn)(int32_t, float, float, float, float, float,
                                      float, float);
 typedef void (*ClearOriginsFn)(void);
+typedef int32_t (*ObjectSearchCountFn)(int32_t, int32_t);
+typedef int32_t (*ObjectSearchQueryFn)(int32_t, int32_t, int32_t, void *);
+
+typedef struct {
+  int32_t component_len;
+  int32_t tag_len;
+  int32_t object_name_len;
+  int32_t child_path_len;
+  char component[128];
+  char tag[128];
+  char object_name[128];
+  char child_path[128];
+} EveryoneSearchQuery;
 
 static HMODULE g_library;
 static InitFn g_init;
@@ -34,6 +47,8 @@ static SetOverlayRenderingFn g_set_overlay_rendering;
 static OriginIdFn g_origin_id;
 static SetOriginTransformFn g_set_origin_transform;
 static ClearOriginsFn g_clear_origins;
+static ObjectSearchCountFn g_object_search_count;
+static ObjectSearchQueryFn g_object_search_query;
 
 static void raise_last_error(lua_State *L, const char *operation) {
   luaL_error(L, "%s failed (Windows error %lu)", operation,
@@ -234,6 +249,43 @@ static int l_clear_origins(lua_State *L) {
   return 0;
 }
 
+static int l_object_search_count(lua_State *L) {
+  if (g_object_search_count == NULL) {
+    g_object_search_count = (ObjectSearchCountFn)(void *)resolve(
+        L, "everyone_library_object_search_count");
+  }
+  lua_pushinteger(L, (lua_Integer)g_object_search_count(
+                         (int32_t)luaL_checkinteger(L, 1),
+                         (int32_t)luaL_checkinteger(L, 2)));
+  return 1;
+}
+
+static int l_object_search_query(lua_State *L) {
+  if (g_object_search_query == NULL) {
+    g_object_search_query = (ObjectSearchQueryFn)(void *)resolve(
+        L, "everyone_library_object_search_query");
+  }
+  EveryoneSearchQuery query;
+  memset(&query, 0, sizeof(query));
+  if (g_object_search_query(
+          (int32_t)luaL_checkinteger(L, 1),
+          (int32_t)luaL_checkinteger(L, 2),
+          (int32_t)luaL_checkinteger(L, 3), &query) != 1) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lua_createtable(L, 0, 4);
+  lua_pushlstring(L, query.component, (size_t)query.component_len);
+  lua_setfield(L, -2, "component");
+  lua_pushlstring(L, query.tag, (size_t)query.tag_len);
+  lua_setfield(L, -2, "tag");
+  lua_pushlstring(L, query.object_name, (size_t)query.object_name_len);
+  lua_setfield(L, -2, "object_name");
+  lua_pushlstring(L, query.child_path, (size_t)query.child_path_len);
+  lua_setfield(L, -2, "child_path");
+  return 1;
+}
+
 static int l_set_overlay_rendering(lua_State *L) {
   if (g_set_overlay_rendering == NULL) {
     g_set_overlay_rendering = (SetOverlayRenderingFn)(void *)resolve(
@@ -256,6 +308,8 @@ static const luaL_Reg kFunctions[] = {
     {"origin_id", l_origin_id},
     {"set_origin_transform", l_set_origin_transform},
     {"clear_origins", l_clear_origins},
+    {"object_search_count", l_object_search_count},
+    {"object_search_query", l_object_search_query},
     {NULL, NULL},
 };
 

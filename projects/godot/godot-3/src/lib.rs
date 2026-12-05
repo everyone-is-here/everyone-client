@@ -627,6 +627,42 @@ fn make_render_collectible(collectible: &everyone_library::render::FrameCollecti
     }
 }
 
+fn make_search_query(component: &str, tag: &str, object_name: &str, child_path: &str) -> GdVariant {
+    unsafe {
+        let (Some(dictionary_new), Some(dictionary_set), Some(variant_new_dictionary)) = (
+            core_fn::<FnDictionaryNew>(FN_DICTIONARY_NEW),
+            core_fn::<FnDictionarySet>(FN_DICTIONARY_SET),
+            core_fn::<FnVariantNewDictionary>(FN_VARIANT_NEW_DICTIONARY),
+        ) else {
+            return make_nil();
+        };
+
+        let mut dictionary = GdDictionary::zeroed();
+        dictionary_new(&mut dictionary);
+
+        let entries = [
+            ("component", make_string(component)),
+            ("tag", make_string(tag)),
+            ("object_name", make_string(object_name)),
+            ("child_path", make_string(child_path)),
+        ];
+
+        for (key, mut value) in entries {
+            let mut key_variant = make_string(key);
+            dictionary_set(&mut dictionary, &key_variant, &value);
+            destroy_variant(&mut key_variant);
+            destroy_variant(&mut value);
+        }
+
+        let mut ret = GdVariant::zeroed();
+        variant_new_dictionary(&mut ret, &dictionary);
+        if let Some(dictionary_destroy) = core_fn::<FnDictionaryDestroy>(FN_DICTIONARY_DESTROY) {
+            dictionary_destroy(&mut dictionary);
+        }
+        ret
+    }
+}
+
 fn make_render_frame(frame: &everyone_library::render::Frame) -> GdVariant {
     unsafe {
         let (Some(dictionary_new), Some(dictionary_set), Some(variant_new_dictionary)) = (
@@ -741,8 +777,10 @@ const METHOD_UNITS_PER_METER: usize = 11;
 const METHOD_ORIGIN_ID: usize = 12;
 const METHOD_SET_ORIGIN_TRANSFORM: usize = 13;
 const METHOD_CLEAR_ORIGINS: usize = 14;
+const METHOD_OBJECT_SEARCH_COUNT: usize = 15;
+const METHOD_OBJECT_SEARCH_QUERY: usize = 16;
 
-const METHODS: [&str; 15] = [
+const METHODS: [&str; 17] = [
     "start",
     "stop",
     "set_engine_space",
@@ -758,6 +796,8 @@ const METHODS: [&str; 15] = [
     "origin_id",
     "set_origin_transform",
     "clear_origins",
+    "object_search_count",
+    "object_search_query",
 ];
 
 extern "C" fn create_instance(_instance: *mut c_void, _method_data: *mut c_void) -> *mut c_void {
@@ -949,6 +989,46 @@ unsafe extern "C" fn method_invoke(
             METHOD_CLEAR_ORIGINS => {
                 if let Some(client) = &instance.client {
                     client.clear_origins();
+                }
+            }
+            METHOD_OBJECT_SEARCH_COUNT => {
+                if let Some(client) = &instance.client {
+                    let search = match read_int(arg(0)) {
+                        0 => &client.settings.local_player,
+                        1 => &client.settings.main_camera,
+                        2 => &client.settings.origin,
+                        _ => return ret,
+                    };
+                    let queries = if read_bool(arg(1)) {
+                        &search.include
+                    } else {
+                        &search.exclude
+                    };
+                    ret = make_int(queries.len() as i64);
+                }
+            }
+            METHOD_OBJECT_SEARCH_QUERY => {
+                if let Some(client) = &instance.client {
+                    let search = match read_int(arg(0)) {
+                        0 => &client.settings.local_player,
+                        1 => &client.settings.main_camera,
+                        2 => &client.settings.origin,
+                        _ => return ret,
+                    };
+                    let queries = if read_bool(arg(1)) {
+                        &search.include
+                    } else {
+                        &search.exclude
+                    };
+                    let index = read_int(arg(2)).max(0) as usize;
+                    if let Some(query) = queries.get(index) {
+                        ret = make_search_query(
+                            &query.component,
+                            &query.tag,
+                            &query.object_name,
+                            &query.child_path,
+                        );
+                    }
                 }
             }
             _ => {}
