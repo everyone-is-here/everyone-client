@@ -28,10 +28,14 @@ namespace EveryoneClient
     private const float PlayerObjectCheckRateSeconds = 1f;
     private const float LocalStateSendIntervalSeconds = 0.05f;
     private const int MaxFramePlayers = 64;
+    private const int MaxFrameCollectibles = 64;
 
     private static readonly EveryoneNative.RenderPlayer[] FramePlayers = new EveryoneNative.RenderPlayer[MaxFramePlayers];
+    private static readonly EveryoneNative.RenderCollectible[] FrameCollectibles = new EveryoneNative.RenderCollectible[MaxFrameCollectibles];
     private static readonly HashSet<int> FramePlayerIds = new();
+    private static readonly HashSet<int> FrameCollectibleIds = new();
     private static readonly List<int> StalePlayers = new();
+    private static readonly List<int> StaleCollectibles = new();
 
     private static GameObject _previousLocalPlayerObject;
     private static bool _nativeStarted;
@@ -172,7 +176,39 @@ namespace EveryoneClient
 
     private static void SyncRenderFrame()
     {
-      EveryoneNative.RenderFrame(out var local, FramePlayers, out var playerCount);
+      EveryoneNative.RenderFrame(out var local, FramePlayers, out var playerCount, FrameCollectibles, out var collectibleCount);
+
+      FrameCollectibleIds.Clear();
+      for (var i = 0; i < collectibleCount; i++)
+      {
+        var collectible = FrameCollectibles[i];
+        FrameCollectibleIds.Add(collectible.Id);
+
+        if (!CollectibleObject.All.TryGetValue(collectible.Id, out var instance) || instance.IsNullOrDestroyed())
+        {
+          instance = CollectibleObject.Create(collectible.Id);
+        }
+
+        instance.ApplyFrame(
+          new Vector3(collectible.Position[0], collectible.Position[1], collectible.Position[2]),
+          collectible.Origin);
+      }
+
+      StaleCollectibles.Clear();
+      foreach (var collectibleId in CollectibleObject.All.Keys)
+      {
+        if (!FrameCollectibleIds.Contains(collectibleId))
+        {
+          StaleCollectibles.Add(collectibleId);
+        }
+      }
+      foreach (var collectibleId in StaleCollectibles)
+      {
+        if (CollectibleObject.All.TryGetValue(collectibleId, out var instance) && !instance.IsNullOrDestroyed())
+        {
+          UnityEngine.Object.Destroy(instance.gameObject);
+        }
+      }
 
       FramePlayerIds.Clear();
       for (var i = 0; i < playerCount; i++)

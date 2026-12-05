@@ -45,10 +45,19 @@ namespace EveryoneClient.Native
         {
             public int Id;
             public int HasPet;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public int[] ScaleSigns;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] Position;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] Rotation;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] PetPosition;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] PetRotation;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RenderCollectible
+        {
+            public int Id;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] Position;
+            public int Origin;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -104,7 +113,7 @@ namespace EveryoneClient.Native
         private delegate int ObjectSearchCountDelegate(int kind, int include);
         private delegate int ObjectSearchQueryDelegate(int kind, int include, int index, IntPtr outQuery);
         private delegate int RenderingSettingsDelegate(IntPtr outSettings);
-        private delegate float BaseScaleDelegate();
+        private delegate float UnitsPerMeterDelegate();
         private delegate void SetEngineSpaceDelegate(
             float unitsPerMeter,
             float rightX, float rightY, float rightZ,
@@ -123,7 +132,8 @@ namespace EveryoneClient.Native
         private delegate int PollDelegate(IntPtr outEvent);
         private delegate int RenderFrameDelegate(
             IntPtr local,
-            IntPtr players, int maxPlayers, IntPtr playerCount);
+            IntPtr players, int maxPlayers, IntPtr playerCount,
+            IntPtr collectibles, int maxCollectibles, IntPtr collectibleCount);
 
         private static bool _initialized;
         private static bool _loadFailed;
@@ -136,7 +146,7 @@ namespace EveryoneClient.Native
         private static ObjectSearchCountDelegate _objectSearchCount;
         private static ObjectSearchQueryDelegate _objectSearchQuery;
         private static RenderingSettingsDelegate _renderingSettings;
-        private static BaseScaleDelegate _baseScale;
+        private static UnitsPerMeterDelegate _unitsPerMeter;
         private static SetEngineSpaceDelegate _setEngineSpace;
         private static SetPlayerPoseDelegate _setPlayerPose;
         private static SetCameraDelegate _setCamera;
@@ -170,7 +180,7 @@ namespace EveryoneClient.Native
             _objectSearchCount = GetExport<ObjectSearchCountDelegate>("everyone_library_object_search_count");
             _objectSearchQuery = GetExport<ObjectSearchQueryDelegate>("everyone_library_object_search_query");
             _renderingSettings = GetExport<RenderingSettingsDelegate>("everyone_library_rendering_settings");
-            _baseScale = GetExport<BaseScaleDelegate>("everyone_library_base_scale");
+            _unitsPerMeter = GetExport<UnitsPerMeterDelegate>("everyone_library_units_per_meter");
             _setEngineSpace = GetExport<SetEngineSpaceDelegate>("everyone_library_set_engine_space");
             _setPlayerPose = GetExport<SetPlayerPoseDelegate>("everyone_library_set_player_pose");
             _setCamera = GetExport<SetCameraDelegate>("everyone_library_set_camera");
@@ -334,31 +344,45 @@ namespace EveryoneClient.Native
         public static int RenderFrame(
             out RenderLocal local,
             RenderPlayer[] players,
-            out int playerCount)
+            out int playerCount,
+            RenderCollectible[] collectibles,
+            out int collectibleCount)
         {
             local = default;
             playerCount = 0;
+            collectibleCount = 0;
             if (_renderFrame == null)
             {
                 return 0;
             }
 
             int playerSize = Marshal.SizeOf(typeof(RenderPlayer));
+            int collectibleSize = Marshal.SizeOf(typeof(RenderCollectible));
             IntPtr localPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(RenderLocal)));
             IntPtr playersPtr = Marshal.AllocHGlobal(playerSize * players.Length);
             IntPtr playerCountPtr = Marshal.AllocHGlobal(sizeof(int));
+            IntPtr collectiblesPtr = Marshal.AllocHGlobal(collectibleSize * collectibles.Length);
+            IntPtr collectibleCountPtr = Marshal.AllocHGlobal(sizeof(int));
             try
             {
                 int result = _renderFrame(
-                    localPtr, playersPtr, players.Length, playerCountPtr);
+                    localPtr, playersPtr, players.Length, playerCountPtr,
+                    collectiblesPtr, collectibles.Length, collectibleCountPtr);
 
                 local = (RenderLocal)Marshal.PtrToStructure(localPtr, typeof(RenderLocal));
                 playerCount = Marshal.ReadInt32(playerCountPtr);
+                collectibleCount = Marshal.ReadInt32(collectibleCountPtr);
 
                 for (int i = 0; i < playerCount; i++)
                 {
                     players[i] = (RenderPlayer)Marshal.PtrToStructure(
                         new IntPtr(playersPtr.ToInt64() + i * playerSize), typeof(RenderPlayer));
+                }
+
+                for (int i = 0; i < collectibleCount; i++)
+                {
+                    collectibles[i] = (RenderCollectible)Marshal.PtrToStructure(
+                        new IntPtr(collectiblesPtr.ToInt64() + i * collectibleSize), typeof(RenderCollectible));
                 }
                 return result;
             }
@@ -367,12 +391,14 @@ namespace EveryoneClient.Native
                 Marshal.FreeHGlobal(localPtr);
                 Marshal.FreeHGlobal(playersPtr);
                 Marshal.FreeHGlobal(playerCountPtr);
+                Marshal.FreeHGlobal(collectiblesPtr);
+                Marshal.FreeHGlobal(collectibleCountPtr);
             }
         }
 
-        public static float GetBaseScale()
+        public static float GetUnitsPerMeter()
         {
-            return _baseScale?.Invoke() ?? 1f;
+            return _unitsPerMeter?.Invoke() ?? 1f;
         }
 
         public static GameSettings.SearchQuery[] GetSearchQueries(int kind, bool include)

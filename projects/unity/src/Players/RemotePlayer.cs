@@ -68,8 +68,8 @@ public class RemotePlayer : EveryonePlayer
 
     private void OnSettings(GameSettings settings)
     {
-        _model.transform.localScale = Vector3.one * settings.BaseScale;
-        _minDistanceToLocalPlayer = MinDistanceToLocalPlayerBase * settings.BaseScale;
+        _model.transform.localScale = Vector3.one * settings.UnitsPerMeter;
+        _minDistanceToLocalPlayer = MinDistanceToLocalPlayerBase * settings.UnitsPerMeter;
     }
 
     private void LateUpdate()

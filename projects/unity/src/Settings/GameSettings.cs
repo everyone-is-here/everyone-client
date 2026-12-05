@@ -22,7 +22,7 @@ public class GameSettings
     public int RenderQueue = 4000;
   }
 
-  public float BaseScale = 1;
+  public float UnitsPerMeter = 1;
   public ObjectSearch LocalPlayer = new();
   public ObjectSearch MainCamera = new();
   public ObjectSearch Origin = new();

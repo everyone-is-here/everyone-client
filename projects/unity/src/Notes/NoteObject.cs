@@ -19,6 +19,7 @@ public class NoteObject : MonoBehaviour
 
   private NoteBroadcastPayload _note;
   private GameObject _noteDot;
+  private float _minDistanceToCamera = MinDistanceToCamera;
 
 #if CPP
     public NoteObject(IntPtr ptr) : base(ptr) { }
@@ -60,7 +61,8 @@ public class NoteObject : MonoBehaviour
 
   private void OnSettings(GameSettings settings)
   {
-    _noteDot.transform.localScale = Vector3.one * settings.BaseScale;
+    _noteDot.transform.localScale = Vector3.one * settings.UnitsPerMeter;
+    _minDistanceToCamera = MinDistanceToCamera * settings.UnitsPerMeter;
   }
 
   private void LateUpdate()
@@ -68,7 +70,7 @@ public class NoteObject : MonoBehaviour
     if (_noteDot == null || EveryoneClientBehaviour.MainCamera.IsNullOrDestroyed()) return;
 
     _noteDot.SetActive(
-      Vector3.Distance(EveryoneClientBehaviour.MainCamera.transform.position, transform.position) >= MinDistanceToCamera);
+      Vector3.Distance(EveryoneClientBehaviour.MainCamera.transform.position, transform.position) >= _minDistanceToCamera);
   }
 
   // Mirrors the server's placement so a draft lines up with the submitted note.

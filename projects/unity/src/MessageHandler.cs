@@ -1,7 +1,6 @@
 using EveryoneClient.Native;
 using EveryoneClient.Notes;
 using EveryoneClient.Players;
-using EveryoneClient.Collectibles;
 using EveryoneClient.Generated;
 using EveryoneClient.DataTypes;
 
@@ -18,9 +17,6 @@ public static class MessageHandler
         break;
       case EveryoneNative.KindNote:
         OnNote(ToNote(nativeEvent));
-        break;
-      case EveryoneNative.KindCollectibleNearby:
-        OnCollectibleNearby(ToCollectibleNearby(nativeEvent));
         break;
     }
   }
@@ -49,16 +45,6 @@ public static class MessageHandler
     };
   }
 
-  private static CollectibleNearbyPayload ToCollectibleNearby(EveryoneNative.Event e)
-  {
-    return new CollectibleNearbyPayload
-    {
-      CollectibleId = e.CollectibleId,
-      Position = new Vector3(e.Position[0], e.Position[1], e.Position[2]),
-      Origin = e.Origin,
-    };
-  }
-
   private static void OnPlayerUpdate(PlayerUpdateBroadcastPayload payload)
   {
     if (payload.PlayerId == -1) return;
@@ -82,10 +68,5 @@ public static class MessageHandler
   private static void OnNote(NoteBroadcastPayload payload)
   {
     NoteObject.Create(payload);
-  }
-
-  private static void OnCollectibleNearby(CollectibleNearbyPayload payload)
-  {
-    CollectibleObject.Create(payload);
   }
 }

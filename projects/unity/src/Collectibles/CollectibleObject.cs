@@ -1,37 +1,47 @@
+using System;
+using System.Collections.Generic;
 using EveryoneClient.Extensions;
 using EveryoneClient.Settings;
 using UnityEngine;
 using Vector3 = UnityEngine.Vector3;
-using EveryoneClient.Generated;
-using System;
 
 namespace EveryoneClient.Collectibles;
 
 public class CollectibleObject : MonoBehaviour
 {
-  private CollectibleNearbyPayload _payload;
+  public static readonly Dictionary<int, CollectibleObject> All = new();
+
+  private int _id;
 
 #if CPP
     public CollectibleObject(IntPtr ptr) : base(ptr) { }
 #endif
 
-  public static CollectibleObject Create(CollectibleNearbyPayload payload)
+  public static CollectibleObject Create(int id)
   {
     var instance = new GameObject().AddComponentSafe<CollectibleObject>();
-    instance.name = $"EveryoneCollectible-{payload.CollectibleId}";
-    instance._payload = payload;
+    instance.name = $"EveryoneCollectible-{id}";
+    instance._id = id;
+    All[id] = instance;
 
     return instance;
   }
 
   private void Start()
   {
-    gameObject.transform.parent = OriginManager.Instance.GetOriginTransform(_payload.Origin);
-    gameObject.transform.localPosition = _payload.Position.ToUnity();
-
     ShapeCatalog.Build(transform, ShapeType.Collectible);
-
     GameSettingsManager.OnSettings += OnSettings;
+  }
+
+  private void OnDestroy()
+  {
+    All.Remove(_id);
+    GameSettingsManager.OnSettings -= OnSettings;
+  }
+
+  private void OnSettings(GameSettings settings)
+  {
+    transform.localScale = Vector3.one * settings.UnitsPerMeter;
   }
 
   private void Update()
@@ -40,13 +50,14 @@ public class CollectibleObject : MonoBehaviour
     transform.Rotate(Vector3.right, 30f * Time.deltaTime);
   }
 
-  private void OnDestroy()
+  public void ApplyFrame(Vector3 position, int origin)
   {
-    GameSettingsManager.OnSettings -= OnSettings;
-  }
+    var originTransform = OriginManager.Instance.GetOriginTransform(origin);
+    if (transform.parent != originTransform)
+    {
+      transform.parent = originTransform;
+    }
 
-  private void OnSettings(GameSettings settings)
-  {
-    transform.localScale = Vector3.one * settings.BaseScale;
+    transform.localPosition = position;
   }
 }

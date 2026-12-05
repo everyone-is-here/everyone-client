@@ -13,6 +13,7 @@ public class Pet : MonoBehaviour
 
     private EveryonePlayer _owner;
     private GameObject _model;
+    private float _minDistanceToCamera = MinDistanceToCamera;
 
 #if CPP
     public Pet(IntPtr ptr) : base(ptr) { }
@@ -60,7 +61,8 @@ public class Pet : MonoBehaviour
 
     private void OnSettings(GameSettings settings)
     {
-        transform.localScale = Vector3.one * settings.BaseScale;
+        transform.localScale = Vector3.one * settings.UnitsPerMeter;
+        _minDistanceToCamera = MinDistanceToCamera * settings.UnitsPerMeter;
     }
 
     public void ApplyTransform(Vector3 position, Quaternion rotation)
@@ -80,7 +82,7 @@ public class Pet : MonoBehaviour
         if (!_model.IsNullOrDestroyed() && !EveryoneClientBehaviour.MainCamera.IsNullOrDestroyed())
         {
             _model.SetActive(
-                Vector3.Distance(EveryoneClientBehaviour.MainCamera.transform.position, transform.position) >= MinDistanceToCamera);
+                Vector3.Distance(EveryoneClientBehaviour.MainCamera.transform.position, transform.position) >= _minDistanceToCamera);
         }
     }
 }

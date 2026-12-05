@@ -33,7 +33,7 @@ public static class GameSettingsManager
     {
         var settings = new GameSettings
         {
-            BaseScale = EveryoneNative.GetBaseScale(),
+            UnitsPerMeter = EveryoneNative.GetUnitsPerMeter(),
             LocalPlayer = GetObjectSearch(EveryoneNative.SearchLocalPlayer),
             MainCamera = GetObjectSearch(EveryoneNative.SearchMainCamera),
             Origin = GetObjectSearch(EveryoneNative.SearchOrigin),

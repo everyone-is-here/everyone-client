@@ -83,7 +83,8 @@ public static class ShaderHelper
             _primaryMaterial = new Material(FindShader(settings))
             {
                 color = Color.white,
-                mainTexture = CreateSolidColorTexture(Color.white)
+                mainTexture = CreateSolidColorTexture(Color.white),
+                renderQueue = settings.Rendering.RenderQueue
             };
             _primaryMaterial.hideFlags |= HideFlags.DontUnloadUnusedAsset;
         }
@@ -97,7 +98,8 @@ public static class ShaderHelper
             _secondaryMaterial = new Material(FindShader(settings))
             {
                 color = Color.black,
-                mainTexture = CreateSolidColorTexture(Color.black)
+                mainTexture = CreateSolidColorTexture(Color.black),
+                renderQueue = settings.Rendering.RenderQueue
             };
             _secondaryMaterial.hideFlags |= HideFlags.DontUnloadUnusedAsset;
         }
