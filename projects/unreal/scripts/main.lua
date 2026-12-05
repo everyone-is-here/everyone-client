@@ -218,6 +218,13 @@ local function update_player(pc)
   everyone.set_player_pose(location.X, location.Y, location.Z, quat.x, quat.y,
                            quat.z, quat.w)
 
+  local scale = pawn:GetActorScale3D()
+  local scale_signs = {
+    scale.Y < 0 and -1 or 1,
+    scale.Z < 0 and -1 or 1,
+    scale.X < 0 and -1 or 1,
+  }
+
   local world = pc:GetWorld()
   if not world or not world:IsValid() then
     return
@@ -239,8 +246,9 @@ local function update_player(pc)
     end
   end
 
-  if state.scene and not state.scene_sent then
-    everyone.set_local_scene(state.scene, 0, 1, 1, 1)
+  if state.scene then
+    everyone.set_local_scene(state.scene, 0, scale_signs[1] > 0,
+                             scale_signs[2] > 0, scale_signs[3] > 0)
     state.scene_sent = true
   end
 end

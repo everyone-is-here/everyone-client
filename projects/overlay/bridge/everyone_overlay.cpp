@@ -33,11 +33,13 @@ typedef int (*everyone_overlay_frame_fn)(
     float *camera_right, float *camera_up, float *camera_scale_x,
     float *camera_scale_y, float *camera_fov, float *engine_right,
     float *engine_up, float *engine_forward, float *player_positions,
-    float *player_rotations, char *player_names, float *pet_positions,
-    float *pet_rotations, int *has_pet, float *local_pet_position,
-    float *local_pet_rotation, int *local_has_pet, int max_players,
-    float *note_positions, float *note_rotations, char *note_texts,
-    int *note_revealed, int max_notes, int *out_note_count, char *chat_texts,
+    float *player_rotations, int *player_scale_signs, char *player_names,
+    float *pet_positions, float *pet_rotations, int *has_pet,
+    float *local_pet_position, float *local_pet_rotation, int *local_has_pet,
+    int max_players, float *note_positions, float *note_rotations,
+    char *note_texts, int *note_revealed, int max_notes, int *out_note_count,
+    float *collectible_positions, int max_collectibles,
+    int *out_collectible_count, char *chat_texts,
     int max_chat_lines, int *out_chat_count, int *chat_kinds,
     char *own_chat_texts, int max_own_chat_lines, int *out_own_chat_count,
     int *draw_shapes, void *user);
@@ -125,6 +127,7 @@ int g_listener_source = 0;
 constexpr int kMaxPlayers = 64;
 constexpr int kNameCapacity = 128;
 constexpr int kMaxNotes = 64;
+constexpr int kMaxCollectibles = 64;
 constexpr int kNoteTextCapacity = 256;
 constexpr int kMaxChatLines = 10;
 constexpr int kMaxOwnChatLines = 10;
@@ -148,11 +151,13 @@ constexpr ImU32 kChatSuccessColor = IM_COL32(120, 220, 120, 255);
 
 constexpr int kShapePlayer = 0;
 constexpr int kShapePet = 1;
+constexpr int kShapeCollectible = 2;
 constexpr int kShapeNoteDot = 3;
 constexpr int kMaterialPrimary = 0;
 
 constexpr float kShadeAmbient = 0.45f;
 constexpr float kShadeDiffuse = 0.55f;
+constexpr float kDegToRad = 0.017453292519943295f;
 
 // Mirrors `ShapeBox` in library/src/shapes.rs. Queried from the library so
 // every renderer shares the same shape definitions.
@@ -169,6 +174,7 @@ extern "C" int everyone_library_shape_box(int shape, int index, ShapeBox *out);
 
 std::vector<ShapeBox> g_player_shape;
 std::vector<ShapeBox> g_pet_shape;
+std::vector<ShapeBox> g_collectible_shape;
 std::vector<ShapeBox> g_note_shape;
 
 void LoadShape(int shape, std::vector<ShapeBox> &out) {
@@ -423,6 +429,30 @@ auto project_point(const Projection &projection, float cam_x, float cam_y,
   return true;
 }
 
+void AxisAngle(const float axis[3], float angle, float out[4]) {
+  const float length =
+      std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+  if (length <= 0.0f) {
+    out[0] = 0.0f;
+    out[1] = 0.0f;
+    out[2] = 0.0f;
+    out[3] = 1.0f;
+    return;
+  }
+  const float scale = std::sin(angle * 0.5f) / length;
+  out[0] = axis[0] * scale;
+  out[1] = axis[1] * scale;
+  out[2] = axis[2] * scale;
+  out[3] = std::cos(angle * 0.5f);
+}
+
+void MultiplyQuat(const float a[4], const float b[4], float out[4]) {
+  out[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+  out[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+  out[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+  out[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+}
+
 void RotateQuat(const float q[4], const float v[3], float out[3]) {
   const float x = q[0], y = q[1], z = q[2], w = q[3];
   const float uvx = y * v[2] - z * v[1];
@@ -450,7 +480,7 @@ void DrawShape(const Projection &projection, const float camera_position[3],
                const float camera_up[3], const float engine_right[3],
                const float engine_up[3], const float engine_forward[3],
                const std::vector<ShapeBox> &shape, const float origin[3],
-               const float rotation[4], float alpha) {
+               const float rotation[4], const float signs[3], float alpha) {
   static const float kCorners[8][3] = {
       {-0.5f, -0.5f, -0.5f}, {0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, -0.5f},
       {-0.5f, 0.5f, -0.5f},  {-0.5f, -0.5f, 0.5f}, {0.5f, -0.5f, 0.5f},
@@ -467,13 +497,16 @@ void DrawShape(const Projection &projection, const float camera_position[3],
 
   auto depth = [&](size_t index) {
     const ShapeBox &box = shape[index];
+    const float shaped[3] = {box.position[0] * signs[0],
+                             box.position[1] * signs[1],
+                             box.position[2] * signs[2]};
     const float engine_local[3] = {
-        box.position[0] * engine_right[0] + box.position[1] * engine_up[0] +
-            box.position[2] * engine_forward[0],
-        box.position[0] * engine_right[1] + box.position[1] * engine_up[1] +
-            box.position[2] * engine_forward[1],
-        box.position[0] * engine_right[2] + box.position[1] * engine_up[2] +
-            box.position[2] * engine_forward[2]};
+        shaped[0] * engine_right[0] + shaped[1] * engine_up[0] +
+            shaped[2] * engine_forward[0],
+        shaped[0] * engine_right[1] + shaped[1] * engine_up[1] +
+            shaped[2] * engine_forward[1],
+        shaped[0] * engine_right[2] + shaped[1] * engine_up[2] +
+            shaped[2] * engine_forward[2]};
     float instance[3];
     RotateQuat(rotation, engine_local, instance);
     const float dx = instance[0] + origin[0] - camera_position[0];
@@ -497,9 +530,9 @@ void DrawShape(const Projection &projection, const float camera_position[3],
                               kCorners[i][2] * box.scale[2]};
       float boxed[3];
       RotateQuat(box.rotation, local, boxed);
-      const float shape_local[3] = {boxed[0] + box.position[0],
-                                    boxed[1] + box.position[1],
-                                    boxed[2] + box.position[2]};
+      const float shape_local[3] = {(boxed[0] + box.position[0]) * signs[0],
+                                    (boxed[1] + box.position[1]) * signs[1],
+                                    (boxed[2] + box.position[2]) * signs[2]};
       const float engine_local[3] = {
           shape_local[0] * engine_right[0] + shape_local[1] * engine_up[0] +
               shape_local[2] * engine_forward[0],
@@ -604,6 +637,7 @@ struct ShapeInstance {
   const std::vector<ShapeBox> *shape;
   float position[3];
   float rotation[4];
+  float signs[3];
   float distance;
 };
 
@@ -676,6 +710,7 @@ void DrawWorldMarkers() {
   float engine_forward[3] = {0.0f, 0.0f, 1.0f};
   float players[3 * kMaxPlayers] = {0};
   float player_rotations[4 * kMaxPlayers] = {0};
+  int player_scale_signs[3 * kMaxPlayers] = {0};
   char names[kNameCapacity * kMaxPlayers] = {0};
   float pet_positions[3 * kMaxPlayers] = {0};
   float pet_rotations[4 * kMaxPlayers] = {0};
@@ -688,6 +723,8 @@ void DrawWorldMarkers() {
   char note_texts[kNoteTextCapacity * kMaxNotes] = {0};
   int note_revealed[kMaxNotes] = {0};
   int note_count = 0;
+  float collectible_positions[3 * kMaxCollectibles] = {0};
+  int collectible_count = 0;
   char chat_texts[kChatTextCapacity * kMaxChatLines] = {0};
   int chat_count = 0;
   int chat_kinds[kMaxChatLines] = {0};
@@ -698,12 +735,14 @@ void DrawWorldMarkers() {
   const int count = get_frame(
       ImGui::GetIO().DeltaTime, camera_position, camera_forward, camera_right,
       camera_up, &camera_scale_x, &camera_scale_y, &camera_fov, engine_right,
-      engine_up, engine_forward, players, player_rotations, names,
-      pet_positions, pet_rotations, has_pet, local_pet_position,
-      local_pet_rotation, &local_has_pet, kMaxPlayers, note_positions,
-      note_rotations, note_texts, note_revealed, kMaxNotes, &note_count,
-      chat_texts, kMaxChatLines, &chat_count, chat_kinds, own_chat_texts,
-      kMaxOwnChatLines, &own_chat_count, &draw_shapes, user);
+      engine_up, engine_forward, players, player_rotations,
+      player_scale_signs, names, pet_positions, pet_rotations, has_pet,
+      local_pet_position, local_pet_rotation, &local_has_pet, kMaxPlayers,
+      note_positions, note_rotations, note_texts, note_revealed, kMaxNotes,
+      &note_count, collectible_positions, kMaxCollectibles,
+      &collectible_count, chat_texts, kMaxChatLines,
+      &chat_count, chat_kinds, own_chat_texts, kMaxOwnChatLines,
+      &own_chat_count, &draw_shapes, user);
 
   {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -731,6 +770,7 @@ void DrawWorldMarkers() {
   ImFont *font = ImGui::GetFont();
   const float font_size = ImGui::GetFontSize();
 
+  const float no_signs[3] = {1.0f, 1.0f, 1.0f};
   std::vector<ShapeInstance> instances;
   if (draw_shapes != 0) {
     for (int i = 0; i < count; ++i) {
@@ -739,12 +779,18 @@ void DrawWorldMarkers() {
       const float dz = players[i * 3 + 2] - camera_position[2];
       const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
       if (ShapeVisible(distance)) {
-        instances.push_back(ShapeInstance{
-            &g_player_shape,
-            {players[i * 3 + 0], players[i * 3 + 1], players[i * 3 + 2]},
-            {player_rotations[i * 4 + 0], player_rotations[i * 4 + 1],
-             player_rotations[i * 4 + 2], player_rotations[i * 4 + 3]},
-            distance});
+        instances.push_back(
+            ShapeInstance{&g_player_shape,
+                          {players[i * 3 + 0], players[i * 3 + 1],
+                           players[i * 3 + 2]},
+                          {player_rotations[i * 4 + 0],
+                           player_rotations[i * 4 + 1],
+                           player_rotations[i * 4 + 2],
+                           player_rotations[i * 4 + 3]},
+                          {static_cast<float>(player_scale_signs[i * 3 + 0]),
+                           static_cast<float>(player_scale_signs[i * 3 + 1]),
+                           static_cast<float>(player_scale_signs[i * 3 + 2])},
+                          distance});
       }
 
       if (has_pet[i] == 0)
@@ -764,6 +810,7 @@ void DrawWorldMarkers() {
                          pet_positions[i * 3 + 2]},
                         {pet_rotations[i * 4 + 0], pet_rotations[i * 4 + 1],
                          pet_rotations[i * 4 + 2], pet_rotations[i * 4 + 3]},
+                        {no_signs[0], no_signs[1], no_signs[2]},
                         pet_distance});
     }
 
@@ -784,7 +831,36 @@ void DrawWorldMarkers() {
                          note_positions[i * 3 + 2]},
                         {note_rotations[i * 4 + 0], note_rotations[i * 4 + 1],
                          note_rotations[i * 4 + 2], note_rotations[i * 4 + 3]},
+                        {no_signs[0], no_signs[1], no_signs[2]},
                         distance});
+    }
+
+    if (collectible_count > 0) {
+      const float spin = static_cast<float>(ImGui::GetTime());
+      float spin_right[4];
+      float spin_up[4];
+      float rotation[4];
+      AxisAngle(engine_right, spin * 30.0f * kDegToRad, spin_right);
+      AxisAngle(engine_up, spin * 50.0f * kDegToRad, spin_up);
+      MultiplyQuat(spin_right, spin_up, rotation);
+
+      for (int i = 0; i < collectible_count; ++i) {
+        const float dx = collectible_positions[i * 3 + 0] - camera_position[0];
+        const float dy = collectible_positions[i * 3 + 1] - camera_position[1];
+        const float dz = collectible_positions[i * 3 + 2] - camera_position[2];
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        if (!ShapeVisible(distance))
+          continue;
+
+        instances.push_back(
+            ShapeInstance{&g_collectible_shape,
+                          {collectible_positions[i * 3 + 0],
+                           collectible_positions[i * 3 + 1],
+                           collectible_positions[i * 3 + 2]},
+                          {rotation[0], rotation[1], rotation[2], rotation[3]},
+                          {no_signs[0], no_signs[1], no_signs[2]},
+                          distance});
+      }
     }
 
     if (local_has_pet != 0) {
@@ -799,6 +875,7 @@ void DrawWorldMarkers() {
                            local_pet_position[2]},
                           {local_pet_rotation[0], local_pet_rotation[1],
                            local_pet_rotation[2], local_pet_rotation[3]},
+                          {no_signs[0], no_signs[1], no_signs[2]},
                           distance});
       }
     }
@@ -813,7 +890,7 @@ void DrawWorldMarkers() {
     DrawShape(projection, camera_position, camera_forward, camera_right,
               camera_up, engine_right, engine_up, engine_forward,
               *instance.shape, instance.position, instance.rotation,
-              ShapeAlpha(instance.distance));
+              instance.signs, ShapeAlpha(instance.distance));
   }
 
   for (int i = 0; i < count; ++i) {
@@ -825,6 +902,8 @@ void DrawWorldMarkers() {
     const float dy = players[i * 3 + 1] - camera_position[1];
     const float dz = players[i * 3 + 2] - camera_position[2];
     const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (distance < kShapeMinDistance)
+      continue;
     if (!orthographic && distance > kPlayerNameDistance)
       continue;
 
@@ -1260,6 +1339,7 @@ everyone_overlay_start(const everyone_overlay_callbacks *callbacks) {
 
   LoadShape(kShapePlayer, g_player_shape);
   LoadShape(kShapePet, g_pet_shape);
+  LoadShape(kShapeCollectible, g_collectible_shape);
   LoadShape(kShapeNoteDot, g_note_shape);
 
   if (callbacks != nullptr) {
