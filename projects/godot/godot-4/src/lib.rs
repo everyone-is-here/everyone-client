@@ -38,6 +38,14 @@ impl EveryoneClient {
     }
 
     #[func]
+    fn load_settings(&mut self, config_dir: GString) -> i32 {
+        let Ok(config_dir) = std::ffi::CString::new(config_dir.to_string()) else {
+            return -1;
+        };
+        everyone_library::everyone_library_load_settings(config_dir.as_ptr())
+    }
+
+    #[func]
     fn stop(&mut self) {
         if let Some(client) = self.client.take() {
             client.shutdown();

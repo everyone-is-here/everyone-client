@@ -671,8 +671,9 @@ const METHOD_POLL_EVENT: usize = 6;
 const METHOD_SHAPE_BOX_COUNT: usize = 7;
 const METHOD_SHAPE_BOX: usize = 8;
 const METHOD_RENDER_FRAME: usize = 9;
+const METHOD_LOAD_SETTINGS: usize = 10;
 
-const METHODS: [&str; 10] = [
+const METHODS: [&str; 11] = [
     "start",
     "stop",
     "set_engine_space",
@@ -683,6 +684,7 @@ const METHODS: [&str; 10] = [
     "shape_box_count",
     "shape_box",
     "render_frame",
+    "load_settings",
 ];
 
 extern "C" fn create_instance(_instance: *mut c_void, _method_data: *mut c_void) -> *mut c_void {
@@ -832,6 +834,14 @@ unsafe extern "C" fn method_invoke(
                 if let Some(client) = &instance.client {
                     let frame = everyone_library::render::frame(client);
                     ret = make_render_frame(&frame);
+                }
+            }
+            METHOD_LOAD_SETTINGS => {
+                let config_dir = read_string(arg(0));
+                if let Ok(config_dir) = CString::new(config_dir) {
+                    ret = make_int(i64::from(
+                        everyone_library::everyone_library_load_settings(config_dir.as_ptr()),
+                    ));
                 }
             }
             _ => {}

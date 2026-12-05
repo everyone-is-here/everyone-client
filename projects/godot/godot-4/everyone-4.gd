@@ -70,6 +70,10 @@ func _start_client() -> void:
 		return
 	_client = instance
 
+	var config_dir := ProjectSettings.globalize_path(_extension_path().get_base_dir())
+	if _client.load_settings(config_dir) != 0:
+		push_warning("EveryoneClient: failed to load settings from " + config_dir)
+
 	var log_path := OS.get_user_data_dir().path_join("everyone-library.log")
 	_client.start(RAI_PAL_HOST, log_path)
 	_client.set_engine_space(1.0, ENGINE_RIGHT, ENGINE_FORWARD, ENGINE_UP)
