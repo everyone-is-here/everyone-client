@@ -2,13 +2,6 @@ using EveryoneClient.DataTypes;
 
 namespace EveryoneClient.Generated
 {
-    public struct CollectibleNearbyPayload
-    {
-        public int CollectibleId;
-        public Vector3 Position;
-        public int Origin;
-    }
-
     public struct NoteBroadcastPayload
     {
         public Vector3 Position;

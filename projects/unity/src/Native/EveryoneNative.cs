@@ -10,7 +10,6 @@ namespace EveryoneClient.Native
     {
         public const int KindPlayerUpdate = 1;
         public const int KindNote = 2;
-        public const int KindCollectibleNearby = 3;
 
         public const int SearchLocalPlayer = 0;
         public const int SearchMainCamera = 1;
