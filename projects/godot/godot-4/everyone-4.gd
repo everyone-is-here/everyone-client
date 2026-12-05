@@ -43,6 +43,7 @@ var _primary_material: StandardMaterial3D
 var _secondary_material: StandardMaterial3D
 var _origin_manager: OriginManager
 var _origin_check_time := 0.0
+var _last_scene := 0
 
 func _ready() -> void:
 	process_priority = 1000
@@ -147,6 +148,10 @@ func _update_local_state() -> void:
 	if get_tree().current_scene and get_tree().current_scene.scene_file_path != "":
 		scene_hash = get_tree().current_scene.scene_file_path.hash()
 
+	if scene_hash != _last_scene:
+		_last_scene = scene_hash
+		_clear_notes()
+
 	var origin_id := 0 if _origin_manager == null else _origin_manager.current_id
 	var signs := _scale_signs(target)
 
@@ -210,6 +215,11 @@ func _handle_note_event(event: Dictionary) -> void:
 		add_child(note)
 	note.set_note_position(event["position"], event["origin"])
 	_notes.append(note)
+
+func _clear_notes() -> void:
+	for note in _notes:
+		note.queue_free()
+	_notes.clear()
 
 func _sync_render_frame() -> void:
 	var frame: Dictionary = _client.render_frame()

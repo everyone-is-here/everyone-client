@@ -137,7 +137,7 @@ impl EveryoneClient {
         let Some(client) = &self.client else {
             return;
         };
-        client.local.set_scene(
+        client.set_local_scene(
             scene,
             origin,
             ProtocolBool3 {

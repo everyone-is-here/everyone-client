@@ -890,7 +890,7 @@ unsafe extern "C" fn method_invoke(
             }
             METHOD_SET_LOCAL_SCENE => {
                 if let Some(client) = &instance.client {
-                    client.local.set_scene(
+                    client.set_local_scene(
                         read_int(arg(0)) as i32,
                         read_int(arg(1)) as i32,
                         everyone_library::ProtocolBool3 {

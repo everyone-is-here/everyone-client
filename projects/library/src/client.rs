@@ -322,6 +322,17 @@ impl Client {
         }
     }
 
+    pub fn set_local_scene(&self, scene: i32, origin: i32, scale_signs: Bool3) {
+        let changed = self.local.has_scene() && self.local.scene() != scene;
+        self.local.set_scene(scene, origin, scale_signs);
+        if changed {
+            self.clear_players();
+            self.clear_notes();
+            self.clear_collectibles();
+            self.set_local_has_pet(false);
+        }
+    }
+
     pub fn advance_render(&self) {
         crate::render::advance(self);
     }

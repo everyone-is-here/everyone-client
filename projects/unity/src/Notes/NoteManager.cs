@@ -29,17 +29,22 @@ public class NoteManager : MonoBehaviour
 
     private void OnDestroy()
     {
-        foreach (var note in _notes)
-        {
-            if (note.IsNullOrDestroyed()) continue;
-            Destroy(note.gameObject);
-        }
-        _notes.Clear();
+        Clear();
         Create();
     }
 
     public void AddNote(NoteObject note)
     {
         _notes.Add(note);
+    }
+
+    public void Clear()
+    {
+        foreach (var note in _notes)
+        {
+            if (note.IsNullOrDestroyed()) continue;
+            Destroy(note.gameObject);
+        }
+        _notes.Clear();
     }
 }

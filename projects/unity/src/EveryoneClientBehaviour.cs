@@ -38,6 +38,7 @@ namespace EveryoneClient
     private static readonly List<int> StaleCollectibles = new();
 
     private static GameObject _previousLocalPlayerObject;
+    private static int _lastScene = int.MinValue;
     private static bool _nativeStarted;
 
     public static Camera MainCamera { get; private set; }
@@ -268,9 +269,19 @@ namespace EveryoneClient
       var rotation = originManager.GetLocalRotation(localPlayer.transform.rotation);
       EveryoneNative.SetPlayerPose(position, rotation);
 
+      var scene = UnityHelper.GetScene();
+      if (scene != _lastScene)
+      {
+        _lastScene = scene;
+        if (!NoteManager.Instance.IsNullOrDestroyed())
+        {
+          NoteManager.Instance.Clear();
+        }
+      }
+
       var scaleSigns = localPlayer.transform.lossyScale.ToEveryoneSigns();
       EveryoneNative.SetLocalScene(
-        UnityHelper.GetScene(),
+        scene,
         originManager.CurrentOriginId,
         scaleSigns.X,
         scaleSigns.Y,

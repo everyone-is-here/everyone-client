@@ -267,7 +267,7 @@ pub extern "C" fn everyone_library_set_local_scene(
 ) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if let Some(client) = CLIENT.get() {
-            client.local.set_scene(
+            client.set_local_scene(
                 scene,
                 origin,
                 Bool3 {
