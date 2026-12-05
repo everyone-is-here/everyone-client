@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using EveryoneClient.Extensions;
 using EveryoneClient.Helpers;
+using EveryoneClient.Native;
 using EveryoneClient.Players;
 using EveryoneClient.Settings;
 using UnityEngine;
@@ -78,7 +79,7 @@ public class OriginManager : MonoBehaviour
                 foreach (var originObject in originObjects)
                 {
                     if (originObject == null) continue;
-                    _originTransforms[originObject.transform.GetTransformPath().GetDeterministicHashCode()] =
+                    _originTransforms[EveryoneNative.GetOriginId(originObject.transform.GetTransformPath())] =
                         originObject.transform;
                 }
             }

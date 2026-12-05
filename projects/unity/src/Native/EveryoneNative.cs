@@ -114,6 +114,7 @@ namespace EveryoneClient.Native
         private delegate int ObjectSearchQueryDelegate(int kind, int include, int index, IntPtr outQuery);
         private delegate int RenderingSettingsDelegate(IntPtr outSettings);
         private delegate float UnitsPerMeterDelegate();
+        private delegate int OriginIdDelegate(IntPtr path);
         private delegate void SetEngineSpaceDelegate(
             float unitsPerMeter,
             float rightX, float rightY, float rightZ,
@@ -147,6 +148,7 @@ namespace EveryoneClient.Native
         private static ObjectSearchQueryDelegate _objectSearchQuery;
         private static RenderingSettingsDelegate _renderingSettings;
         private static UnitsPerMeterDelegate _unitsPerMeter;
+        private static OriginIdDelegate _originId;
         private static SetEngineSpaceDelegate _setEngineSpace;
         private static SetPlayerPoseDelegate _setPlayerPose;
         private static SetCameraDelegate _setCamera;
@@ -181,6 +183,7 @@ namespace EveryoneClient.Native
             _objectSearchQuery = GetExport<ObjectSearchQueryDelegate>("everyone_library_object_search_query");
             _renderingSettings = GetExport<RenderingSettingsDelegate>("everyone_library_rendering_settings");
             _unitsPerMeter = GetExport<UnitsPerMeterDelegate>("everyone_library_units_per_meter");
+            _originId = GetExport<OriginIdDelegate>("everyone_library_origin_id");
             _setEngineSpace = GetExport<SetEngineSpaceDelegate>("everyone_library_set_engine_space");
             _setPlayerPose = GetExport<SetPlayerPoseDelegate>("everyone_library_set_player_pose");
             _setCamera = GetExport<SetCameraDelegate>("everyone_library_set_camera");
@@ -399,6 +402,19 @@ namespace EveryoneClient.Native
         public static float GetUnitsPerMeter()
         {
             return _unitsPerMeter?.Invoke() ?? 1f;
+        }
+
+        public static int GetOriginId(string path)
+        {
+            if (_originId == null)
+            {
+                return 0;
+            }
+
+            using (var pathPtr = new Utf8String(path))
+            {
+                return _originId(pathPtr.Pointer);
+            }
         }
 
         public static GameSettings.SearchQuery[] GetSearchQueries(int kind, bool include)

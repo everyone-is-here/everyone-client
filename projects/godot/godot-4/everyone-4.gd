@@ -92,7 +92,7 @@ func _start_client() -> void:
 	_secondary_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_secondary_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 
-	_origin_manager = OriginManager.new(get_tree())
+	_origin_manager = OriginManager.new(get_tree(), _client)
 
 func _process(delta: float) -> void:
 	if _client == null:
@@ -589,18 +589,20 @@ class Collectible3D:
 
 class OriginManager:
 	var tree: SceneTree
+	var client: Object
 	var origins := {}
 	var current_id := 0
 	var uses_origins := false
 
-	func _init(scene_tree: SceneTree) -> void:
+	func _init(scene_tree: SceneTree, native_client: Object) -> void:
 		tree = scene_tree
+		client = native_client
 
 	func refresh() -> void:
 		origins.clear()
 		for node in tree.get_nodes_in_group("everyone_origin"):
 			if node is Node3D:
-				origins[node.get_path().hash()] = node
+				origins[client.origin_id(String(node.get_path()))] = node
 		uses_origins = origins.size() > 0
 
 	func check(local_player: Node) -> void:

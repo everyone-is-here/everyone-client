@@ -157,6 +157,11 @@ impl EveryoneClient {
     }
 
     #[func]
+    fn origin_id(&self, path: GString) -> i32 {
+        everyone_library::origin_id(&path.to_string())
+    }
+
+    #[func]
     fn render_frame(&mut self) -> VarDictionary {
         let mut dict = VarDictionary::new();
         let Some(client) = &self.client else {

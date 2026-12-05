@@ -738,8 +738,9 @@ const METHOD_SHAPE_BOX: usize = 8;
 const METHOD_RENDER_FRAME: usize = 9;
 const METHOD_LOAD_SETTINGS: usize = 10;
 const METHOD_UNITS_PER_METER: usize = 11;
+const METHOD_ORIGIN_ID: usize = 12;
 
-const METHODS: [&str; 12] = [
+const METHODS: [&str; 13] = [
     "start",
     "stop",
     "set_engine_space",
@@ -752,6 +753,7 @@ const METHODS: [&str; 12] = [
     "render_frame",
     "load_settings",
     "units_per_meter",
+    "origin_id",
 ];
 
 extern "C" fn create_instance(_instance: *mut c_void, _method_data: *mut c_void) -> *mut c_void {
@@ -915,6 +917,9 @@ unsafe extern "C" fn method_invoke(
                 if let Some(client) = &instance.client {
                     ret = make_real(f64::from(client.local.units_per_meter()));
                 }
+            }
+            METHOD_ORIGIN_ID => {
+                ret = make_int(i64::from(everyone_library::origin_id(&read_string(arg(0)))));
             }
             _ => {}
         }

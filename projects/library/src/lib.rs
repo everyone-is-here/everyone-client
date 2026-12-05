@@ -28,7 +28,7 @@ pub use events::{
     Event, EventQueue, KIND_COLLECTIBLE_NEARBY, KIND_CONNECTED, KIND_DISCONNECTED, KIND_NOTE,
     KIND_PLAYER_JOIN, KIND_PLAYER_UPDATE,
 };
-pub use local::LocalState;
+pub use local::{LocalState, origin_id};
 
 // Re-exported so engine bindings can build the local-state types without
 // depending on `everyone-protocol` directly.
@@ -305,6 +305,14 @@ pub extern "C" fn everyone_library_units_per_meter() -> f32 {
             .map_or(1.0, |client| client.local.units_per_meter())
     }))
     .unwrap_or(1.0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn everyone_library_origin_id(path: *const c_char) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        c_string(path).map_or(0, |path| local::origin_id(&path))
+    }))
+    .unwrap_or(0)
 }
 
 pub const SEARCH_LOCAL_PLAYER: i32 = 0;

@@ -9,6 +9,15 @@ use crate::spatial::Transform;
 pub const LISTENER_PLAYER: i32 = 0;
 pub const LISTENER_CAMERA: i32 = 1;
 
+pub fn origin_id(path: &str) -> i32 {
+    let mut hash: u32 = 2_166_136_261;
+    for byte in path.as_bytes() {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(16_777_619);
+    }
+    hash as i32
+}
+
 pub struct LocalState {
     engine_units_per_meter: AtomicU32,
     base_scale: AtomicU32,

@@ -33,7 +33,11 @@ const fn cube(position: [f32; 3], scale: [f32; 3], material: i32) -> ShapeBox {
 static PLAYER: [ShapeBox; 3] = [
     cube([0.0, 0.0, 0.0], [0.48, 0.4, 0.4], MATERIAL_PRIMARY),
     cube([0.096, 0.04, 0.21], [0.096, 0.02, 0.02], MATERIAL_SECONDARY),
-    cube([-0.096, 0.04, 0.21], [0.096, 0.02, 0.02], MATERIAL_SECONDARY),
+    cube(
+        [-0.096, 0.04, 0.21],
+        [0.096, 0.02, 0.02],
+        MATERIAL_SECONDARY,
+    ),
 ];
 
 static PET: [ShapeBox; 3] = [

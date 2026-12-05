@@ -61,7 +61,7 @@ func _ready() -> void:
 	_secondary_material.flags_unshaded = true
 	_secondary_material.params_cull_mode = SpatialMaterial.CULL_DISABLED
 
-	_origin_manager = OriginManager.new(get_tree())
+	_origin_manager = OriginManager.new(get_tree(), _client)
 
 func _exit_tree() -> void:
 	if _client:
@@ -610,18 +610,20 @@ class Collectible3D:
 
 class OriginManager:
 	var tree: SceneTree
+	var client: Object
 	var origins := {}
 	var current_id := 0
 	var uses_origins := false
 
-	func _init(scene_tree: SceneTree) -> void:
+	func _init(scene_tree: SceneTree, native_client: Object) -> void:
 		tree = scene_tree
+		client = native_client
 
 	func refresh() -> void:
 		origins.clear()
 		for node in tree.get_nodes_in_group("everyone_origin"):
 			if node is Spatial:
-				origins[node.get_path().hash()] = node
+				origins[client.origin_id(String(node.get_path()))] = node
 		uses_origins = origins.size() > 0
 
 	func check(local_player: Node) -> void:

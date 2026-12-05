@@ -17,6 +17,7 @@ typedef void (*SetLocalSceneFn)(int32_t, int32_t, int32_t, int32_t, int32_t);
 typedef void (*SetCameraFn)(float, float, float, float, float, float, float,
                             float, float, float);
 typedef void (*SetOverlayRenderingFn)(int32_t);
+typedef int32_t (*OriginIdFn)(const char *);
 
 static HMODULE g_library;
 static InitFn g_init;
@@ -27,6 +28,7 @@ static SetPlayerPoseFn g_set_player_pose;
 static SetLocalSceneFn g_set_local_scene;
 static SetCameraFn g_set_camera;
 static SetOverlayRenderingFn g_set_overlay_rendering;
+static OriginIdFn g_origin_id;
 
 static void raise_last_error(lua_State *L, const char *operation) {
   luaL_error(L, "%s failed (Windows error %lu)", operation,
@@ -197,6 +199,14 @@ static int l_set_camera(lua_State *L) {
   return 0;
 }
 
+static int l_origin_id(lua_State *L) {
+  if (g_origin_id == NULL) {
+    g_origin_id = (OriginIdFn)(void *)resolve(L, "everyone_library_origin_id");
+  }
+  lua_pushinteger(L, (lua_Integer)g_origin_id(luaL_checkstring(L, 1)));
+  return 1;
+}
+
 static int l_set_overlay_rendering(lua_State *L) {
   if (g_set_overlay_rendering == NULL) {
     g_set_overlay_rendering = (SetOverlayRenderingFn)(void *)resolve(
@@ -216,6 +226,7 @@ static const luaL_Reg kFunctions[] = {
     {"set_local_scene", l_set_local_scene},
     {"set_camera", l_set_camera},
     {"set_overlay_rendering", l_set_overlay_rendering},
+    {"origin_id", l_origin_id},
     {NULL, NULL},
 };
 
