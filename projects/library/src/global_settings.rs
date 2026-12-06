@@ -11,7 +11,7 @@ use crate::local::{LISTENER_CAMERA, LISTENER_PLAYER};
 use crate::rai_pal;
 
 pub const MOD_ID: &str = "everyone";
-pub const FILE_NAME: &str = "settings.json";
+pub const FILE_NAME: &str = "global-settings.json";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
