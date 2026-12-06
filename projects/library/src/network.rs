@@ -17,7 +17,7 @@ use everyone_protocol::payloads::{
 use crate::client::{Client, SystemMessageKind};
 use crate::config;
 use crate::events::Event;
-use crate::token;
+use crate::rai_pal;
 
 const RETRY_INTERVAL: Duration = Duration::from_secs(2);
 const SEND_INTERVAL: Duration = Duration::from_millis(100);
@@ -73,43 +73,52 @@ pub fn spawn(client: Arc<Client>) {
 fn run_session(client: &Arc<Client>) -> Result<()> {
     // Any failure here means we could not authenticate with Rai Pal, whether it
     // is not running, not listening, or not signed in.
-    let token = match token::fetch(&client.config) {
+    let token = match rai_pal::fetch_token(&client.config) {
         Ok(token) => token,
         Err(err) => {
             #[cfg(feature = "overlay")]
-            report_status(&client, AUTH_FAILED_TEXT, SystemMessageKind::Error, false);
+            report_status(client, AUTH_FAILED_TEXT, SystemMessageKind::Error, false);
             return Err(err);
         }
     };
 
     #[cfg(feature = "overlay")]
-    report_status(&client, CONNECTING_TEXT, SystemMessageKind::Info, false);
+    report_status(client, CONNECTING_TEXT, SystemMessageKind::Info, false);
 
     let address = client.config.server_socket_addr()?;
 
     let mut stream = TcpStream::connect_timeout(&address, config::CONNECT_TIMEOUT)
-        .with_context(|| format!("failed to connect to {}", client.config.server))?;
+        .with_context(|| format!("failed to connect to {}", client.config.server()))?;
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(READ_POLL_INTERVAL))?;
     stream.set_write_timeout(Some(config::IO_TIMEOUT))?;
 
     send_player_join(&mut stream, &client.config.game_name, &token)?;
 
-    log::info!("Connected to Everyone server at {}", client.config.server);
+    log::info!("Connected to Everyone server at {}", client.config.server());
     client.status.set_connected(true);
     client.events.push(Event::connected());
     client.clear_system_chat();
     #[cfg(feature = "overlay")]
-    report_status(&client, CONNECTED_TEXT, SystemMessageKind::Success, true);
+    report_status(client, CONNECTED_TEXT, SystemMessageKind::Success, true);
 
     let mut read_buffer: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 8192];
+    let connected_server = client.config.server();
     let mut last_update = Instant::now()
         .checked_sub(SEND_INTERVAL)
         .unwrap_or_else(Instant::now);
 
     loop {
         if client.is_shutdown() {
+            return Ok(());
+        }
+
+        let current_server = client.config.server();
+        if current_server != connected_server {
+            log::info!(
+                "Server settings changed from {connected_server} to {current_server}; reconnecting"
+            );
             return Ok(());
         }
 

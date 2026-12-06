@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -17,13 +18,19 @@
 
 // C ABI shared with the Rust client (src/overlay.rs). Keep the layout in sync.
 typedef void (*everyone_overlay_submit_fn)(const char *text, void *user);
-typedef void (*everyone_overlay_voice_settings_fn)(int enable_voice,
-                                                   int mute_mic,
-                                                   int noise_suppression,
-                                                   void *user);
-typedef void (*everyone_overlay_mic_selected_fn)(int index, void *user);
+typedef void (*everyone_overlay_global_settings_fn)(const struct everyone_overlay_global_settings *settings, void *user);
 
-typedef void (*everyone_overlay_listener_fn)(int source, void *user);
+constexpr int kSettingsTextCapacity = 128;
+
+struct everyone_overlay_global_settings {
+  char server_address[kSettingsTextCapacity];
+  int server_port;
+  int voice_enabled;
+  int mute_mic;
+  int noise_suppression;
+  int mic_index;
+  int listener_source;
+};
 
 // Fills the camera basis, remote players, pets, notes, chat and own chat for
 // the current frame. Returns the number of players written; the note, chat and
@@ -46,9 +53,7 @@ typedef int (*everyone_overlay_frame_fn)(
 
 struct everyone_overlay_callbacks {
   everyone_overlay_submit_fn on_submit;
-  everyone_overlay_voice_settings_fn on_voice_settings;
-  everyone_overlay_mic_selected_fn on_mic_selected;
-  everyone_overlay_listener_fn on_listener_selected;
+  everyone_overlay_global_settings_fn on_global_settings;
   everyone_overlay_frame_fn get_frame;
   const char *log_path;
   void *user;
@@ -111,17 +116,18 @@ constexpr OverlayToggleKeys kToggleKeys{};
 everyone_overlay_submit_fn g_submit = nullptr;
 void *g_submit_user = nullptr;
 
-everyone_overlay_voice_settings_fn g_voice_settings = nullptr;
+everyone_overlay_global_settings_fn g_global_settings_callback = nullptr;
+
+char g_server_address[kSettingsTextCapacity] = "everyone.raicuparta.com";
+int g_server_port = 1337;
 bool g_voice_enabled = false;
 bool g_mute_mic = false;
 bool g_noise_suppression = true;
 
-everyone_overlay_mic_selected_fn g_mic_selected = nullptr;
 std::vector<std::string> g_mic_devices;
 int g_mic_index = 0;
 
 everyone_overlay_frame_fn g_get_frame = nullptr;
-everyone_overlay_listener_fn g_listener_selected = nullptr;
 int g_listener_source = 0;
 
 constexpr int kMaxPlayers = 64;
@@ -216,14 +222,6 @@ void DrawBackdropText(ImDrawList *draw, ImFont *font, float size,
   draw->AddText(font, size, pos, color, text);
 }
 
-std::string ShortcutLabel(ImGuiKey key) {
-  if (key >= ImGuiKey_0 && key <= ImGuiKey_9)
-    return std::string("[") + static_cast<char>('0' + (key - ImGuiKey_0)) + "]";
-  if (key >= ImGuiKey_A && key <= ImGuiKey_Z)
-    return std::string("[") + static_cast<char>('A' + (key - ImGuiKey_A)) + "]";
-  return "[]";
-}
-
 const char *ToggleKeyLabel(InGameOverlay::ToggleKey key) {
   switch (key) {
   case InGameOverlay::ToggleKey::SHIFT:
@@ -279,6 +277,31 @@ std::string StartupMessage() {
 void ShortcutPromptText(const char *label) {
   ImGui::TextDisabled("%s", label);
   ImGui::SameLine();
+}
+
+void CopyText(char *destination, size_t size, const char *source) {
+  std::snprintf(destination, size, "%s", source != nullptr ? source : "");
+}
+
+everyone_overlay_global_settings CurrentGlobalSettings() {
+  everyone_overlay_global_settings settings{};
+  CopyText(settings.server_address, sizeof(settings.server_address),
+           g_server_address);
+  settings.server_port = g_server_port;
+  settings.voice_enabled = g_voice_enabled ? 1 : 0;
+  settings.mute_mic = g_mute_mic ? 1 : 0;
+  settings.noise_suppression = g_noise_suppression ? 1 : 0;
+  settings.mic_index = g_mic_index;
+  settings.listener_source = g_listener_source;
+  return settings;
+}
+
+std::string ShortcutLabel(ImGuiKey key) {
+  if (key >= ImGuiKey_0 && key <= ImGuiKey_9)
+    return std::string("[") + static_cast<char>('0' + (key - ImGuiKey_0)) + "]";
+  if (key >= ImGuiKey_A && key <= ImGuiKey_Z)
+    return std::string("[") + static_cast<char>('A' + (key - ImGuiKey_A)) + "]";
+  return "[]";
 }
 
 void ShortcutPrompt(ImGuiKey key) {
@@ -984,14 +1007,8 @@ void OverlayDraw() {
 
   everyone_overlay_submit_fn submit = nullptr;
   void *submit_user = nullptr;
-  everyone_overlay_voice_settings_fn voice_fn = nullptr;
-  bool voice_enabled_value = false;
-  bool mute_mic_value = false;
-  bool noise_suppression_value = false;
-  everyone_overlay_mic_selected_fn mic_fn = nullptr;
-  int mic_index_value = 0;
-  everyone_overlay_listener_fn listener_fn = nullptr;
-  int listener_value = 0;
+  everyone_overlay_global_settings_fn global_fn = nullptr;
+  everyone_overlay_global_settings global_value{};
   char submitted[sizeof(g_input)] = {0};
 
   {
@@ -1032,11 +1049,9 @@ void OverlayDraw() {
     if (ImGui::IsKeyPressed(ImGuiKey_Tab, false))
       requested_tab = (g_active_tab + 1) % kTabCount;
 
-    auto notify_voice_changed = [&]() {
-      voice_fn = g_voice_settings;
-      voice_enabled_value = g_voice_enabled;
-      mute_mic_value = g_mute_mic;
-      noise_suppression_value = g_noise_suppression;
+    auto notify_global_changed = [&]() {
+      global_fn = g_global_settings_callback;
+      global_value = CurrentGlobalSettings();
     };
 
     ShortcutPromptText("[Tab]");
@@ -1123,18 +1138,18 @@ void OverlayDraw() {
 
           if (CheckboxShortcut(kShortcuts.voice_enabled, "Enable voice chat",
                                g_voice_enabled, true))
-            notify_voice_changed();
+            notify_global_changed();
 
           ImGui::BeginDisabled(!g_voice_enabled);
 
           if (CheckboxShortcut(kShortcuts.mute_mic, "Mute mic", g_mute_mic,
                                g_voice_enabled))
-            notify_voice_changed();
+            notify_global_changed();
 
           if (CheckboxShortcut(kShortcuts.noise_suppression,
                                "Noise suppression", g_noise_suppression,
                                g_voice_enabled))
-            notify_voice_changed();
+            notify_global_changed();
 
           ShortcutPrompt(kShortcuts.mic_device);
           ImGui::TextUnformatted("Mic device");
@@ -1145,8 +1160,7 @@ void OverlayDraw() {
                 ImGui::IsKeyPressed(kShortcuts.mic_device, false)) {
               g_mic_index =
                   (g_mic_index + 1) % static_cast<int>(g_mic_devices.size());
-              mic_fn = g_mic_selected;
-              mic_index_value = g_mic_index;
+              notify_global_changed();
             }
 
             ImGui::SetNextItemWidth(340.0f * kTextScale);
@@ -1160,8 +1174,7 @@ void OverlayDraw() {
                                       selected) &&
                     device != g_mic_index) {
                   g_mic_index = device;
-                  mic_fn = g_mic_selected;
-                  mic_index_value = device;
+                  notify_global_changed();
                 }
                 if (selected)
                   ImGui::SetItemDefaultFocus();
@@ -1180,8 +1193,7 @@ void OverlayDraw() {
           if (g_voice_enabled &&
               ImGui::IsKeyPressed(kShortcuts.listener, false)) {
             g_listener_source = (g_listener_source + 1) % 2;
-            listener_fn = g_listener_selected;
-            listener_value = g_listener_source;
+            notify_global_changed();
           }
 
           ImGui::SetNextItemWidth(150.0f * kTextScale);
@@ -1190,14 +1202,12 @@ void OverlayDraw() {
             if (ImGui::Selectable("Player", g_listener_source == 0) &&
                 g_listener_source != 0) {
               g_listener_source = 0;
-              listener_fn = g_listener_selected;
-              listener_value = 0;
+              notify_global_changed();
             }
             if (ImGui::Selectable("Camera", g_listener_source == 1) &&
                 g_listener_source != 1) {
               g_listener_source = 1;
-              listener_fn = g_listener_selected;
-              listener_value = 1;
+              notify_global_changed();
             }
             ImGui::EndCombo();
           }
@@ -1214,11 +1224,7 @@ void OverlayDraw() {
             g_noise_suppression = true;
             g_mic_index = 0;
             g_listener_source = 0;
-            notify_voice_changed();
-            mic_fn = g_mic_selected;
-            mic_index_value = g_mic_index;
-            listener_fn = g_listener_selected;
-            listener_value = g_listener_source;
+            notify_global_changed();
           }
         }
 
@@ -1254,15 +1260,8 @@ void OverlayDraw() {
   if (submit != nullptr)
     submit(submitted, submit_user);
 
-  if (voice_fn != nullptr)
-    voice_fn(voice_enabled_value ? 1 : 0, mute_mic_value ? 1 : 0,
-             noise_suppression_value ? 1 : 0, submit_user);
-
-  if (mic_fn != nullptr)
-    mic_fn(mic_index_value, submit_user);
-
-  if (listener_fn != nullptr)
-    listener_fn(listener_value, submit_user);
+  if (global_fn != nullptr)
+    global_fn(&global_value, g_submit_user);
 }
 
 void OverlayHookReady(InGameOverlay::OverlayHookState state) {
@@ -1347,15 +1346,29 @@ everyone_overlay_start(const everyone_overlay_callbacks *callbacks) {
 
     std::lock_guard<std::mutex> lock(g_mutex);
     g_submit = callbacks->on_submit;
-    g_voice_settings = callbacks->on_voice_settings;
-    g_mic_selected = callbacks->on_mic_selected;
-    g_listener_selected = callbacks->on_listener_selected;
+    g_global_settings_callback = callbacks->on_global_settings;
     g_get_frame = callbacks->get_frame;
     g_submit_user = callbacks->user;
   }
 
   g_worker = new std::thread(WorkerMain);
   return 0;
+}
+
+extern "C" void everyone_overlay_set_global_settings(
+    const everyone_overlay_global_settings *settings) {
+  if (settings == nullptr)
+    return;
+
+  std::lock_guard<std::mutex> lock(g_mutex);
+  CopyText(g_server_address, sizeof(g_server_address),
+           settings->server_address);
+  g_server_port = settings->server_port;
+  g_voice_enabled = settings->voice_enabled != 0;
+  g_mute_mic = settings->mute_mic != 0;
+  g_noise_suppression = settings->noise_suppression != 0;
+  g_mic_index = settings->mic_index;
+  g_listener_source = settings->listener_source;
 }
 
 extern "C" void everyone_overlay_set_connected(int connected) {

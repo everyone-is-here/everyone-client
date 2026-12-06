@@ -195,6 +195,7 @@ pub struct Client {
 impl Client {
     pub fn start(config: Config) -> Arc<Self> {
         let settings = crate::settings::get();
+        let global_settings = crate::global_settings::get();
         let client = Arc::new(Self {
             config,
             settings,
@@ -217,11 +218,11 @@ impl Client {
             #[cfg(feature = "audio")]
             remote_sources: voice::remote_sources(),
             #[cfg(feature = "audio")]
-            voice_enabled: AtomicBool::new(false),
+            voice_enabled: AtomicBool::new(global_settings.voice.enabled),
             #[cfg(feature = "audio")]
-            voice_mic_muted: AtomicBool::new(false),
+            voice_mic_muted: AtomicBool::new(global_settings.voice.mute_mic),
             #[cfg(feature = "audio")]
-            voice_noise_suppression: AtomicBool::new(true),
+            voice_noise_suppression: AtomicBool::new(global_settings.voice.noise_suppression),
             #[cfg(feature = "audio")]
             voice_thread_running: AtomicBool::new(false),
             #[cfg(feature = "audio")]
@@ -233,6 +234,18 @@ impl Client {
         });
 
         client.local.set_base_scale(client.settings.base_scale);
+        client
+            .local
+            .set_listener_source(global_settings.voice.listener.overlay_value());
+
+        #[cfg(feature = "audio")]
+        {
+            client
+                .mic
+                .set_initial_index(global_settings.voice.mic_index);
+            client.set_mic_muted(global_settings.voice.mute_mic);
+            client.set_noise_suppression(global_settings.voice.noise_suppression);
+        }
 
         network::spawn(Arc::clone(&client));
 
@@ -240,6 +253,9 @@ impl Client {
         {
             crate::overlay::start(Arc::clone(&client));
         }
+
+        #[cfg(feature = "audio")]
+        client.set_voice_enabled(global_settings.voice.enabled);
 
         client
     }

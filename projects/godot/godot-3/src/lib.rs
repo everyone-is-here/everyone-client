@@ -993,10 +993,11 @@ unsafe extern "C" fn method_invoke(
             }
             METHOD_OBJECT_SEARCH_COUNT => {
                 if let Some(client) = &instance.client {
+                    let settings = &client.settings;
                     let search = match read_int(arg(0)) {
-                        0 => &client.settings.local_player,
-                        1 => &client.settings.main_camera,
-                        2 => &client.settings.origin,
+                        0 => &settings.local_player,
+                        1 => &settings.main_camera,
+                        2 => &settings.origin,
                         _ => return ret,
                     };
                     let queries = if read_bool(arg(1)) {
@@ -1009,10 +1010,11 @@ unsafe extern "C" fn method_invoke(
             }
             METHOD_OBJECT_SEARCH_QUERY => {
                 if let Some(client) = &instance.client {
+                    let settings = &client.settings;
                     let search = match read_int(arg(0)) {
-                        0 => &client.settings.local_player,
-                        1 => &client.settings.main_camera,
-                        2 => &client.settings.origin,
+                        0 => &settings.local_player,
+                        1 => &settings.main_camera,
+                        2 => &settings.origin,
                         _ => return ret,
                     };
                     let queries = if read_bool(arg(1)) {

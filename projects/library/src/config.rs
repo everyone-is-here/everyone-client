@@ -9,7 +9,6 @@ const DEFAULT_RAI_PAL_PORT_END: u16 = 43960;
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    pub server: String,
     pub game_name: String,
     pub rai_pal_host: String,
     pub rai_pal_port_start: u16,
@@ -19,7 +18,6 @@ pub struct Config {
 impl Config {
     pub fn new(rai_pal_host: Option<&str>) -> Self {
         Self {
-            server: crate::settings::server(),
             game_name: crate::game_id::game_id(),
             rai_pal_host: rai_pal_host
                 .filter(|host| !host.trim().is_empty())
@@ -31,12 +29,17 @@ impl Config {
         }
     }
 
+    pub fn server(&self) -> String {
+        crate::global_settings::server()
+    }
+
     pub fn server_socket_addr(&self) -> Result<SocketAddr> {
-        self.server
+        let server = self.server();
+        server
             .to_socket_addrs()
-            .map_err(|err| anyhow!("could not resolve {}: {err}", self.server))?
+            .map_err(|err| anyhow!("could not resolve {server}: {err}"))?
             .next()
-            .ok_or_else(|| anyhow!("could not resolve {}", self.server))
+            .ok_or_else(|| anyhow!("could not resolve {server}"))
     }
 }
 

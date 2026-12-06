@@ -5,16 +5,17 @@ mod config;
 mod debug;
 mod events;
 mod game_id;
+mod global_settings;
 mod local;
 mod logging;
 mod network;
 #[cfg(feature = "overlay")]
 mod overlay;
+mod rai_pal;
 pub mod render;
 mod settings;
 pub mod shapes;
 mod spatial;
-mod token;
 #[cfg(feature = "audio")]
 pub mod voice;
 
@@ -104,7 +105,10 @@ pub fn start_client(rai_pal_host: Option<&str>, log_path: Option<&str>) -> Arc<C
     #[cfg(feature = "overlay")]
     crate::overlay::set_log_path(log_path);
 
-    Client::start(Config::new(rai_pal_host))
+    let config = Config::new(rai_pal_host);
+    global_settings::load(&config);
+
+    Client::start(config)
 }
 
 fn c_string(ptr: *const c_char) -> Option<String> {
@@ -378,10 +382,10 @@ fn object_search(client: &Client, kind: i32) -> Option<&settings::ObjectSearch> 
     }
 }
 
-fn object_search_queries<'a>(
-    search: &'a settings::ObjectSearch,
+fn object_search_queries(
+    search: &settings::ObjectSearch,
     include: i32,
-) -> &'a [settings::SearchQuery] {
+) -> &[settings::SearchQuery] {
     if include != 0 {
         &search.include
     } else {
@@ -455,9 +459,10 @@ pub extern "C" fn everyone_library_rendering_settings(out: *mut EveryoneRenderin
         };
 
         let mut result: EveryoneRenderingSettings = unsafe { std::mem::zeroed() };
-        result.render_queue = client.settings.rendering.render_queue;
+        let settings = &client.settings;
+        result.render_queue = settings.rendering.render_queue;
         result.shader_name_len = copy_string(
-            &client.settings.rendering.shader_name,
+            &settings.rendering.shader_name,
             result.shader_name.as_mut_slice(),
         );
         unsafe { std::ptr::write(out, result) };
@@ -587,12 +592,13 @@ pub extern "C" fn everyone_library_poll_event(out: *mut EveryoneClientEvent) -> 
 
         let units = client.local.units_per_meter();
         if event.kind == KIND_NOTE {
+            let settings = &client.settings;
             let inv_units = 1.0 / units;
-            let offset = client.settings.note.position_offset;
+            let offset = settings.note.position_offset;
             position[0] += offset[0] * inv_units;
             position[1] += offset[1] * inv_units;
             position[2] += offset[2] * inv_units;
-            rotation = crate::render::euler_to_quaternion(client.settings.note.euler_angles_offset);
+            rotation = crate::render::euler_to_quaternion(settings.note.euler_angles_offset);
         }
 
         let mut c_event: EveryoneClientEvent = unsafe { std::mem::zeroed() };

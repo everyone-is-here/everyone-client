@@ -31,7 +31,6 @@ static LOG_PATH: OnceLock<CString> = OnceLock::new();
 
 // Kept for the voice-settings callback, which needs an owned `Arc` to spawn
 // threads. The `user` pointer passed to C is the same allocation, never freed.
-#[cfg(feature = "audio")]
 static CLIENT: OnceLock<Arc<Client>> = OnceLock::new();
 
 // Must match `everyone_overlay_callbacks` in
@@ -79,9 +78,8 @@ type FrameFn = unsafe extern "C" fn(
     user: *mut c_void,
 ) -> c_int;
 
-type ListenerFn = unsafe extern "C" fn(source: c_int, user: *mut c_void);
-
 const NAME_CAPACITY: usize = 128;
+const SETTINGS_TEXT_CAPACITY: usize = 128;
 const NOTE_TEXT_CAPACITY: usize = 256;
 const CHAT_TEXT_CAPACITY: usize = 256;
 const CHAT_KIND_PLAYER: i32 = 0;
@@ -90,18 +88,23 @@ const CHAT_KIND_ERROR: i32 = 2;
 const CHAT_KIND_SUCCESS: i32 = 3;
 
 #[repr(C)]
+struct OverlayGlobalSettings {
+    server_address: [u8; SETTINGS_TEXT_CAPACITY],
+    server_port: c_int,
+    voice_enabled: c_int,
+    mute_mic: c_int,
+    noise_suppression: c_int,
+    mic_index: c_int,
+    listener_source: c_int,
+}
+
+type GlobalSettingsFn =
+    unsafe extern "C" fn(settings: *const OverlayGlobalSettings, user: *mut c_void);
+
+#[repr(C)]
 struct OverlayCallbacks {
     on_submit: Option<unsafe extern "C" fn(text: *const c_char, user: *mut c_void)>,
-    on_voice_settings: Option<
-        unsafe extern "C" fn(
-            enable_voice: c_int,
-            mute_mic: c_int,
-            noise_suppression: c_int,
-            user: *mut c_void,
-        ),
-    >,
-    on_mic_selected: Option<unsafe extern "C" fn(index: c_int, user: *mut c_void)>,
-    on_listener_selected: Option<ListenerFn>,
+    on_global_settings: Option<GlobalSettingsFn>,
     get_frame: Option<FrameFn>,
     log_path: *const c_char,
     user: *mut c_void,
@@ -111,6 +114,22 @@ unsafe extern "C" {
     fn everyone_overlay_start(callbacks: *const OverlayCallbacks) -> c_int;
     fn everyone_overlay_set_connected(connected: c_int);
     fn everyone_overlay_set_mic_devices(names: *const *const c_char, count: c_int, selected: c_int);
+    fn everyone_overlay_set_global_settings(settings: *const OverlayGlobalSettings);
+}
+
+fn copy_text(destination: &mut [u8], value: &str) {
+    let bytes = value.as_bytes();
+    let length = bytes.len().min(destination.len().saturating_sub(1));
+    destination[..length].copy_from_slice(&bytes[..length]);
+    destination[length] = 0;
+}
+
+fn read_text(value: &[u8]) -> String {
+    let length = value
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(value.len());
+    String::from_utf8_lossy(&value[..length]).into_owned()
 }
 
 pub(crate) fn set_log_path(log_path: Option<&str>) {
@@ -128,17 +147,31 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
     // The overlay lives for the process lifetime and this reference is never
     // released, so handing the client pointer to the C++ callback stays valid.
     let connected = client.is_connected();
-    #[cfg(feature = "audio")]
     let _ = CLIENT.set(Arc::clone(&client));
+
+    let global = crate::global_settings::get();
+    let mut global_settings = OverlayGlobalSettings {
+        server_address: [0; SETTINGS_TEXT_CAPACITY],
+        server_port: c_int::from(global.server.port),
+        voice_enabled: c_int::from(global.voice.enabled),
+        mute_mic: c_int::from(global.voice.mute_mic),
+        noise_suppression: c_int::from(global.voice.noise_suppression),
+        mic_index: global.voice.mic_index as c_int,
+        listener_source: global.voice.listener.overlay_value(),
+    };
+    copy_text(&mut global_settings.server_address, &global.server.address);
+
+    unsafe {
+        everyone_overlay_set_global_settings(&global_settings);
+    }
+
     let user = Arc::into_raw(client) as *mut c_void;
     let log_path = LOG_PATH
         .get()
         .map_or(std::ptr::null(), |path| path.as_ptr());
     let callbacks = OverlayCallbacks {
         on_submit: Some(on_submit),
-        on_voice_settings: Some(on_voice_settings),
-        on_mic_selected: Some(on_mic_selected),
-        on_listener_selected: Some(on_listener_selected),
+        on_global_settings: Some(on_global_settings),
         get_frame: Some(get_frame),
         log_path,
         user,
@@ -186,41 +219,39 @@ unsafe extern "C" fn on_submit(text: *const c_char, user: *mut c_void) {
     submit(client, text);
 }
 
-unsafe extern "C" fn on_voice_settings(
-    enable_voice: c_int,
-    mute_mic: c_int,
-    noise_suppression: c_int,
-    _user: *mut c_void,
-) {
-    #[cfg(feature = "audio")]
-    if let Some(client) = CLIENT.get() {
-        client.set_voice_enabled(enable_voice != 0);
-        client.set_mic_muted(mute_mic != 0);
-        client.set_noise_suppression(noise_suppression != 0);
-    }
-
-    #[cfg(not(feature = "audio"))]
-    let _ = (enable_voice, mute_mic, noise_suppression);
-}
-
-unsafe extern "C" fn on_mic_selected(index: c_int, _user: *mut c_void) {
-    #[cfg(feature = "audio")]
-    if let Some(client) = CLIENT.get() {
-        client.set_mic_index(index.max(0) as usize);
-    }
-
-    #[cfg(not(feature = "audio"))]
-    let _ = index;
-}
-
-unsafe extern "C" fn on_listener_selected(source: c_int, user: *mut c_void) {
-    if user.is_null() {
+unsafe extern "C" fn on_global_settings(settings: *const OverlayGlobalSettings, user: *mut c_void) {
+    if settings.is_null() || user.is_null() {
         return;
     }
 
     // SAFETY: `user` is the leaked `Arc<Client>` from `start`.
     let client = unsafe { &*user.cast::<Client>() };
-    client.local.set_listener_source(source);
+    let settings = unsafe { &*settings };
+    let address = read_text(&settings.server_address);
+    let port = settings.server_port.clamp(1, i32::from(u16::MAX)) as u16;
+    let listener = crate::global_settings::ListenerSource::from_overlay(settings.listener_source);
+
+    client.local.set_listener_source(listener.overlay_value());
+
+    #[cfg(feature = "audio")]
+    {
+        client.set_mic_muted(settings.mute_mic != 0);
+        client.set_noise_suppression(settings.noise_suppression != 0);
+        if let Some(audio_client) = CLIENT.get() {
+            audio_client.set_voice_enabled(settings.voice_enabled != 0);
+        }
+        client.set_mic_index(settings.mic_index.max(0) as usize);
+    }
+
+    crate::global_settings::update(&client.config, |global| {
+        global.server.address = address;
+        global.server.port = port;
+        global.voice.enabled = settings.voice_enabled != 0;
+        global.voice.mute_mic = settings.mute_mic != 0;
+        global.voice.noise_suppression = settings.noise_suppression != 0;
+        global.voice.mic_index = settings.mic_index.max(0) as usize;
+        global.voice.listener = listener;
+    });
 }
 
 unsafe extern "C" fn get_frame(

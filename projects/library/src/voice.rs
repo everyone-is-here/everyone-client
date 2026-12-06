@@ -10,7 +10,7 @@ use anyhow::{Result, anyhow};
 use opus::{Channels, Decoder, Encoder};
 
 use crate::client::{Client, FRAME_SAMPLES, MAX_QUEUED_SAMPLES, OPUS_MAX_PACKET_SIZE, SAMPLE_RATE};
-use crate::token;
+use crate::rai_pal;
 
 const HELLO_RETRY_INTERVAL: Duration = Duration::from_secs(2);
 const RETRY_INTERVAL: Duration = Duration::from_secs(2);
@@ -191,7 +191,7 @@ impl Client {
 }
 
 fn run(client: &Arc<Client>) -> Result<()> {
-    let auth_token = token::fetch(&client.config)?;
+    let auth_token = rai_pal::fetch_token(&client.config)?;
 
     let socket = UdpSocket::bind("0.0.0.0:0")?;
     socket.connect(client.config.server_socket_addr()?)?;
@@ -202,17 +202,26 @@ fn run(client: &Arc<Client>) -> Result<()> {
     };
     let mut denoise = nnnoiseless::DenoiseState::new();
 
-    log::info!("Connecting voice to {}", client.config.server);
+    log::info!("Connecting voice to {}", client.config.server());
 
     let mut opus_buffer = vec![0_u8; OPUS_MAX_PACKET_SIZE];
     let mut mic_frame = Vec::with_capacity(FRAME_SAMPLES);
     let mut welcomed = false;
     let mut last_hello: Option<Instant> = None;
     let mut sequence: u32 = 0;
+    let connected_server = client.config.server();
     let mut buffer = [0_u8; everyone_protocol::voice::MAX_PACKET_SIZE];
 
     loop {
         if client.is_shutdown() || !client.is_voice_enabled() {
+            return Ok(());
+        }
+
+        let current_server = client.config.server();
+        if current_server != connected_server {
+            log::info!(
+                "Voice server settings changed from {connected_server} to {current_server}; reconnecting"
+            );
             return Ok(());
         }
 

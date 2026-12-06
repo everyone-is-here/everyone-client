@@ -56,22 +56,6 @@ pub struct OffsetSettings {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
-pub struct ServerSettings {
-    pub address: String,
-    pub port: u16,
-}
-
-impl Default for ServerSettings {
-    fn default() -> Self {
-        Self {
-            address: "everyone.raicuparta.com".to_string(),
-            port: 1337,
-        }
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase", default)]
 pub struct Settings {
     #[serde(rename = "$schema")]
     pub schema: String,
@@ -82,7 +66,6 @@ pub struct Settings {
     pub remote_player: OffsetSettings,
     pub note: OffsetSettings,
     pub rendering: RenderingSettings,
-    pub server: ServerSettings,
 }
 
 impl Default for Settings {
@@ -96,7 +79,6 @@ impl Default for Settings {
             remote_player: OffsetSettings::default(),
             note: OffsetSettings::default(),
             rendering: RenderingSettings::default(),
-            server: ServerSettings::default(),
         }
     }
 }
@@ -117,12 +99,6 @@ pub fn get() -> Settings {
         .clone()
         .unwrap_or_default()
 }
-
-pub fn server() -> String {
-    let settings = get();
-    format!("{}:{}", settings.server.address, settings.server.port)
-}
-
 pub fn load(config_dir: &Path) -> Result<Settings> {
     let path = config_dir.join(FILE_NAME);
 
@@ -170,11 +146,8 @@ mod tests {
 
     #[test]
     fn parses_partial_settings_with_defaults() {
-        let settings: Settings =
-            serde_json::from_str(r#"{"BaseScale": 2.5, "Server": {"Port": 9000}}"#).unwrap();
+        let settings: Settings = serde_json::from_str(r#"{"BaseScale": 2.5}"#).unwrap();
         assert_eq!(settings.base_scale, 2.5);
-        assert_eq!(settings.server.address, "everyone.raicuparta.com");
-        assert_eq!(settings.server.port, 9000);
         assert_eq!(settings.rendering.render_queue, 4000);
     }
 

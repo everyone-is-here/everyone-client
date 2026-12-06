@@ -314,10 +314,11 @@ impl EveryoneClient {
         let Some(client) = &self.client else {
             return 0;
         };
+        let settings = &client.settings;
         let search = match kind {
-            0 => &client.settings.local_player,
-            1 => &client.settings.main_camera,
-            2 => &client.settings.origin,
+            0 => &settings.local_player,
+            1 => &settings.main_camera,
+            2 => &settings.origin,
             _ => return 0,
         };
         let queries = if include {
@@ -334,10 +335,11 @@ impl EveryoneClient {
         let Some(client) = &self.client else {
             return dict;
         };
+        let settings = &client.settings;
         let search = match kind {
-            0 => &client.settings.local_player,
-            1 => &client.settings.main_camera,
-            2 => &client.settings.origin,
+            0 => &settings.local_player,
+            1 => &settings.main_camera,
+            2 => &settings.origin,
             _ => return dict,
         };
         let queries = if include {

@@ -38,7 +38,7 @@ impl MicManager {
     pub fn new() -> Self {
         Self {
             names: Mutex::new(Vec::new()),
-            selected: AtomicUsize::new(0),
+            selected: AtomicUsize::new(usize::MAX),
             active: AtomicBool::new(false),
             tx: Mutex::new(None),
         }
@@ -50,6 +50,10 @@ impl MicManager {
 
     pub fn selected(&self) -> usize {
         self.selected.load(Ordering::Acquire)
+    }
+
+    pub fn set_initial_index(&self, index: usize) {
+        self.selected.store(index, Ordering::Release);
     }
 
     pub fn select(&self, index: usize) {
@@ -122,9 +126,15 @@ fn start_mic_manager(host: cpal::Host, client: Arc<Client>) {
         .as_ref()
         .and_then(|name| devices.iter().position(|(candidate, _)| candidate == name))
         .unwrap_or(0);
-    client.mic.selected.store(default_index, Ordering::Release);
+    let saved_index = client.mic.selected.load(Ordering::Acquire);
+    let selected_index = if saved_index < devices.len() {
+        saved_index
+    } else {
+        default_index
+    };
+    client.mic.selected.store(selected_index, Ordering::Release);
     log::info!(
-        "Microphone selected by default: {} ({default_index})",
+        "Microphone selected: {} ({selected_index})",
         default_name.as_deref().unwrap_or("none")
     );
 

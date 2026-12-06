@@ -97,15 +97,15 @@ fn advance_players(client: &Client, dt: f32) {
             continue;
         }
 
-        for axis in 0..3 {
-            player.render_position[axis] +=
-                (target_position[axis] - player.render_position[axis]) * weight;
+        for (axis, target) in target_position.iter().enumerate() {
+            player.render_position[axis] += (*target - player.render_position[axis]) * weight;
         }
         player.render_rotation = nlerp(player.render_rotation, target_rotation, weight);
     }
 }
 
 fn advance_pets(client: &Client, dt: f32) {
+    let settings = &client.settings;
     let (right_axis, up_axis, forward_axis) = client.local.engine_axes();
     let up = up_axis;
     let local_pet = client.local_has_pet();
@@ -143,7 +143,7 @@ fn advance_pets(client: &Client, dt: f32) {
         let owner = offset_position(
             [position.x, position.y, position.z],
             [rotation.x, rotation.y, rotation.z, rotation.w],
-            client.settings.remote_player.position_offset,
+            settings.remote_player.position_offset,
             1.0 / client.local.units_per_meter(),
         );
         let pet = pets.entry(-1).or_insert(PetRender {
@@ -155,6 +155,7 @@ fn advance_pets(client: &Client, dt: f32) {
 }
 
 pub fn frame(client: &Client) -> Frame {
+    let settings = &client.settings;
     let camera = client.local.camera().map(|(transform, projection)| {
         (
             Transform {
@@ -177,10 +178,10 @@ pub fn frame(client: &Client) -> Frame {
         .clone();
 
     let inv_units = 1.0 / client.local.units_per_meter();
-    let remote_offset = client.settings.remote_player.position_offset;
-    let remote_euler = client.settings.remote_player.euler_angles_offset;
-    let note_offset = client.settings.note.position_offset;
-    let note_euler = client.settings.note.euler_angles_offset;
+    let remote_offset = settings.remote_player.position_offset;
+    let remote_euler = settings.remote_player.euler_angles_offset;
+    let note_offset = settings.note.position_offset;
+    let note_euler = settings.note.euler_angles_offset;
 
     let frame_players = players
         .iter()
