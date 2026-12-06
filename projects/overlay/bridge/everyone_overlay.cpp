@@ -89,9 +89,9 @@ struct ChatLine {
 std::vector<ChatLine> g_chat_lines;
 
 constexpr int kTabChat = 0;
-constexpr int kTabSettings = 1;
+constexpr int kTabVoiceChat = 1;
 constexpr int kTabCount = 2;
-constexpr const char *kTabs[kTabCount] = {"Chat", "Settings"};
+constexpr const char *kTabs[kTabCount] = {"Chat", "Voice chat"};
 int g_active_tab = kTabChat;
 float g_startup_message_deadline = 0.0f;
 
@@ -1072,6 +1072,7 @@ void OverlayDraw() {
 
     const bool voice_available = (g_features & kFeatureVoice) != 0;
     const bool chat_available = (g_features & kFeatureChat) != 0;
+    const bool escape_pressed = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
 
     ShortcutPromptText("[Tab]");
 
@@ -1094,10 +1095,6 @@ void OverlayDraw() {
             // Escape and Enter are handled here rather than left to InputText:
             // the draft persists across opens, and ImGui's EscapeClearsAll
             // decides from the activation-time buffer, not the current one.
-            const bool escape_pressed =
-                ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-            const bool empty_before = g_input[0] == '\0';
-
             if (g_focus) {
               ImGui::SetKeyboardFocusHere();
               g_focus = false;
@@ -1128,16 +1125,8 @@ void OverlayDraw() {
             } else {
               DrawCommandSuggestions();
 
-              if (escape_pressed) {
-                if (empty_before) {
-                  SetOpenLocked(false);
-                } else {
-                  // Clear the draft but keep the overlay open.
-                  g_input[0] = '\0';
-                  g_focus = true;
-                }
-              } else if (!input_active &&
-                         !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+              if (!escape_pressed && !input_active &&
+                  !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
                 g_focus = true;
               }
             }
@@ -1152,92 +1141,101 @@ void OverlayDraw() {
             ImGui::TextDisabled("%s", chat_available ? "[Enter] to send"
                                                     : "Chat is unavailable");
             ImGui::TextDisabled("[/] to see available commands");
-
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-              SetOpenLocked(false);
           }
-        } else if (i == kTabSettings) {
+        } else if (i == kTabVoiceChat) {
           ImGui::Spacing();
 
-          ImGui::BeginDisabled(!voice_available);
-          if (CheckboxShortcut(kShortcuts.voice_enabled, "Enable voice chat",
-                               g_voice_enabled, voice_available))
-            notify_global_changed();
-          ImGui::EndDisabled();
-
-          ImGui::BeginDisabled(!g_voice_enabled);
-
-          if (CheckboxShortcut(kShortcuts.mute_mic, "Mute mic", g_mute_mic,
-                               g_voice_enabled))
-            notify_global_changed();
-
-          if (CheckboxShortcut(kShortcuts.noise_suppression,
-                               "Noise suppression", g_noise_suppression,
-                               g_voice_enabled))
-            notify_global_changed();
-
-          ShortcutPrompt(kShortcuts.mic_device);
-          ImGui::TextUnformatted("Mic device");
-          ImGui::SameLine();
-
-          if (!g_mic_devices.empty()) {
-            if (g_voice_enabled &&
-                ImGui::IsKeyPressed(kShortcuts.mic_device, false)) {
-              g_mic_index =
-                  (g_mic_index + 1) % static_cast<int>(g_mic_devices.size());
+          if (!voice_available) {
+            ImGui::TextUnformatted("You don't have access to this feature");
+          } else {
+            if (CheckboxShortcut(kShortcuts.voice_enabled,
+                                 "Enable voice chat", g_voice_enabled, true))
               notify_global_changed();
-            }
 
-            ImGui::SetNextItemWidth(340.0f * kTextScale);
-            if (ImGui::BeginCombo("##Mic",
-                                  g_mic_devices[g_mic_index].c_str())) {
-              for (int device = 0;
-                   device < static_cast<int>(g_mic_devices.size()); ++device) {
-                ImGui::PushID(device);
-                const bool selected = (device == g_mic_index);
-                if (ImGui::Selectable(g_mic_devices[device].c_str(),
-                                      selected) &&
-                    device != g_mic_index) {
-                  g_mic_index = device;
+            if (g_voice_enabled) {
+              if (CheckboxShortcut(kShortcuts.mute_mic, "Mute mic",
+                                   g_mute_mic, true))
+                notify_global_changed();
+
+              if (CheckboxShortcut(kShortcuts.noise_suppression,
+                                   "Noise suppression", g_noise_suppression,
+                                   true))
+                notify_global_changed();
+
+              ShortcutPrompt(kShortcuts.mic_device);
+              ImGui::TextUnformatted("Mic device");
+              ImGui::SameLine();
+
+              if (!g_mic_devices.empty()) {
+                if (ImGui::IsKeyPressed(kShortcuts.mic_device, false)) {
+                  g_mic_index = (g_mic_index + 1) %
+                                static_cast<int>(g_mic_devices.size());
                   notify_global_changed();
                 }
-                if (selected)
-                  ImGui::SetItemDefaultFocus();
-                ImGui::PopID();
+
+                ImGui::SetNextItemWidth(340.0f * kTextScale);
+                if (ImGui::BeginCombo(
+                        "##Mic", g_mic_devices[g_mic_index].c_str())) {
+                  for (int device = 0;
+                       device < static_cast<int>(g_mic_devices.size());
+                       ++device) {
+                    ImGui::PushID(device);
+                    const bool selected = (device == g_mic_index);
+                    if (ImGui::Selectable(g_mic_devices[device].c_str(),
+                                          selected) &&
+                        device != g_mic_index) {
+                      g_mic_index = device;
+                      notify_global_changed();
+                    }
+                    if (selected)
+                      ImGui::SetItemDefaultFocus();
+                    ImGui::PopID();
+                  }
+                  ImGui::EndCombo();
+                }
+              } else {
+                ImGui::TextUnformatted("No microphones found");
               }
-              ImGui::EndCombo();
+
+              ShortcutPrompt(kShortcuts.listener);
+              ImGui::TextUnformatted("Chat listener");
+              ImGui::SameLine();
+
+              if (ImGui::IsKeyPressed(kShortcuts.listener, false)) {
+                g_listener_source = (g_listener_source + 1) % 2;
+                notify_global_changed();
+              }
+
+              ImGui::SetNextItemWidth(150.0f * kTextScale);
+              if (ImGui::BeginCombo(
+                      "##Listener",
+                      g_listener_source == 0 ? "Player" : "Camera")) {
+                if (ImGui::Selectable("Player", g_listener_source == 0) &&
+                    g_listener_source != 0) {
+                  g_listener_source = 0;
+                  notify_global_changed();
+                }
+                if (ImGui::Selectable("Camera", g_listener_source == 1) &&
+                    g_listener_source != 1) {
+                  g_listener_source = 1;
+                  notify_global_changed();
+                }
+                ImGui::EndCombo();
+              }
+
+              ImGui::Spacing();
+              const bool reset_shortcut =
+                  ImGui::IsKeyPressed(kShortcuts.reset_settings, false);
+              ShortcutPrompt(kShortcuts.reset_settings);
+              if (ImGui::Button("Reset settings") || reset_shortcut) {
+                g_voice_enabled = false;
+                g_mute_mic = false;
+                g_noise_suppression = true;
+                g_mic_index = 0;
+                g_listener_source = 0;
+                notify_global_changed();
+              }
             }
-          } else {
-            ImGui::TextUnformatted("No microphones found");
-          }
-
-          ShortcutPrompt(kShortcuts.listener);
-          ImGui::TextUnformatted("Chat listener");
-          ImGui::SameLine();
-
-          if (g_voice_enabled &&
-              ImGui::IsKeyPressed(kShortcuts.listener, false)) {
-            g_listener_source = (g_listener_source + 1) % 2;
-            notify_global_changed();
-          }
-
-          ImGui::SetNextItemWidth(150.0f * kTextScale);
-          if (ImGui::BeginCombo("##Listener",
-                                g_listener_source == 0 ? "Player" : "Camera")) {
-            if (ImGui::Selectable("Player", g_listener_source == 0) &&
-                g_listener_source != 0) {
-              g_listener_source = 0;
-              notify_global_changed();
-            }
-            if (ImGui::Selectable("Camera", g_listener_source == 1) &&
-                g_listener_source != 1) {
-              g_listener_source = 1;
-              notify_global_changed();
-            }
-            ImGui::EndCombo();
-          }
-
-          ImGui::EndDisabled();
 
           ImGui::Spacing();
           if (ImGui::Button("Open settings file")) {
@@ -1245,18 +1243,6 @@ void OverlayDraw() {
             submit = g_submit;
             submit_user = g_submit_user;
           }
-
-          ImGui::Spacing();
-          const bool reset_shortcut =
-              ImGui::IsKeyPressed(kShortcuts.reset_settings, false);
-          ShortcutPrompt(kShortcuts.reset_settings);
-          if (ImGui::Button("Reset settings") || reset_shortcut) {
-            g_voice_enabled = false;
-            g_mute_mic = false;
-            g_noise_suppression = true;
-            g_mic_index = 0;
-            g_listener_source = 0;
-            notify_global_changed();
           }
         }
 
@@ -1267,7 +1253,7 @@ void OverlayDraw() {
 
     // Right-align the shortcut prompt and exit button on the same row as the
     // tabs. No item is drawn after these, so the cursor is not restored.
-    const std::string toggle_shortcuts = ToggleShortcutLabels();
+    const std::string toggle_shortcuts = ToggleShortcutLabels() + " [Esc]";
     const float exit_width = ImGui::CalcTextSize("Close").x +
                              ImGui::GetStyle().FramePadding.x * 2.0f;
     const float controls_width =
@@ -1281,10 +1267,20 @@ void OverlayDraw() {
     if (ImGui::SmallButton("Close"))
       SetOpenLocked(false);
 
+    if (escape_pressed &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
+      if (g_active_tab == kTabChat && g_input[0] != '\0') {
+        g_input[0] = '\0';
+        g_focus = true;
+      } else {
+        SetOpenLocked(false);
+      }
+    }
+
     ImGui::PopFont();
     ImGui::End();
 
-    if (g_open && g_active_tab == kTabChat)
+    if (g_open)
       DrawChatMessages();
   }
 

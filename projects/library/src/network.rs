@@ -26,8 +26,6 @@ const SEND_INTERVAL: Duration = Duration::from_millis(100);
 const READ_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 #[cfg(feature = "overlay")]
-const CONNECTING_TEXT: &str = "connecting...";
-#[cfg(feature = "overlay")]
 const CONNECTED_TEXT: &str = "connected";
 #[cfg(feature = "overlay")]
 const AUTH_FAILED_TEXT: &str = "Authentication failed. Keep Rai Pal open, and make sure you're signed in within the app. Retrying...";
@@ -36,6 +34,16 @@ const AUTH_FAILED_TEXT: &str = "Authentication failed. Keep Rai Pal open, and ma
 fn report_status(client: &Client, text: &str, kind: SystemMessageKind, connected: bool) {
     client.add_system_chat(text, kind);
     crate::overlay::set_connected(connected);
+}
+
+#[cfg(feature = "overlay")]
+fn report_connecting(client: &Client) {
+    report_status(
+        client,
+        &format!("connecting to {} ...", client.config.server()),
+        SystemMessageKind::Info,
+        false,
+    );
 }
 
 pub fn spawn(client: Arc<Client>) {
@@ -57,9 +65,7 @@ pub fn spawn(client: Arc<Client>) {
                 #[cfg(feature = "overlay")]
                 {
                     crate::overlay::set_connected(false);
-                    if !client.is_fatal() {
-                        client.add_system_chat(CONNECTING_TEXT, SystemMessageKind::Info);
-                    }
+                    report_connecting(&client);
                 }
             }
 
@@ -73,6 +79,9 @@ pub fn spawn(client: Arc<Client>) {
 }
 
 fn run_session(client: &Arc<Client>) -> Result<()> {
+    #[cfg(feature = "overlay")]
+    report_connecting(client);
+
     // Any failure here means we could not authenticate with Rai Pal, whether it
     // is not running, not listening, or not signed in.
     let token = match rai_pal::fetch_token(&client.config) {
@@ -83,9 +92,6 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
             return Err(err);
         }
     };
-
-    #[cfg(feature = "overlay")]
-    report_status(client, CONNECTING_TEXT, SystemMessageKind::Info, false);
 
     let address = client.config.server_socket_addr()?;
 
