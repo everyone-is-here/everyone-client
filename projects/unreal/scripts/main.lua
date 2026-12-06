@@ -501,8 +501,7 @@ local function update_player(pc)
 
   if state.scene then
     everyone.set_local_scene(state.scene, state.current_origin,
-                             scale_signs[1] > 0, scale_signs[2] > 0,
-                             scale_signs[3] > 0)
+                             scale_signs[1], scale_signs[2], scale_signs[3])
     state.scene_sent = true
   end
 end
