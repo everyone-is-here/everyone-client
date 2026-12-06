@@ -1,6 +1,6 @@
 # Everyone Is Here!
 
-The first universal multiplayer mod. See people around you, communicate via text chat, proximity voice chat, leave text notes around game worlds. Everything you never wanted is now possible!
+The first universal multiplayer mod. Currently supporting Unity, Godot, and Unreal games. See people around you, communicate via text chat, proximity voice chat, leave text notes around game worlds. Everything you never wanted is now possible!
 
 ## How to use this
 
