@@ -1257,15 +1257,16 @@ void OverlayDraw() {
           const bool reload_config_shortcut =
               ImGui::IsKeyPressed(kShortcuts.reload_config, false);
           ShortcutPrompt(kShortcuts.reload_config);
-          if (ImGui::Button("Reload game config") || reload_config_shortcut) {
+          const bool reload_config_clicked =
+              ImGui::Button("Reload game config");
+          ImGui::SetItemTooltip(
+              "Click the Everyone mod in Rai Pal and select "
+              "raicuparta.everyone.json to edit this game's config");
+          if (reload_config_clicked || reload_config_shortcut) {
             std::strncpy(submitted, "/reloadsettings", sizeof(submitted) - 1);
             submit = g_submit;
             submit_user = g_submit_user;
           }
-          ImGui::SameLine();
-          ImGui::TextDisabled(
-              "(Click the Everyone mod in Rai Pal and select "
-              "raicuparta.everyone.json to edit this game's config)");
 
           ImGui::Spacing();
           const bool discord_shortcut =
