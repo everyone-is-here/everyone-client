@@ -59,7 +59,7 @@ pub fn spawn(client: Arc<Client>) {
                 client.clear_players();
                 client.clear_notes();
                 client.clear_collectibles();
-                client.set_local_info(false, Vec::new());
+                client.set_local_info(0, Vec::new());
                 client.clear_chat();
                 client.events.push(Event::disconnected());
                 #[cfg(feature = "overlay")]
@@ -188,17 +188,16 @@ fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
         }
         MessageType::PlayerInfo => {
             let payload = incoming.read_payload::<PlayerInfoPayload>()?;
-            let has_pet = payload.features.allows(PlayerFeature::Pet);
             if payload.player_id == client.self_player_id() {
                 client.set_features(payload.features);
-                client.set_local_info(has_pet, payload.collected);
+                client.set_local_info(payload.pet_count, payload.collected);
                 if !payload.features.allows(PlayerFeature::Voice) {
                     client.set_voice_enabled(false);
                 }
             } else if client.set_player_info(
                 payload.player_id,
                 payload.player_name,
-                has_pet,
+                payload.pet_count,
                 payload.collected,
             ) {
                 client.events.push(Event::player_join(payload.player_id));
@@ -226,7 +225,7 @@ fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
                 payload.player_id,
                 payload.scene,
                 payload.origin,
-                client.player_has_pet(payload.player_id),
+                client.player_pet_count(payload.player_id),
                 payload.scale_signs,
                 payload.position,
                 payload.rotation,

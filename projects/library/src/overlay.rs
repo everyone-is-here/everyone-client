@@ -53,10 +53,10 @@ type FrameFn = unsafe extern "C" fn(
     names: *mut c_char,
     pet_positions: *mut f32,
     pet_rotations: *mut f32,
-    has_pet: *mut i32,
-    local_pet_position: *mut f32,
-    local_pet_rotation: *mut f32,
-    local_has_pet: *mut i32,
+    pet_counts: *mut i32,
+    local_pet_positions: *mut f32,
+    local_pet_rotations: *mut f32,
+    local_pet_count: *mut i32,
     max_players: c_int,
     note_positions: *mut f32,
     note_rotations: *mut f32,
@@ -278,10 +278,10 @@ unsafe extern "C" fn get_frame(
     names: *mut c_char,
     pet_positions: *mut f32,
     pet_rotations: *mut f32,
-    has_pet: *mut i32,
-    local_pet_position: *mut f32,
-    local_pet_rotation: *mut f32,
-    local_has_pet: *mut i32,
+    pet_counts: *mut i32,
+    local_pet_positions: *mut f32,
+    local_pet_rotations: *mut f32,
+    local_pet_count: *mut i32,
     max_players: c_int,
     note_positions: *mut f32,
     note_rotations: *mut f32,
@@ -313,9 +313,9 @@ unsafe extern "C" fn get_frame(
         || engine_right.is_null()
         || engine_up.is_null()
         || engine_forward.is_null()
-        || local_pet_position.is_null()
-        || local_pet_rotation.is_null()
-        || local_has_pet.is_null()
+        || local_pet_positions.is_null()
+        || local_pet_rotations.is_null()
+        || local_pet_count.is_null()
         || draw_shapes.is_null()
     {
         return 0;
@@ -495,7 +495,7 @@ unsafe extern "C" fn get_frame(
         || names.is_null()
         || pet_positions.is_null()
         || pet_rotations.is_null()
-        || has_pet.is_null()
+        || pet_counts.is_null()
     {
         return 0;
     }
@@ -522,14 +522,6 @@ unsafe extern "C" fn get_frame(
                 player.position,
                 player.rotation,
             );
-            let (pet_position, pet_rotation) = to_local(
-                client,
-                local_origin,
-                local_transform,
-                player.origin,
-                player.pet_position,
-                player.pet_rotation,
-            );
 
             write3(unsafe { players.add(count * 3) }, position);
             write4(unsafe { player_rotations.add(count * 4) }, rotation);
@@ -543,22 +535,46 @@ unsafe extern "C" fn get_frame(
             let length = crate::copy_string(&player.name, name_slice) as usize;
             unsafe { *name_out.add(length) = 0 };
 
-            write3(unsafe { pet_positions.add(count * 3) }, pet_position);
-            write4(unsafe { pet_rotations.add(count * 4) }, pet_rotation);
-            unsafe { *has_pet.add(count) = i32::from(player.has_pet) };
+            for (pet_index, pet) in player
+                .pets
+                .iter()
+                .take(everyone_protocol::MAX_PETS)
+                .enumerate()
+            {
+                let (pet_position, pet_rotation) = to_local(
+                    client,
+                    local_origin,
+                    local_transform,
+                    player.origin,
+                    pet.position,
+                    pet.rotation,
+                );
+                let index = count * everyone_protocol::MAX_PETS + pet_index;
+                write3(unsafe { pet_positions.add(index * 3) }, pet_position);
+                write4(unsafe { pet_rotations.add(index * 4) }, pet_rotation);
+            }
+            unsafe { *pet_counts.add(count) = player.pets.len() as i32 };
 
             count += 1;
         }
     }
 
-    if let Some(pet) = frame.local_pet {
-        write3(local_pet_position, pet.position);
-        write4(local_pet_rotation, pet.rotation);
-    } else {
-        write3(local_pet_position, [0.0; 3]);
-        write4(local_pet_rotation, [0.0, 0.0, 0.0, 1.0]);
+    for (index, pet) in frame
+        .local_pets
+        .iter()
+        .take(everyone_protocol::MAX_PETS)
+        .enumerate()
+    {
+        write3(unsafe { local_pet_positions.add(index * 3) }, pet.position);
+        write4(unsafe { local_pet_rotations.add(index * 4) }, pet.rotation);
     }
-    unsafe { *local_has_pet = i32::from(frame.local_has_pet && overlay_rendering) };
+    unsafe {
+        *local_pet_count = if overlay_rendering {
+            frame.local_pets.len() as i32
+        } else {
+            0
+        }
+    };
 
     count as c_int
 }

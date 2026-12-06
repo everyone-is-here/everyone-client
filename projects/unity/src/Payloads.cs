@@ -17,6 +17,6 @@ namespace EveryoneClient.Generated
         public Quaternion Rotation;
         public Bool3 ScaleSigns;
         public int Origin;
-        public bool HasPet;
+        public int PetCount;
     }
 }

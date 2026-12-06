@@ -21,6 +21,28 @@ fn sign(value: bool) -> f32 {
     }
 }
 
+fn make_pets(pets: &[everyone_library::PetRender]) -> VarDictionary {
+    let mut result = VarDictionary::new();
+    for (index, pet) in pets.iter().enumerate() {
+        let mut entry = VarDictionary::new();
+        entry.set(
+            "position",
+            Vector3::new(pet.position[0], pet.position[1], pet.position[2]),
+        );
+        entry.set(
+            "rotation",
+            Quaternion::new(
+                pet.rotation[0],
+                pet.rotation[1],
+                pet.rotation[2],
+                pet.rotation[3],
+            ),
+        );
+        result.set(index as i64, &entry);
+    }
+    result
+}
+
 #[derive(GodotClass, Default)]
 #[class(base=RefCounted, init)]
 struct EveryoneClient {
@@ -222,24 +244,8 @@ impl EveryoneClient {
                     player.rotation[3],
                 ),
             );
-            entry.set("has_pet", player.has_pet);
-            entry.set(
-                "pet_position",
-                Vector3::new(
-                    player.pet_position[0],
-                    player.pet_position[1],
-                    player.pet_position[2],
-                ),
-            );
-            entry.set(
-                "pet_rotation",
-                Quaternion::new(
-                    player.pet_rotation[0],
-                    player.pet_rotation[1],
-                    player.pet_rotation[2],
-                    player.pet_rotation[3],
-                ),
-            );
+            entry.set("pet_count", player.pets.len() as i64);
+            entry.set("pets", &make_pets(&player.pets));
             players.set(player.id, &entry);
         }
         dict.set("players", &players);
@@ -260,26 +266,8 @@ impl EveryoneClient {
         }
         dict.set("collectibles", &collectibles);
 
-        dict.set("has_local_pet", frame.local_has_pet);
-        dict.set(
-            "local_pet_position",
-            match frame.local_pet {
-                Some(pet) => Vector3::new(pet.position[0], pet.position[1], pet.position[2]),
-                None => Vector3::ZERO,
-            },
-        );
-        dict.set(
-            "local_pet_rotation",
-            match frame.local_pet {
-                Some(pet) => Quaternion::new(
-                    pet.rotation[0],
-                    pet.rotation[1],
-                    pet.rotation[2],
-                    pet.rotation[3],
-                ),
-                None => Quaternion::IDENTITY,
-            },
-        );
+        dict.set("local_pet_count", frame.local_pets.len() as i64);
+        dict.set("local_pets", &make_pets(&frame.local_pets));
         dict
     }
 
@@ -295,7 +283,7 @@ impl EveryoneClient {
         dict.set("player_id", i64::from(event.player_id));
         dict.set("scene", i64::from(event.scene));
         dict.set("origin", i64::from(event.origin));
-        dict.set("has_pet", event.has_pet);
+        dict.set("pet_count", event.pet_count as i64);
         dict.set(
             "scale_signs",
             Vector3::new(sign(signs.x), sign(signs.y), sign(signs.z)),

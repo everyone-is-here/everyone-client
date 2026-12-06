@@ -45,15 +45,17 @@ pub const VERSION: &str = env!("EVERYONE_VERSION");
 const NAME_CAPACITY: usize = 128;
 const CLIENT_ERROR: i32 = 0i32.wrapping_sub(1);
 
+pub const MAX_PETS: usize = everyone_protocol::MAX_PETS;
+
 #[repr(C)]
 pub struct EveryoneRenderPlayer {
     pub id: i32,
-    pub has_pet: i32,
+    pub pet_count: i32,
     pub scale_signs: [i32; 3],
     pub position: [f32; 3],
     pub rotation: [f32; 4],
-    pub pet_position: [f32; 3],
-    pub pet_rotation: [f32; 4],
+    pub pet_positions: [f32; 3 * MAX_PETS],
+    pub pet_rotations: [f32; 4 * MAX_PETS],
 }
 
 #[repr(C)]
@@ -67,11 +69,11 @@ pub struct EveryoneRenderCollectible {
 pub struct EveryoneRenderLocal {
     pub has_player: i32,
     pub has_camera: i32,
-    pub has_local_pet: i32,
+    pub pet_count: i32,
     pub player_position: [f32; 3],
     pub player_rotation: [f32; 4],
-    pub local_pet_position: [f32; 3],
-    pub local_pet_rotation: [f32; 4],
+    pub pet_positions: [f32; 3 * MAX_PETS],
+    pub pet_rotations: [f32; 4 * MAX_PETS],
     pub camera_position: [f32; 3],
     pub camera_forward: [f32; 3],
     pub camera_right: [f32; 3],
@@ -88,7 +90,7 @@ pub struct EveryoneClientEvent {
     pub player_id: i32,
     pub scene: i32,
     pub origin: i32,
-    pub has_pet: i32,
+    pub pet_count: i32,
     pub scale_signs: [i32; 3],
     pub position: [f32; 3],
     pub rotation: [f32; 4],
@@ -517,10 +519,11 @@ pub extern "C" fn everyone_library_render_frame(
                 player_rotation.z,
                 player_rotation.w,
             ];
-            out.has_local_pet = i32::from(frame.local_has_pet);
-            if let Some(pet) = frame.local_pet {
-                out.local_pet_position = scale3(pet.position);
-                out.local_pet_rotation = pet.rotation;
+            out.pet_count = frame.local_pets.len() as i32;
+            for (index, pet) in frame.local_pets.iter().take(MAX_PETS).enumerate() {
+                let pet_position = scale3(pet.position);
+                out.pet_positions[index * 3..index * 3 + 3].copy_from_slice(&pet_position);
+                out.pet_rotations[index * 4..index * 4 + 4].copy_from_slice(&pet.rotation);
             }
             if let Some((camera, projection)) = &frame.camera {
                 let (forward, right, up) = crate::spatial::camera_basis(*camera);
@@ -544,12 +547,15 @@ pub extern "C" fn everyone_library_render_frame(
                 }
                 let mut out: EveryoneRenderPlayer = unsafe { std::mem::zeroed() };
                 out.id = player.id;
-                out.has_pet = i32::from(player.has_pet);
+                out.pet_count = player.pets.len() as i32;
                 out.scale_signs = player.scale_signs;
                 out.position = scale3(player.position);
                 out.rotation = player.rotation;
-                out.pet_position = scale3(player.pet_position);
-                out.pet_rotation = player.pet_rotation;
+                for (index, pet) in player.pets.iter().take(MAX_PETS).enumerate() {
+                    let pet_position = scale3(pet.position);
+                    out.pet_positions[index * 3..index * 3 + 3].copy_from_slice(&pet_position);
+                    out.pet_rotations[index * 4..index * 4 + 4].copy_from_slice(&pet.rotation);
+                }
                 unsafe { std::ptr::write(players.add(count), out) };
                 count += 1;
             }
@@ -619,7 +625,7 @@ pub extern "C" fn everyone_library_poll_event(out: *mut EveryoneClientEvent) -> 
         c_event.player_id = event.player_id;
         c_event.scene = event.scene;
         c_event.origin = event.origin;
-        c_event.has_pet = i32::from(event.has_pet);
+        c_event.pet_count = event.pet_count as i32;
         c_event.scale_signs = [
             i32::from(event.scale_signs.x),
             i32::from(event.scale_signs.y),

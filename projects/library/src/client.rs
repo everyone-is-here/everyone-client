@@ -60,7 +60,7 @@ pub struct PlayerRender {
     pub name: String,
     pub origin: i32,
     pub scale_signs: Bool3,
-    pub has_pet: bool,
+    pub pet_count: u32,
     pub collected: HashSet<i32>,
     pub render_position: [f32; 3],
     pub render_rotation: [f32; 4],
@@ -166,9 +166,9 @@ pub struct Client {
     pub mic_buffer: std::sync::Mutex<Vec<f32>>,
     pub outgoing: Mutex<VecDeque<Vec<u8>>>,
     pub players: Mutex<HashMap<i32, PlayerRender>>,
-    pub pets: Mutex<HashMap<i32, PetRender>>,
+    pub pets: Mutex<HashMap<i32, Vec<PetRender>>>,
     pub self_player_id: AtomicI32,
-    pub local_has_pet: AtomicBool,
+    pub local_pet_count: AtomicU32,
     pub local_features: AtomicU32,
     pub local_collected: Mutex<HashSet<i32>>,
     pub notes: Mutex<Vec<NoteRender>>,
@@ -210,7 +210,7 @@ impl Client {
             players: Mutex::new(HashMap::new()),
             pets: Mutex::new(HashMap::new()),
             self_player_id: AtomicI32::new(-1),
-            local_has_pet: AtomicBool::new(false),
+            local_pet_count: AtomicU32::new(0),
             local_features: AtomicU32::new(0),
             local_collected: Mutex::new(HashSet::new()),
             notes: Mutex::new(Vec::new()),
@@ -352,7 +352,7 @@ impl Client {
                         name: String::new(),
                         origin,
                         scale_signs,
-                        has_pet: false,
+                        pet_count: 0,
                         collected: HashSet::new(),
                         render_position: [position.x, position.y, position.z],
                         render_rotation: [rotation.x, rotation.y, rotation.z, rotation.w],
@@ -368,7 +368,7 @@ impl Client {
         &self,
         player_id: i32,
         name: String,
-        has_pet: bool,
+        pet_count: u32,
         collected: Vec<i32>,
     ) -> bool {
         let collected: HashSet<i32> = collected.into_iter().collect();
@@ -379,7 +379,7 @@ impl Client {
         match players.get_mut(&player_id) {
             Some(player) => {
                 player.name = name;
-                player.has_pet = has_pet;
+                player.pet_count = pet_count;
                 player.collected = collected;
                 false
             }
@@ -393,7 +393,7 @@ impl Client {
                         name,
                         origin: 0,
                         scale_signs: Bool3::default(),
-                        has_pet,
+                        pet_count,
                         collected,
                         render_position: [0.0; 3],
                         render_rotation: [0.0, 0.0, 0.0, 1.0],
@@ -406,12 +406,12 @@ impl Client {
         }
     }
 
-    pub fn player_has_pet(&self, player_id: i32) -> bool {
+    pub fn player_pet_count(&self, player_id: i32) -> u32 {
         self.players
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&player_id)
-            .is_some_and(|player| player.has_pet)
+            .map_or(0, |player| player.pet_count)
     }
 
     pub fn set_local_scene(&self, scene: i32, origin: i32, scale_signs: Bool3) {
@@ -421,7 +421,7 @@ impl Client {
             self.clear_players();
             self.clear_notes();
             self.clear_collectibles();
-            self.set_local_has_pet(false);
+            self.set_local_pet_count(0);
             self.local_collected
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -463,8 +463,8 @@ impl Client {
         self.self_player_id.store(value, Ordering::Release);
     }
 
-    pub fn local_has_pet(&self) -> bool {
-        self.local_has_pet.load(Ordering::Acquire)
+    pub fn local_pet_count(&self) -> u32 {
+        self.local_pet_count.load(Ordering::Acquire)
     }
 
     pub fn features(&self) -> PlayerFeatures {
@@ -478,8 +478,8 @@ impl Client {
         crate::overlay::set_features(features.bits() as i32);
     }
 
-    pub fn set_local_info(&self, has_pet: bool, collected: Vec<i32>) {
-        self.set_local_has_pet(has_pet);
+    pub fn set_local_info(&self, pet_count: u32, collected: Vec<i32>) {
+        self.set_local_pet_count(pet_count);
         let mut local_collected = self
             .local_collected
             .lock()
@@ -488,10 +488,10 @@ impl Client {
         local_collected.extend(collected);
     }
 
-    pub fn set_local_has_pet(&self, value: bool) {
-        let previous = self.local_has_pet.swap(value, Ordering::Release);
-        if value && !previous {
-            log::info!("local player has a pet");
+    pub fn set_local_pet_count(&self, value: u32) {
+        let previous = self.local_pet_count.swap(value, Ordering::Release);
+        if value > previous {
+            log::info!("local player now has {value} pet(s)");
         }
     }
 

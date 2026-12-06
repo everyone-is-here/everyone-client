@@ -91,11 +91,11 @@ public class RemotePlayer : EveryonePlayer
         }
     }
 
-    public void ApplyFrame(Vector3 position, Quaternion rotation, bool hasPet, Vector3 petPosition, Quaternion petRotation)
+    public void ApplyFrame(Vector3 position, Quaternion rotation, int petCount, float[] petPositions, float[] petRotations)
     {
         transform.localPosition = position;
         transform.localRotation = rotation;
-        ApplyPet(hasPet, petPosition, petRotation);
+        ApplyPets(petCount, petPositions, petRotations);
     }
 
     private void UpdateVisibility()

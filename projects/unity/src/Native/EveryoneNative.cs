@@ -24,7 +24,7 @@ namespace EveryoneClient.Native
             public int PlayerId;
             public int Scene;
             public int Origin;
-            public int HasPet;
+            public int PetCount;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public int[] ScaleSigns;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] Position;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] Rotation;
@@ -45,12 +45,12 @@ namespace EveryoneClient.Native
         public struct RenderPlayer
         {
             public int Id;
-            public int HasPet;
+            public int PetCount;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public int[] ScaleSigns;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] Position;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] Rotation;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] PetPosition;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] PetRotation;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 12)] public float[] PetPositions;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)] public float[] PetRotations;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -66,11 +66,11 @@ namespace EveryoneClient.Native
         {
             public int HasPlayer;
             public int HasCamera;
-            public int HasLocalPet;
+            public int PetCount;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] PlayerPosition;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] PlayerRotation;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] LocalPetPosition;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] LocalPetRotation;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 12)] public float[] PetPositions;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)] public float[] PetRotations;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] CameraPosition;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] CameraForward;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] CameraRight;

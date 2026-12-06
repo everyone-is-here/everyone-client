@@ -39,7 +39,7 @@ public static class MessageHandler
       Rotation = new Quaternion(e.Rotation[0], e.Rotation[1], e.Rotation[2], e.Rotation[3]),
       ScaleSigns = new Bool3(e.ScaleSigns[0] != 0, e.ScaleSigns[1] != 0, e.ScaleSigns[2] != 0),
       Origin = e.Origin,
-      HasPet = e.HasPet != 0,
+      PetCount = e.PetCount,
     };
   }
 

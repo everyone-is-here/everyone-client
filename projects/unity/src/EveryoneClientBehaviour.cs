@@ -225,9 +225,9 @@ namespace EveryoneClient
         remote.ApplyFrame(
           new Vector3(player.Position[0], player.Position[1], player.Position[2]),
           new Quaternion(player.Rotation[0], player.Rotation[1], player.Rotation[2], player.Rotation[3]),
-          player.HasPet != 0,
-          new Vector3(player.PetPosition[0], player.PetPosition[1], player.PetPosition[2]),
-          new Quaternion(player.PetRotation[0], player.PetRotation[1], player.PetRotation[2], player.PetRotation[3]));
+          player.PetCount,
+          player.PetPositions,
+          player.PetRotations);
       }
 
       StalePlayers.Clear();
@@ -246,16 +246,12 @@ namespace EveryoneClient
         }
       }
 
-      if (local.HasLocalPet != 0 && !LocalPlayer.Instance.IsNullOrDestroyed())
+      if (!LocalPlayer.Instance.IsNullOrDestroyed())
       {
-        LocalPlayer.Instance.ApplyPet(true, new Vector3(
-          local.LocalPetPosition[0], local.LocalPetPosition[1], local.LocalPetPosition[2]),
-          new Quaternion(
-            local.LocalPetRotation[0], local.LocalPetRotation[1], local.LocalPetRotation[2], local.LocalPetRotation[3]));
-      }
-      else if (!LocalPlayer.Instance.IsNullOrDestroyed())
-      {
-        LocalPlayer.Instance.SetPet(false);
+        LocalPlayer.Instance.ApplyPets(
+          local.PetCount,
+          local.PetPositions,
+          local.PetRotations);
       }
     }
 

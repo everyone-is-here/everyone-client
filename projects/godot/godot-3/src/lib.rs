@@ -416,7 +416,7 @@ fn write_event(ret: *mut GdVariant, event: Option<&Event>) {
                 ("player_id", make_int(i64::from(event.player_id))),
                 ("scene", make_int(i64::from(event.scene))),
                 ("origin", make_int(i64::from(event.origin))),
-                ("has_pet", make_bool(event.has_pet)),
+                ("pet_count", make_int(i64::from(event.pet_count))),
                 (
                     "scale_signs",
                     make_vector3(GdVector3 {
@@ -519,6 +519,70 @@ fn make_shape_box(shape_box: &everyone_library::shapes::ShapeBox) -> GdVariant {
     }
 }
 
+fn make_pets(pets: &[PetRender]) -> GdVariant {
+    unsafe {
+        let (Some(dictionary_new), Some(dictionary_set), Some(variant_new_dictionary)) = (
+            core_fn::<FnDictionaryNew>(FN_DICTIONARY_NEW),
+            core_fn::<FnDictionarySet>(FN_DICTIONARY_SET),
+            core_fn::<FnVariantNewDictionary>(FN_VARIANT_NEW_DICTIONARY),
+        ) else {
+            return make_nil();
+        };
+
+        let mut dictionary = GdDictionary::zeroed();
+        dictionary_new(&mut dictionary);
+
+        for (index, pet) in pets.iter().enumerate() {
+            let mut entry = GdDictionary::zeroed();
+            dictionary_new(&mut entry);
+            let entries = [
+                (
+                    "position",
+                    make_vector3(GdVector3 {
+                        x: pet.position[0],
+                        y: pet.position[1],
+                        z: pet.position[2],
+                    }),
+                ),
+                (
+                    "rotation",
+                    make_quat(GdQuat {
+                        x: pet.rotation[0],
+                        y: pet.rotation[1],
+                        z: pet.rotation[2],
+                        w: pet.rotation[3],
+                    }),
+                ),
+            ];
+            for (key, mut value) in entries {
+                let mut key_variant = make_string(key);
+                dictionary_set(&mut entry, &key_variant, &value);
+                destroy_variant(&mut key_variant);
+                destroy_variant(&mut value);
+            }
+
+            let mut entry_variant = GdVariant::zeroed();
+            variant_new_dictionary(&mut entry_variant, &entry);
+            if let Some(dictionary_destroy) = core_fn::<FnDictionaryDestroy>(FN_DICTIONARY_DESTROY)
+            {
+                dictionary_destroy(&mut entry);
+            }
+
+            let mut key = make_int(index as i64);
+            dictionary_set(&mut dictionary, &key, &entry_variant);
+            destroy_variant(&mut key);
+            destroy_variant(&mut entry_variant);
+        }
+
+        let mut ret = GdVariant::zeroed();
+        variant_new_dictionary(&mut ret, &dictionary);
+        if let Some(dictionary_destroy) = core_fn::<FnDictionaryDestroy>(FN_DICTIONARY_DESTROY) {
+            dictionary_destroy(&mut dictionary);
+        }
+        ret
+    }
+}
+
 fn make_render_player(player: &everyone_library::render::FramePlayer) -> GdVariant {
     unsafe {
         let (Some(dictionary_new), Some(dictionary_set), Some(variant_new_dictionary)) = (
@@ -550,24 +614,8 @@ fn make_render_player(player: &everyone_library::render::FramePlayer) -> GdVaria
                     w: player.rotation[3],
                 }),
             ),
-            ("has_pet", make_bool(player.has_pet)),
-            (
-                "pet_position",
-                make_vector3(GdVector3 {
-                    x: player.pet_position[0],
-                    y: player.pet_position[1],
-                    z: player.pet_position[2],
-                }),
-            ),
-            (
-                "pet_rotation",
-                make_quat(GdQuat {
-                    x: player.pet_rotation[0],
-                    y: player.pet_rotation[1],
-                    z: player.pet_rotation[2],
-                    w: player.pet_rotation[3],
-                }),
-            ),
+            ("pet_count", make_int(player.pets.len() as i64)),
+            ("pets", make_pets(&player.pets)),
         ];
 
         for (key, mut value) in entries {
@@ -716,29 +764,12 @@ fn make_render_frame(frame: &everyone_library::render::Frame) -> GdVariant {
         destroy_variant(&mut collectibles_key);
         destroy_variant(&mut collectibles_variant);
 
-        let pet = frame.local_pet.unwrap_or(PetRender {
-            position: [0.0, 0.0, 0.0],
-            rotation: [0.0, 0.0, 0.0, 1.0],
-        });
         let entries = [
-            ("has_local_pet", make_bool(frame.local_has_pet)),
             (
-                "local_pet_position",
-                make_vector3(GdVector3 {
-                    x: pet.position[0],
-                    y: pet.position[1],
-                    z: pet.position[2],
-                }),
+                "local_pet_count",
+                make_int(frame.local_pets.len() as i64),
             ),
-            (
-                "local_pet_rotation",
-                make_quat(GdQuat {
-                    x: pet.rotation[0],
-                    y: pet.rotation[1],
-                    z: pet.rotation[2],
-                    w: pet.rotation[3],
-                }),
-            ),
+            ("local_pets", make_pets(&frame.local_pets)),
         ];
 
         for (key, mut value) in entries {

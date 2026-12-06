@@ -277,7 +277,7 @@ pub(crate) fn advance(client: &Client) {
                 z: sample.scale_signs[2],
             },
         );
-        client.set_player_info(player.id, player.name.clone(), false, Vec::new());
+        client.set_player_info(player.id, player.name.clone(), 0, Vec::new());
         if !was_present
             || sample.origin != player.last_origin
             || sample.scale_signs != player.last_scale_signs
@@ -301,7 +301,7 @@ fn spawn(client: &Client, name: &str, id: i32, sample: Sample) {
             z: sample.scale_signs[2],
         },
     );
-    client.set_player_info(id, name.to_string(), false, Vec::new());
+    client.set_player_info(id, name.to_string(), 0, Vec::new());
     push_placement(client, id, sample);
 }
 
@@ -310,7 +310,7 @@ fn push_placement(client: &Client, id: i32, sample: Sample) {
         id,
         sample.scene,
         sample.origin,
-        false,
+        0,
         Bool3 {
             x: sample.scale_signs[0],
             y: sample.scale_signs[1],

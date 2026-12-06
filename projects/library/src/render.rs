@@ -8,6 +8,8 @@ const IDLE_TIMEOUT: f32 = 1.0;
 const PET_OFFSET: f32 = 0.2;
 const PET_MIN_DISTANCE: f32 = 1.0;
 const PET_SPEED: f32 = 1.0;
+const PET_FOLLOW_MIN_DISTANCE: f32 = 0.65;
+const PET_FOLLOW_SPEED: f32 = 1.6;
 const PET_ROTATION_SPEED: f32 = 3.0;
 pub const NOTE_REVEAL_DISTANCE: f32 = 1.0;
 pub const CHAT_TAG_DURATION: Duration = Duration::from_secs(10);
@@ -20,9 +22,7 @@ pub struct FramePlayer {
     pub rotation: [f32; 4],
     pub origin: i32,
     pub scale_signs: [i32; 3],
-    pub has_pet: bool,
-    pub pet_position: [f32; 3],
-    pub pet_rotation: [f32; 4],
+    pub pets: Vec<PetRender>,
 }
 
 pub struct FrameCollectible {
@@ -47,8 +47,7 @@ pub struct FrameChat {
 pub struct Frame {
     pub camera: Option<(Transform, [f32; 3])>,
     pub players: Vec<FramePlayer>,
-    pub local_pet: Option<PetRender>,
-    pub local_has_pet: bool,
+    pub local_pets: Vec<PetRender>,
     pub notes: Vec<FrameNote>,
     pub collectibles: Vec<FrameCollectible>,
     pub chat: Vec<FrameChat>,
@@ -108,7 +107,7 @@ fn advance_pets(client: &Client, dt: f32) {
     let settings = client.settings();
     let (right_axis, up_axis, forward_axis) = client.local.engine_axes();
     let up = up_axis;
-    let local_pet = client.local_has_pet();
+    let local_pet_count = client.local_pet_count() as usize;
     let players = client.players();
 
     let mut pets = client
@@ -118,26 +117,41 @@ fn advance_pets(client: &Client, dt: f32) {
 
     pets.retain(|id, _| {
         if *id == -1 {
-            return local_pet;
+            return local_pet_count > 0;
         }
         players
             .iter()
-            .any(|player| player.id == *id && player.has_pet && player.idle <= IDLE_TIMEOUT)
+            .any(|player| player.id == *id && player.pet_count > 0 && player.idle <= IDLE_TIMEOUT)
     });
 
     for player in &players {
-        if !player.has_pet || player.idle > IDLE_TIMEOUT {
+        if player.pet_count == 0 || player.idle > IDLE_TIMEOUT {
             continue;
         }
         let owner = player.render_position;
-        let pet = pets.entry(player.id).or_insert(PetRender {
-            position: owner,
-            rotation: [0.0, 0.0, 0.0, 1.0],
+        let count = (player.pet_count as usize).min(everyone_protocol::MAX_PETS);
+        let pets = pets.entry(player.id).or_insert_with(|| {
+            vec![
+                PetRender {
+                    position: owner,
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                };
+                count
+            ]
         });
-        *pet = pet_step(*pet, owner, up, right_axis, up_axis, forward_axis, dt);
+        step_pet_chain(
+            pets,
+            owner,
+            count,
+            up,
+            right_axis,
+            up_axis,
+            forward_axis,
+            dt,
+        );
     }
 
-    if local_pet && client.local.has_transform() {
+    if local_pet_count > 0 && client.local.has_transform() {
         let position = client.local.position();
         let rotation = client.local.rotation();
         let owner = offset_position(
@@ -146,11 +160,73 @@ fn advance_pets(client: &Client, dt: f32) {
             settings.remote_player.position_offset,
             1.0 / client.local.units_per_meter(),
         );
-        let pet = pets.entry(-1).or_insert(PetRender {
-            position: owner,
-            rotation: [0.0, 0.0, 0.0, 1.0],
+        let count = local_pet_count.min(everyone_protocol::MAX_PETS);
+        let pets = pets.entry(-1).or_insert_with(|| {
+            vec![
+                PetRender {
+                    position: owner,
+                    rotation: [0.0, 0.0, 0.0, 1.0],
+                };
+                count
+            ]
         });
-        *pet = pet_step(*pet, owner, up, right_axis, up_axis, forward_axis, dt);
+        step_pet_chain(
+            pets,
+            owner,
+            count,
+            up,
+            right_axis,
+            up_axis,
+            forward_axis,
+            dt,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn step_pet_chain(
+    pets: &mut Vec<PetRender>,
+    owner: [f32; 3],
+    count: usize,
+    up: [f32; 3],
+    right_axis: [f32; 3],
+    up_axis: [f32; 3],
+    forward_axis: [f32; 3],
+    dt: f32,
+) {
+    if pets.len() < count {
+        pets.resize(
+            count,
+            PetRender {
+                position: owner,
+                rotation: [0.0, 0.0, 0.0, 1.0],
+            },
+        );
+    }
+    pets.truncate(count);
+
+    for index in 0..count {
+        let (follow, min_distance, speed) = if index == 0 {
+            (owner, PET_MIN_DISTANCE, PET_SPEED)
+        } else {
+            (
+                pets[index - 1].position,
+                PET_FOLLOW_MIN_DISTANCE,
+                PET_FOLLOW_SPEED,
+            )
+        };
+        pets[index] = pet_step(
+            pets[index],
+            follow,
+            owner,
+            min_distance,
+            speed,
+            up,
+            right_axis,
+            up_axis,
+            forward_axis,
+            dt,
+        );
     }
 }
 
@@ -194,10 +270,19 @@ pub fn frame(client: &Client) -> Frame {
                 remote_euler,
                 inv_units,
             );
-            let pet = pets.get(&player.id).copied().unwrap_or(PetRender {
-                position: [0.0; 3],
-                rotation: [0.0, 0.0, 0.0, 1.0],
-            });
+            let pet_offset = offset_delta(player.render_rotation, remote_offset, inv_units);
+            let pets = pets
+                .get(&player.id)
+                .map(|pets| {
+                    pets.iter()
+                        .take(player.pet_count as usize)
+                        .map(|pet| PetRender {
+                            position: add(pet.position, pet_offset),
+                            rotation: pet.rotation,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             let name = chat
                 .iter()
                 .rev()
@@ -221,18 +306,12 @@ pub fn frame(client: &Client) -> Frame {
                     i32::from(player.scale_signs.y),
                     i32::from(player.scale_signs.z),
                 ],
-                has_pet: player.has_pet,
-                pet_position: add(
-                    pet.position,
-                    offset_delta(player.render_rotation, remote_offset, inv_units),
-                ),
-                pet_rotation: pet.rotation,
+                pets,
             }
         })
         .collect();
 
-    let local_has_pet = client.local_has_pet();
-    let local_pet = pets.get(&-1).copied();
+    let local_pets = pets.get(&-1).cloned().unwrap_or_default();
 
     let listener_position = client
         .local
@@ -313,8 +392,7 @@ pub fn frame(client: &Client) -> Frame {
     Frame {
         camera,
         players: frame_players,
-        local_pet,
-        local_has_pet,
+        local_pets,
         notes,
         collectibles,
         chat,
@@ -406,9 +484,13 @@ pub(crate) fn euler_to_quaternion(euler: [f32; 3]) -> [f32; 4] {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn pet_step(
     current: PetRender,
-    owner: [f32; 3],
+    follow: [f32; 3],
+    look: [f32; 3],
+    min_distance: f32,
+    speed: f32,
     up: [f32; 3],
     right_axis: [f32; 3],
     up_axis: [f32; 3],
@@ -416,12 +498,12 @@ fn pet_step(
     dt: f32,
 ) -> PetRender {
     let center = [
-        owner[0] - up[0] * PET_OFFSET,
-        owner[1] - up[1] * PET_OFFSET,
-        owner[2] - up[2] * PET_OFFSET,
+        follow[0] - up[0] * PET_OFFSET,
+        follow[1] - up[1] * PET_OFFSET,
+        follow[2] - up[2] * PET_OFFSET,
     ];
-    let target = closest_point_on_circle(current.position, center, up, PET_MIN_DISTANCE);
-    let factor = (PET_SPEED * dt).clamp(0.0, 1.0);
+    let target = closest_point_on_circle(current.position, center, up, min_distance);
+    let factor = (speed * dt).clamp(0.0, 1.0);
     let position = [
         current.position[0] + (target[0] - current.position[0]) * factor,
         current.position[1] + (target[1] - current.position[1]) * factor,
@@ -429,9 +511,9 @@ fn pet_step(
     ];
 
     let forward = [
-        owner[0] - position[0],
-        owner[1] - position[1],
-        owner[2] - position[2],
+        look[0] - position[0],
+        look[1] - position[1],
+        look[2] - position[2],
     ];
     let rotation = if forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2]
         > 0.0001

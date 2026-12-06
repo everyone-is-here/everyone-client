@@ -41,8 +41,9 @@ typedef int (*everyone_overlay_frame_fn)(
     float *camera_scale_y, float *camera_fov, float *engine_right,
     float *engine_up, float *engine_forward, float *player_positions,
     float *player_rotations, int *player_scale_signs, char *player_names,
-    float *pet_positions, float *pet_rotations, int *has_pet,
-    float *local_pet_position, float *local_pet_rotation, int *local_has_pet,
+    float *pet_positions, float *pet_rotations, int *pet_counts,
+    float *local_pet_positions, float *local_pet_rotations,
+    int *local_pet_count,
     int max_players, float *note_positions, float *note_rotations,
     char *note_texts, int *note_revealed, int max_notes, int *out_note_count,
     float *collectible_positions, int max_collectibles,
@@ -143,6 +144,7 @@ everyone_overlay_frame_fn g_get_frame = nullptr;
 int g_listener_source = 0;
 
 constexpr int kMaxPlayers = 64;
+constexpr int kMaxPets = 4;
 constexpr int kNameCapacity = 128;
 constexpr int kMaxNotes = 64;
 constexpr int kMaxCollectibles = 64;
@@ -755,12 +757,12 @@ void DrawWorldMarkers() {
   float player_rotations[4 * kMaxPlayers] = {0};
   int player_scale_signs[3 * kMaxPlayers] = {0};
   char names[kNameCapacity * kMaxPlayers] = {0};
-  float pet_positions[3 * kMaxPlayers] = {0};
-  float pet_rotations[4 * kMaxPlayers] = {0};
-  int has_pet[kMaxPlayers] = {0};
-  float local_pet_position[3] = {0};
-  float local_pet_rotation[4] = {0};
-  int local_has_pet = 0;
+  float pet_positions[3 * kMaxPlayers * kMaxPets] = {0};
+  float pet_rotations[4 * kMaxPlayers * kMaxPets] = {0};
+  int pet_counts[kMaxPlayers] = {0};
+  float local_pet_positions[3 * kMaxPets] = {0};
+  float local_pet_rotations[4 * kMaxPets] = {0};
+  int local_pet_count = 0;
   float note_positions[3 * kMaxNotes] = {0};
   float note_rotations[4 * kMaxNotes] = {0};
   char note_texts[kNoteTextCapacity * kMaxNotes] = {0};
@@ -779,8 +781,8 @@ void DrawWorldMarkers() {
       ImGui::GetIO().DeltaTime, camera_position, camera_forward, camera_right,
       camera_up, &camera_scale_x, &camera_scale_y, &camera_fov, engine_right,
       engine_up, engine_forward, players, player_rotations,
-      player_scale_signs, names, pet_positions, pet_rotations, has_pet,
-      local_pet_position, local_pet_rotation, &local_has_pet, kMaxPlayers,
+      player_scale_signs, names, pet_positions, pet_rotations, pet_counts,
+      local_pet_positions, local_pet_rotations, &local_pet_count, kMaxPlayers,
       note_positions, note_rotations, note_texts, note_revealed, kMaxNotes,
       &note_count, collectible_positions, kMaxCollectibles,
       &collectible_count, chat_texts, kMaxChatLines,
@@ -836,25 +838,31 @@ void DrawWorldMarkers() {
                           distance});
       }
 
-      if (has_pet[i] == 0)
-        continue;
+      for (int pet = 0; pet < pet_counts[i] && pet < kMaxPets; ++pet) {
+        const int pet_index = i * kMaxPets + pet;
+        const float pet_dx =
+            pet_positions[pet_index * 3 + 0] - camera_position[0];
+        const float pet_dy =
+            pet_positions[pet_index * 3 + 1] - camera_position[1];
+        const float pet_dz =
+            pet_positions[pet_index * 3 + 2] - camera_position[2];
+        const float pet_distance =
+            std::sqrt(pet_dx * pet_dx + pet_dy * pet_dy + pet_dz * pet_dz);
+        if (!ShapeVisible(pet_distance))
+          continue;
 
-      const float pet_dx = pet_positions[i * 3 + 0] - camera_position[0];
-      const float pet_dy = pet_positions[i * 3 + 1] - camera_position[1];
-      const float pet_dz = pet_positions[i * 3 + 2] - camera_position[2];
-      const float pet_distance =
-          std::sqrt(pet_dx * pet_dx + pet_dy * pet_dy + pet_dz * pet_dz);
-      if (!ShapeVisible(pet_distance))
-        continue;
-
-      instances.push_back(
-          ShapeInstance{&g_pet_shape,
-                        {pet_positions[i * 3 + 0], pet_positions[i * 3 + 1],
-                         pet_positions[i * 3 + 2]},
-                        {pet_rotations[i * 4 + 0], pet_rotations[i * 4 + 1],
-                         pet_rotations[i * 4 + 2], pet_rotations[i * 4 + 3]},
-                        {no_signs[0], no_signs[1], no_signs[2]},
-                        pet_distance});
+        instances.push_back(
+            ShapeInstance{&g_pet_shape,
+                          {pet_positions[pet_index * 3 + 0],
+                           pet_positions[pet_index * 3 + 1],
+                           pet_positions[pet_index * 3 + 2]},
+                          {pet_rotations[pet_index * 4 + 0],
+                           pet_rotations[pet_index * 4 + 1],
+                           pet_rotations[pet_index * 4 + 2],
+                           pet_rotations[pet_index * 4 + 3]},
+                          {no_signs[0], no_signs[1], no_signs[2]},
+                          pet_distance});
+      }
     }
 
     for (int i = 0; i < note_count; ++i) {
@@ -906,18 +914,21 @@ void DrawWorldMarkers() {
       }
     }
 
-    if (local_has_pet != 0) {
-      const float dx = local_pet_position[0] - camera_position[0];
-      const float dy = local_pet_position[1] - camera_position[1];
-      const float dz = local_pet_position[2] - camera_position[2];
+    for (int pet = 0; pet < local_pet_count && pet < kMaxPets; ++pet) {
+      const float dx = local_pet_positions[pet * 3 + 0] - camera_position[0];
+      const float dy = local_pet_positions[pet * 3 + 1] - camera_position[1];
+      const float dz = local_pet_positions[pet * 3 + 2] - camera_position[2];
       const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
       if (ShapeVisible(distance)) {
         instances.push_back(
             ShapeInstance{&g_pet_shape,
-                          {local_pet_position[0], local_pet_position[1],
-                           local_pet_position[2]},
-                          {local_pet_rotation[0], local_pet_rotation[1],
-                           local_pet_rotation[2], local_pet_rotation[3]},
+                          {local_pet_positions[pet * 3 + 0],
+                           local_pet_positions[pet * 3 + 1],
+                           local_pet_positions[pet * 3 + 2]},
+                          {local_pet_rotations[pet * 4 + 0],
+                           local_pet_rotations[pet * 4 + 1],
+                           local_pet_rotations[pet * 4 + 2],
+                           local_pet_rotations[pet * 4 + 3]},
                           {no_signs[0], no_signs[1], no_signs[2]},
                           distance});
       }

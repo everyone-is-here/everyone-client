@@ -34,7 +34,7 @@ var _remote_players := {}
 var _notes := []
 var _collectibles := {}
 var _units_per_meter := 1.0
-var _local_pet: Spatial = null
+var _local_pets: Array = []
 var _camera_node: Node = null
 var _local_player_node: Node = null
 var _search_check_time := 0.0
@@ -271,7 +271,7 @@ func _sync_render_frame() -> void:
 		var player: Dictionary = players[player_id]
 		present[player_id] = true
 		if _remote_players.has(player_id):
-			_remote_players[player_id].apply_frame(player["position"], player["rotation"], player["has_pet"], player["pet_position"], player["pet_rotation"])
+			_remote_players[player_id].apply_frame(player["position"], player["rotation"], player["pets"])
 		elif _remote_cubes.has(player_id):
 			var position: Vector3 = player["position"]
 			var rotation: Quat = player["rotation"]
@@ -295,9 +295,7 @@ func _sync_render_frame() -> void:
 
 	_sync_collectibles(frame["collectibles"])
 
-	_set_local_pet(frame["has_local_pet"])
-	if _local_pet != null:
-		_local_pet.apply_transform(frame["local_pet_position"], frame["local_pet_rotation"])
+	_set_local_pets(frame["local_pets"])
 
 func _sync_collectibles(collectibles: Dictionary) -> void:
 	var present := {}
@@ -357,18 +355,23 @@ func build_shape(parent: Spatial, shape_id: int) -> void:
 func create_pet(pet_owner: Spatial) -> Node:
 	return Pet3D.new(self, pet_owner)
 
-func _set_local_pet(has_pet: bool) -> void:
+func _set_local_pets(pets: Dictionary) -> void:
 	if _is_2d:
 		return
 	var local := _get_local_player()
 	if local == null or not (local is Spatial):
 		return
-	if has_pet and _local_pet == null:
-		_local_pet = create_pet(local)
-		add_child(_local_pet)
-	elif not has_pet and _local_pet != null:
-		_local_pet.queue_free()
-		_local_pet = null
+	var count := pets.size()
+	while _local_pets.size() < count:
+		var pet = create_pet(local)
+		add_child(pet)
+		_local_pets.append(pet)
+	while _local_pets.size() > count:
+		var pet = _local_pets.pop_back()
+		pet.queue_free()
+	for index in range(count):
+		var pet = _local_pets[index]
+		pet.apply_transform(pets[index]["position"], pets[index]["rotation"])
 
 func _get_local_player() -> Node:
 	if is_instance_valid(_local_player_node):
@@ -585,7 +588,7 @@ class RemotePlayer3D:
 	var origin := 0
 	var scale_wrapper: Spatial
 	var model: Spatial
-	var pet: Spatial = null
+	var _pets: Array = []
 
 	func _init(context: Node, id: int) -> void:
 		ctx = context
@@ -615,20 +618,23 @@ class RemotePlayer3D:
 		if scale_wrapper != null:
 			scale_wrapper.scale = scale_signs
 
-	func apply_frame(new_position: Vector3, new_rotation: Quat, has_pet: bool, pet_position: Vector3, pet_rotation: Quat) -> void:
+	func apply_frame(new_position: Vector3, new_rotation: Quat, pet_frames: Dictionary) -> void:
 		translation = new_position
 		transform.basis = Basis(new_rotation)
-		set_pet(has_pet)
-		if pet != null:
-			pet.apply_transform(pet_position, pet_rotation)
+		_apply_pets(pet_frames)
 
-	func set_pet(has_pet: bool) -> void:
-		if has_pet and pet == null:
-			pet = ctx.create_pet(self)
+	func _apply_pets(pet_frames: Dictionary) -> void:
+		var count := pet_frames.size()
+		while _pets.size() < count:
+			var pet = ctx.create_pet(self)
 			ctx.add_child(pet)
-		elif not has_pet and pet != null:
+			_pets.append(pet)
+		while _pets.size() > count:
+			var pet = _pets.pop_back()
 			pet.queue_free()
-			pet = null
+		for index in range(count):
+			var pet = _pets[index]
+			pet.apply_transform(pet_frames[index]["position"], pet_frames[index]["rotation"])
 
 	func _process(_delta: float) -> void:
 		_update_visibility()

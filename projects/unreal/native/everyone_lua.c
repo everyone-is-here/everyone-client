@@ -42,7 +42,7 @@ typedef struct {
   int32_t player_id;
   int32_t scene;
   int32_t origin;
-  int32_t has_pet;
+  int32_t pet_count;
   int32_t scale_signs[3];
   float position[3];
   float rotation[4];
