@@ -105,7 +105,7 @@ fn advance_players(client: &Client, dt: f32) {
 }
 
 fn advance_pets(client: &Client, dt: f32) {
-    let settings = &client.settings;
+    let settings = client.settings();
     let (right_axis, up_axis, forward_axis) = client.local.engine_axes();
     let up = up_axis;
     let local_pet = client.local_has_pet();
@@ -155,7 +155,7 @@ fn advance_pets(client: &Client, dt: f32) {
 }
 
 pub fn frame(client: &Client) -> Frame {
-    let settings = &client.settings;
+    let settings = client.settings();
     let camera = client.local.camera().map(|(transform, projection)| {
         (
             Transform {

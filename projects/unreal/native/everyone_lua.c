@@ -23,6 +23,8 @@ typedef void (*SetOriginTransformFn)(int32_t, float, float, float, float, float,
 typedef void (*ClearOriginsFn)(void);
 typedef int32_t (*ObjectSearchCountFn)(int32_t, int32_t);
 typedef int32_t (*ObjectSearchQueryFn)(int32_t, int32_t, int32_t, void *);
+typedef int32_t (*PollEventFn)(void *);
+typedef void (*SubmitSceneDumpFn)(const char *, int32_t);
 
 typedef struct {
   int32_t component_len;
@@ -34,6 +36,18 @@ typedef struct {
   char object_name[128];
   char child_path[128];
 } EveryoneSearchQuery;
+
+typedef struct {
+  int32_t kind;
+  int32_t player_id;
+  int32_t scene;
+  int32_t origin;
+  int32_t has_pet;
+  int32_t scale_signs[3];
+  float position[3];
+  float rotation[4];
+  int32_t collectible_id;
+} EveryoneClientEvent;
 
 static HMODULE g_library;
 static InitFn g_init;
@@ -49,6 +63,8 @@ static SetOriginTransformFn g_set_origin_transform;
 static ClearOriginsFn g_clear_origins;
 static ObjectSearchCountFn g_object_search_count;
 static ObjectSearchQueryFn g_object_search_query;
+static PollEventFn g_poll_event;
+static SubmitSceneDumpFn g_submit_scene_dump;
 
 static void raise_last_error(lua_State *L, const char *operation) {
   luaL_error(L, "%s failed (Windows error %lu)", operation,
@@ -115,6 +131,8 @@ static int l_ping(lua_State *L) {
       "everyone_library_set_local_scene",
       "everyone_library_set_camera",
       "everyone_library_set_overlay_rendering",
+      "everyone_library_poll_event",
+      "everyone_library_submit_scene_dump",
   };
   for (size_t index = 0;
        index < sizeof(kRequiredExports) / sizeof(kRequiredExports[0]);
@@ -295,6 +313,66 @@ static int l_set_overlay_rendering(lua_State *L) {
   return 0;
 }
 
+static int copy_to_clipboard(const char *text) {
+  const int length = MultiByteToWideChar(CP_UTF8, 0, text, -1, NULL, 0);
+  if (length <= 0) {
+    return 0;
+  }
+
+  HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, (SIZE_T)length * sizeof(wchar_t));
+  if (memory == NULL) {
+    return 0;
+  }
+
+  wchar_t *data = (wchar_t *)GlobalLock(memory);
+  if (data == NULL) {
+    GlobalFree(memory);
+    return 0;
+  }
+  MultiByteToWideChar(CP_UTF8, 0, text, -1, data, length);
+  GlobalUnlock(memory);
+
+  if (!OpenClipboard(NULL)) {
+    GlobalFree(memory);
+    return 0;
+  }
+  EmptyClipboard();
+  if (SetClipboardData(CF_UNICODETEXT, memory) == NULL) {
+    GlobalFree(memory);
+    CloseClipboard();
+    return 0;
+  }
+  CloseClipboard();
+  return 1;
+}
+
+static int l_poll_event(lua_State *L) {
+  if (g_poll_event == NULL) {
+    g_poll_event =
+        (PollEventFn)(void *)resolve(L, "everyone_library_poll_event");
+  }
+  EveryoneClientEvent event;
+  memset(&event, 0, sizeof(event));
+  if (g_poll_event(&event) != 1) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lua_pushinteger(L, (lua_Integer)event.kind);
+  return 1;
+}
+
+static int l_submit_scene_dump(lua_State *L) {
+  const char *text = luaL_checkstring(L, 1);
+  if (g_submit_scene_dump == NULL) {
+    g_submit_scene_dump = (SubmitSceneDumpFn)(void *)resolve(
+        L, "everyone_library_submit_scene_dump");
+  }
+  const int32_t copied = copy_to_clipboard(text);
+  g_submit_scene_dump(text, copied);
+  lua_pushboolean(L, copied);
+  return 1;
+}
+
 static const luaL_Reg kFunctions[] = {
     {"ping", l_ping},
     {"load_settings", l_load_settings},
@@ -310,6 +388,8 @@ static const luaL_Reg kFunctions[] = {
     {"clear_origins", l_clear_origins},
     {"object_search_count", l_object_search_count},
     {"object_search_query", l_object_search_query},
+    {"poll_event", l_poll_event},
+    {"submit_scene_dump", l_submit_scene_dump},
     {NULL, NULL},
 };
 

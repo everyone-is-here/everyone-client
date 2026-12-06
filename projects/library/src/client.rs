@@ -159,7 +159,7 @@ const SYSTEM_CHAT_NAME: &str = "Everyone";
 
 pub struct Client {
     pub config: Config,
-    pub settings: Settings,
+    pub settings: Mutex<Settings>,
     pub local: LocalState,
     pub events: EventQueue,
     pub status: Status,
@@ -201,7 +201,7 @@ impl Client {
         let global_settings = crate::global_settings::get();
         let client = Arc::new(Self {
             config,
-            settings,
+            settings: Mutex::new(settings),
             local: LocalState::new(),
             events: EventQueue::default(),
             status: Status::new(),
@@ -237,7 +237,7 @@ impl Client {
             shutdown: AtomicBool::new(false),
         });
 
-        client.local.set_base_scale(client.settings.base_scale);
+        client.local.set_base_scale(client.settings().base_scale);
         client
             .local
             .set_listener_source(global_settings.voice.listener.overlay_value());
@@ -262,6 +262,24 @@ impl Client {
         client.set_voice_enabled(global_settings.voice.enabled);
 
         client
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.settings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn reload_settings(&self) -> Result<()> {
+        let settings = crate::settings::reload()?;
+        self.local.set_base_scale(settings.base_scale);
+        *self
+            .settings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = settings;
+        self.events.push(Event::settings_reloaded());
+        Ok(())
     }
 
     pub fn is_shutdown(&self) -> bool {

@@ -10,6 +10,7 @@ pub const KIND_COLLECTIBLE_NEARBY: i32 = 3;
 pub const KIND_CONNECTED: i32 = 5;
 pub const KIND_DISCONNECTED: i32 = 6;
 pub const KIND_SCENE_DUMP: i32 = 7;
+pub const KIND_SETTINGS_RELOADED: i32 = 8;
 
 #[derive(Clone, Debug, Default)]
 pub struct Event {
@@ -92,6 +93,13 @@ impl Event {
     pub fn scene_dump_request() -> Self {
         Self {
             kind: KIND_SCENE_DUMP,
+            ..Self::default()
+        }
+    }
+
+    pub fn settings_reloaded() -> Self {
+        Self {
+            kind: KIND_SETTINGS_RELOADED,
             ..Self::default()
         }
     }

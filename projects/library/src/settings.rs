@@ -129,6 +129,15 @@ pub fn load(config_dir: &Path) -> Result<Settings> {
     Ok(settings)
 }
 
+pub fn reload() -> Result<Settings> {
+    let config_dir = CONFIG_DIR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .ok_or_else(|| anyhow::anyhow!("Game settings have not been loaded yet."))?;
+    load(&config_dir)
+}
+
 fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
     if let Some(parent) = path
         .parent()

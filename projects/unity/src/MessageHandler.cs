@@ -4,6 +4,7 @@ using EveryoneClient.Players;
 using EveryoneClient.Generated;
 using EveryoneClient.DataTypes;
 using EveryoneClient.Helpers;
+using EveryoneClient.Settings;
 
 namespace EveryoneClient;
 
@@ -21,6 +22,9 @@ public static class MessageHandler
         break;
       case EveryoneNative.KindSceneDump:
         SceneDumper.Dump();
+        break;
+      case EveryoneNative.KindSettingsReloaded:
+        GameSettingsManager.Load();
         break;
     }
   }

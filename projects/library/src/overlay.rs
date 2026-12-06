@@ -578,6 +578,16 @@ fn submit(client: &Client, text: &str) {
         }
         return;
     }
+    if command == "/reloadsettings" {
+        match client.reload_settings() {
+            Ok(()) => client.add_system_chat("Game config reloaded.", SystemMessageKind::Success),
+            Err(error) => client.add_system_chat(
+                &format!("Failed to reload game config: {error}"),
+                SystemMessageKind::Error,
+            ),
+        }
+        return;
+    }
 
     if let Some((command, argument)) = parse_command(text) {
         let _ = client.send_command(command, argument);

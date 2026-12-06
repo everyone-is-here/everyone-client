@@ -104,7 +104,7 @@ struct OverlayShortcuts {
   ImGuiKey mic_device = ImGuiKey_D;
   ImGuiKey listener = ImGuiKey_L;
   ImGuiKey reset_settings = ImGuiKey_R;
-  ImGuiKey edit_config = ImGuiKey_C;
+  ImGuiKey reload_config = ImGuiKey_C;
   ImGuiKey discord = ImGuiKey_D;
 };
 
@@ -1243,15 +1243,18 @@ void OverlayDraw() {
           }
         } else if (i == kTabTools) {
           ImGui::Spacing();
-          const bool edit_config_shortcut =
-              ImGui::IsKeyPressed(kShortcuts.edit_config, false);
-          ShortcutPrompt(kShortcuts.edit_config);
-          if (ImGui::Button("Edit mod config for this game") ||
-              edit_config_shortcut) {
-            std::strncpy(submitted, "/opensettings", sizeof(submitted) - 1);
+          const bool reload_config_shortcut =
+              ImGui::IsKeyPressed(kShortcuts.reload_config, false);
+          ShortcutPrompt(kShortcuts.reload_config);
+          if (ImGui::Button("Reload game config") || reload_config_shortcut) {
+            std::strncpy(submitted, "/reloadsettings", sizeof(submitted) - 1);
             submit = g_submit;
             submit_user = g_submit_user;
           }
+          ImGui::SameLine();
+          ImGui::TextDisabled(
+              "(Click the Everyone mod in Rai Pal and select "
+              "raicuparta.everyone.json to edit this game's config)");
 
           ImGui::Spacing();
           const bool discord_shortcut =

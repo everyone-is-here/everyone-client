@@ -267,6 +267,50 @@ local function object_name_of(actor)
   return name
 end
 
+local function text_of(value)
+  if type(value) == "string" then
+    return value
+  end
+  if value == nil then
+    return ""
+  end
+  local ok, text = pcall(function()
+    return value:ToString()
+  end)
+  if ok and text ~= nil then
+    return type(text) == "string" and text or tostring(text)
+  end
+  return tostring(value)
+end
+
+local function actor_tags(actor)
+  local result = {}
+  local ok, tags = pcall(function()
+    return actor.Tags
+  end)
+  if not ok or not tags then
+    return result
+  end
+  local count_ok, count = pcall(function()
+    return tags:GetArrayNum()
+  end)
+  if not count_ok or not count then
+    return result
+  end
+  for index = 1, count do
+    local tag_ok, tag = pcall(function()
+      return tags[index]
+    end)
+    if tag_ok and tag ~= nil then
+      local text = text_of(tag)
+      if text ~= "" then
+        result[#result + 1] = text
+      end
+    end
+  end
+  return result
+end
+
 local function actor_has_tag(actor, tag)
   local ok, result = pcall(function()
     return actor:ActorHasTag(tag)
@@ -534,7 +578,54 @@ local function update_camera(pc)
                       local_rotation.w, 0, 0, fov)
 end
 
+local function dump_actors()
+  if type(FindAllOf) ~= "function" then
+    log("scene dump unavailable: FindAllOf is missing")
+    return
+  end
+
+  local ok, actors = pcall(FindAllOf, "Actor")
+  if not ok or not actors then
+    log("scene dump failed: %s", tostring(actors))
+    return
+  end
+
+  local lines = {}
+  for _, actor in ipairs(actors) do
+    if actor:IsValid() then
+      local line = string.format("%s [%s]", object_name_of(actor),
+                                 class_name_of(actor))
+      local tags = actor_tags(actor)
+      if #tags > 0 then
+        line = line .. " tags=" .. table.concat(tags, ",")
+      end
+      lines[#lines + 1] = line
+    end
+  end
+
+  table.sort(lines)
+  local copied = everyone.submit_scene_dump(table.concat(lines, "\n"))
+  log("dumped %d actors (copied=%s)", #lines, tostring(copied))
+end
+
+local function poll_events()
+  while true do
+    local kind = everyone.poll_event()
+    if kind == nil then
+      return
+    end
+    if kind == 7 then
+      local ok, error_message = pcall(dump_actors)
+      if not ok then
+        log("scene dump error: %s", tostring(error_message))
+      end
+    end
+  end
+end
+
 local function tick()
+  poll_events()
+
   local pc = controller()
   if not pc then
     return

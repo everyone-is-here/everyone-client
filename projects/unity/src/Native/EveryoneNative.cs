@@ -11,6 +11,7 @@ namespace EveryoneClient.Native
         public const int KindPlayerUpdate = 1;
         public const int KindNote = 2;
         public const int KindSceneDump = 7;
+        public const int KindSettingsReloaded = 8;
 
         public const int SearchLocalPlayer = 0;
         public const int SearchMainCamera = 1;

@@ -385,11 +385,12 @@ pub struct EveryoneSearchQuery {
     pub child_path: [u8; NAME_CAPACITY],
 }
 
-fn object_search(client: &Client, kind: i32) -> Option<&settings::ObjectSearch> {
+fn object_search(client: &Client, kind: i32) -> Option<settings::ObjectSearch> {
+    let settings = client.settings();
     match kind {
-        SEARCH_LOCAL_PLAYER => Some(&client.settings.local_player),
-        SEARCH_MAIN_CAMERA => Some(&client.settings.main_camera),
-        SEARCH_ORIGIN => Some(&client.settings.origin),
+        SEARCH_LOCAL_PLAYER => Some(settings.local_player),
+        SEARCH_MAIN_CAMERA => Some(settings.main_camera),
+        SEARCH_ORIGIN => Some(settings.origin),
         _ => None,
     }
 }
@@ -414,7 +415,7 @@ pub extern "C" fn everyone_library_object_search_count(kind: i32, include: i32) 
         let Some(search) = object_search(client, kind) else {
             return 0;
         };
-        object_search_queries(search, include).len() as i32
+        object_search_queries(&search, include).len() as i32
     }))
     .unwrap_or(0)
 }
@@ -437,7 +438,7 @@ pub extern "C" fn everyone_library_object_search_query(
         let Some(search) = object_search(client, kind) else {
             return 0;
         };
-        let Some(query) = object_search_queries(search, include).get(index as usize) else {
+        let Some(query) = object_search_queries(&search, include).get(index as usize) else {
             return 0;
         };
 
@@ -471,7 +472,7 @@ pub extern "C" fn everyone_library_rendering_settings(out: *mut EveryoneRenderin
         };
 
         let mut result: EveryoneRenderingSettings = unsafe { std::mem::zeroed() };
-        let settings = &client.settings;
+        let settings = client.settings();
         result.render_queue = settings.rendering.render_queue;
         result.shader_name_len = copy_string(
             &settings.rendering.shader_name,
@@ -604,7 +605,7 @@ pub extern "C" fn everyone_library_poll_event(out: *mut EveryoneClientEvent) -> 
 
         let units = client.local.units_per_meter();
         if event.kind == KIND_NOTE {
-            let settings = &client.settings;
+            let settings = client.settings();
             let inv_units = 1.0 / units;
             let offset = settings.note.position_offset;
             position[0] += offset[0] * inv_units;
