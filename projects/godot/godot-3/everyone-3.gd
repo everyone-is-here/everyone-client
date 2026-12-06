@@ -193,7 +193,7 @@ func _handle_scene_dump() -> void:
 	_client.submit_scene_dump(text, copied)
 
 func _append_scene_dump(node: Node, depth: int, lines: PoolStringArray) -> void:
-	var line := "%s%s [%s] path=%s" % [_scene_indent(depth), String(node.name), node.get_class(), String(node.get_path())]
+	var line := "%s%s [%s]" % [_scene_indent(depth), String(node.name), node.get_class()]
 	var groups := node.get_groups()
 	if groups.size() > 0:
 		var group_names := PoolStringArray()
@@ -203,13 +203,8 @@ func _append_scene_dump(node: Node, depth: int, lines: PoolStringArray) -> void:
 	var script = node.get_script()
 	if script != null:
 		var script_path: String = script.resource_path
-		line += " script=" + (script_path if script_path != "" else String(script))
-	if node is Spatial:
-		var position_3d: Vector3 = (node as Spatial).global_transform.origin
-		line += " position=(%.2f,%.2f,%.2f)" % [position_3d.x, position_3d.y, position_3d.z]
-	elif node is Node2D:
-		var position_2d: Vector2 = (node as Node2D).global_position
-		line += " position=(%.2f,%.2f)" % [position_2d.x, position_2d.y]
+		if script_path != "":
+			line += " script=" + script_path.get_file().get_basename()
 	lines.append(line)
 	for child in node.get_children():
 		_append_scene_dump(child, depth + 1, lines)

@@ -93,6 +93,7 @@ constexpr int kTabVoiceChat = 1;
 constexpr int kTabTools = 2;
 constexpr int kTabCount = 3;
 constexpr const char *kTabs[kTabCount] = {"Chat", "Voice chat", "Tools"};
+constexpr const char *kDiscordUrl = "https://discord.com/invite/ShY9HN3TH2";
 int g_active_tab = kTabChat;
 float g_startup_message_deadline = 0.0f;
 
@@ -104,6 +105,7 @@ struct OverlayShortcuts {
   ImGuiKey listener = ImGuiKey_L;
   ImGuiKey reset_settings = ImGuiKey_R;
   ImGuiKey edit_config = ImGuiKey_C;
+  ImGuiKey discord = ImGuiKey_D;
 };
 
 constexpr OverlayShortcuts kShortcuts{};
@@ -1250,6 +1252,19 @@ void OverlayDraw() {
             submit = g_submit;
             submit_user = g_submit_user;
           }
+
+          ImGui::Spacing();
+          const bool discord_shortcut =
+              ImGui::IsKeyPressed(kShortcuts.discord, false);
+          ShortcutPrompt(kShortcuts.discord);
+          if (ImGui::TextLink("Join us on Discord") || discord_shortcut) {
+            ImGuiPlatformIO &platform = ImGui::GetPlatformIO();
+            if (platform.Platform_OpenInShellFn != nullptr)
+              platform.Platform_OpenInShellFn(ImGui::GetCurrentContext(),
+                                              kDiscordUrl);
+          }
+          ImGui::SameLine();
+          ImGui::TextDisabled("(Opens in your browser)");
         }
 
         ImGui::EndTabItem();

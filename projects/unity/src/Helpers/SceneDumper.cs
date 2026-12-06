@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Text;
 using EveryoneClient.Native;
 using UnityEngine;
@@ -16,7 +15,6 @@ public static class SceneDumper
         try
         {
             var scene = SceneManager.GetActiveScene();
-            builder.Append("Scene: ").Append(scene.name).Append(" path=").AppendLine(scene.path);
             foreach (var root in scene.GetRootGameObjects())
             {
                 AppendTransform(builder, root.transform, 0);
@@ -45,19 +43,15 @@ public static class SceneDumper
     private static void AppendTransform(StringBuilder builder, Transform transform, int depth)
     {
         var gameObject = transform.gameObject;
-        var position = transform.position;
 
         builder.Append(' ', depth * 2);
         builder.Append(gameObject.name);
-        builder.Append(" path=").Append(GetPath(transform));
-        builder.Append(" tag=").Append(gameObject.tag);
-        builder.Append(" layer=").Append(LayerName(gameObject.layer));
-        builder.Append(" active=").Append(gameObject.activeSelf);
-        builder.Append(" position=(")
-            .Append(position.x.ToString("F2")).Append(',')
-            .Append(position.y.ToString("F2")).Append(',')
-            .Append(position.z.ToString("F2")).Append(')');
-        builder.Append(" components=[");
+        if (gameObject.tag != "Untagged")
+        {
+            builder.Append(" tag=").Append(gameObject.tag);
+        }
+
+        builder.Append(" [");
         AppendComponents(builder, gameObject);
         builder.AppendLine("]");
 
@@ -98,25 +92,5 @@ public static class SceneDumper
 
             builder.Append("unreadable components: ").Append(exception.Message);
         }
-    }
-
-    private static string GetPath(Transform transform)
-    {
-        var parts = new List<string>();
-
-        while (transform != null)
-        {
-            parts.Add(transform.name);
-            transform = transform.parent;
-        }
-
-        parts.Reverse();
-        return string.Join("/", parts.ToArray());
-    }
-
-    private static string LayerName(int layer)
-    {
-        var name = LayerMask.LayerToName(layer);
-        return string.IsNullOrEmpty(name) ? layer.ToString() : name;
     }
 }
