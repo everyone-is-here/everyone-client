@@ -10,6 +10,7 @@ namespace EveryoneClient.Native
     {
         public const int KindPlayerUpdate = 1;
         public const int KindNote = 2;
+        public const int KindSceneDump = 7;
 
         public const int SearchLocalPlayer = 0;
         public const int SearchMainCamera = 1;
@@ -109,6 +110,7 @@ namespace EveryoneClient.Native
         private delegate int InitDelegate(IntPtr raiPalHost, IntPtr logPath);
         private delegate void ShutdownDelegate();
         private delegate int LoadSettingsDelegate(IntPtr configDir);
+        private delegate void SubmitSceneDumpDelegate(IntPtr text, int copied);
         private delegate int ObjectSearchCountDelegate(int kind, int include);
         private delegate int ObjectSearchQueryDelegate(int kind, int include, int index, IntPtr outQuery);
         private delegate int RenderingSettingsDelegate(IntPtr outSettings);
@@ -148,6 +150,7 @@ namespace EveryoneClient.Native
         private static InitDelegate _init;
         private static ShutdownDelegate _shutdown;
         private static LoadSettingsDelegate _loadSettings;
+        private static SubmitSceneDumpDelegate _submitSceneDump;
         private static ObjectSearchCountDelegate _objectSearchCount;
         private static ObjectSearchQueryDelegate _objectSearchQuery;
         private static RenderingSettingsDelegate _renderingSettings;
@@ -185,6 +188,7 @@ namespace EveryoneClient.Native
             _init = GetExport<InitDelegate>("everyone_library_init");
             _shutdown = GetExport<ShutdownDelegate>("everyone_library_shutdown");
             _loadSettings = GetExport<LoadSettingsDelegate>("everyone_library_load_settings");
+            _submitSceneDump = GetExport<SubmitSceneDumpDelegate>("everyone_library_submit_scene_dump");
             _objectSearchCount = GetExport<ObjectSearchCountDelegate>("everyone_library_object_search_count");
             _objectSearchQuery = GetExport<ObjectSearchQueryDelegate>("everyone_library_object_search_query");
             _renderingSettings = GetExport<RenderingSettingsDelegate>("everyone_library_rendering_settings");
@@ -410,6 +414,19 @@ namespace EveryoneClient.Native
         public static float GetUnitsPerMeter()
         {
             return _unitsPerMeter?.Invoke() ?? 1f;
+        }
+
+        public static void SubmitSceneDump(string text, bool copied)
+        {
+            if (_submitSceneDump == null)
+            {
+                return;
+            }
+
+            using (var textPtr = new Utf8String(text))
+            {
+                _submitSceneDump(textPtr.Pointer, copied ? 1 : 0);
+            }
         }
 
         public static int GetOriginId(string path)

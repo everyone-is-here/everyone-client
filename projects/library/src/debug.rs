@@ -2,7 +2,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use everyone_protocol::message_types::{Bool3, Quaternion, Vector3};
 
-use crate::client::Client;
+use crate::client::{Client, SystemMessageKind};
 use crate::events::Event;
 
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
@@ -174,6 +174,20 @@ impl Default for DebugState {
 }
 
 impl Client {
+    pub fn request_scene_dump(&self) {
+        self.events.push(Event::scene_dump_request());
+    }
+
+    pub fn submit_scene_dump(&self, text: &str, copied: bool) {
+        log::info!("Current scene objects:\n{text}");
+        let message = if copied {
+            "Scene objects copied to clipboard and written to the log."
+        } else {
+            "Scene objects written to the log."
+        };
+        self.add_system_chat(message, SystemMessageKind::Success);
+    }
+
     pub fn debug_spawn_player(&self) {
         if !self.local.has_transform() {
             return;

@@ -564,6 +564,15 @@ unsafe extern "C" fn get_frame(
 }
 
 fn submit(client: &Client, text: &str) {
+    let command = text.trim().to_ascii_lowercase();
+    if matches!(
+        command.as_str(),
+        "/scene" | "/dumpobjects" | "/debugobjects" | "/objects"
+    ) {
+        client.request_scene_dump();
+        return;
+    }
+
     if let Some((command, argument)) = parse_command(text) {
         let _ = client.send_command(command, argument);
     } else if !text.is_empty()

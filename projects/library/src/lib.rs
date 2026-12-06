@@ -164,6 +164,18 @@ pub extern "C" fn everyone_library_load_settings(config_dir: *const c_char) -> i
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn everyone_library_submit_scene_dump(text: *const c_char, copied: i32) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let Some(text) = c_string(text) else {
+            return;
+        };
+        if let Some(client) = CLIENT.get() {
+            client.submit_scene_dump(&text, copied != 0);
+        }
+    }));
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn everyone_library_shutdown() {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if let Some(client) = CLIENT.get() {

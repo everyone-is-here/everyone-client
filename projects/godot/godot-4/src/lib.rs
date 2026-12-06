@@ -149,6 +149,14 @@ impl EveryoneClient {
     }
 
     #[func]
+    fn submit_scene_dump(&self, text: GString, copied: bool) {
+        let Some(client) = &self.client else {
+            return;
+        };
+        client.submit_scene_dump(&text.to_string(), copied);
+    }
+
+    #[func]
     fn units_per_meter(&self) -> f64 {
         let Some(client) = &self.client else {
             return 1.0;

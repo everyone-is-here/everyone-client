@@ -3,6 +3,7 @@ using EveryoneClient.Notes;
 using EveryoneClient.Players;
 using EveryoneClient.Generated;
 using EveryoneClient.DataTypes;
+using EveryoneClient.Helpers;
 
 namespace EveryoneClient;
 
@@ -17,6 +18,9 @@ public static class MessageHandler
         break;
       case EveryoneNative.KindNote:
         OnNote(ToNote(nativeEvent));
+        break;
+      case EveryoneNative.KindSceneDump:
+        SceneDumper.Dump();
         break;
     }
   }

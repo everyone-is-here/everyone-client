@@ -26,6 +26,7 @@ enum EventKind {
 	COLLECTIBLE_NEARBY = 3,
 	CONNECTED = 5,
 	DISCONNECTED = 6,
+	SCENE_DUMP = 7,
 }
 
 var _client: Object = null
@@ -171,8 +172,49 @@ func _handle_event(event: Dictionary) -> void:
 			_handle_player_event(event)
 		EventKind.NOTE:
 			_handle_note_event(event)
+		EventKind.SCENE_DUMP:
+			_handle_scene_dump()
 		_:
 			pass
+
+func _handle_scene_dump() -> void:
+	var lines := PackedStringArray()
+	_append_scene_dump(get_tree().root, 0, lines)
+	var text := "\n".join(lines)
+	DisplayServer.clipboard_set(text)
+	var copied := DisplayServer.clipboard_get() == text
+	_client.submit_scene_dump(text, copied)
+
+func _append_scene_dump(node: Node, depth: int, lines: PackedStringArray) -> void:
+	var line := "%s%s [%s] path=%s" % [_scene_indent(depth), String(node.name), node.get_class(), String(node.get_path())]
+	var groups := node.get_groups()
+	if groups.size() > 0:
+		var group_names := PackedStringArray()
+		for group in groups:
+			group_names.append(String(group))
+		line += " groups=" + ",".join(group_names)
+	var script = node.get_script()
+	if script != null:
+		var script_path: String = script.resource_path
+		line += " script=" + (script_path if script_path != "" else String(script))
+	if node is Node3D:
+		var position_3d: Vector3 = (node as Node3D).global_position
+		line += " position=(%.2f,%.2f,%.2f)" % [position_3d.x, position_3d.y, position_3d.z]
+	elif node is Node2D:
+		var position_2d: Vector2 = (node as Node2D).global_position
+		line += " position=(%.2f,%.2f)" % [position_2d.x, position_2d.y]
+	var scene_path: String = node.scene_file_path
+	if scene_path != "":
+		line += " scene=" + scene_path
+	lines.append(line)
+	for child in node.get_children():
+		_append_scene_dump(child, depth + 1, lines)
+
+func _scene_indent(depth: int) -> String:
+	var indent := ""
+	for _index in range(depth):
+		indent += "  "
+	return indent
 
 func _handle_player_event(event: Dictionary) -> void:
 	var player_id: int = event["player_id"]

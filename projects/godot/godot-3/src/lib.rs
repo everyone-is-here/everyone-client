@@ -779,8 +779,9 @@ const METHOD_SET_ORIGIN_TRANSFORM: usize = 13;
 const METHOD_CLEAR_ORIGINS: usize = 14;
 const METHOD_OBJECT_SEARCH_COUNT: usize = 15;
 const METHOD_OBJECT_SEARCH_QUERY: usize = 16;
+const METHOD_SUBMIT_SCENE_DUMP: usize = 17;
 
-const METHODS: [&str; 17] = [
+const METHODS: [&str; 18] = [
     "start",
     "stop",
     "set_engine_space",
@@ -798,6 +799,7 @@ const METHODS: [&str; 17] = [
     "clear_origins",
     "object_search_count",
     "object_search_query",
+    "submit_scene_dump",
 ];
 
 extern "C" fn create_instance(_instance: *mut c_void, _method_data: *mut c_void) -> *mut c_void {
@@ -947,6 +949,11 @@ unsafe extern "C" fn method_invoke(
                 if let Some(client) = &instance.client {
                     let frame = everyone_library::render::frame(client);
                     ret = make_render_frame(&frame);
+                }
+            }
+            METHOD_SUBMIT_SCENE_DUMP => {
+                if let Some(client) = &instance.client {
+                    client.submit_scene_dump(&read_string(arg(0)), read_bool(arg(1)));
                 }
             }
             METHOD_LOAD_SETTINGS => {

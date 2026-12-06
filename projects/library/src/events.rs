@@ -9,6 +9,7 @@ pub const KIND_NOTE: i32 = 2;
 pub const KIND_COLLECTIBLE_NEARBY: i32 = 3;
 pub const KIND_CONNECTED: i32 = 5;
 pub const KIND_DISCONNECTED: i32 = 6;
+pub const KIND_SCENE_DUMP: i32 = 7;
 
 #[derive(Clone, Debug, Default)]
 pub struct Event {
@@ -84,6 +85,13 @@ impl Event {
     pub fn disconnected() -> Self {
         Self {
             kind: KIND_DISCONNECTED,
+            ..Self::default()
+        }
+    }
+
+    pub fn scene_dump_request() -> Self {
+        Self {
+            kind: KIND_SCENE_DUMP,
             ..Self::default()
         }
     }
