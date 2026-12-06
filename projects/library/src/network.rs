@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use everyone_protocol::MAX_MESSAGE_SIZE;
 use everyone_protocol::codec::{IncomingMessage, OutgoingMessage};
-use everyone_protocol::message_types::{EveryoneCommand, MessageType, NoticeSeverity};
+use everyone_protocol::message_types::{
+    EveryoneCommand, MessageType, NoticeSeverity, PlayerFeature,
+};
 use everyone_protocol::payloads::{
     ChatBroadcastPayload, CollectibleNearbyPayload, CommandPayload, JoinAcceptedPayload,
     JoinPayload, NoteBroadcastPayload, PlayerInfoPayload, PlayerUpdateBroadcastPayload,
@@ -180,12 +182,17 @@ fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
         }
         MessageType::PlayerInfo => {
             let payload = incoming.read_payload::<PlayerInfoPayload>()?;
+            let has_pet = payload.features.allows(PlayerFeature::Pet);
             if payload.player_id == client.self_player_id() {
-                client.set_local_info(payload.has_pet, payload.collected);
+                client.set_features(payload.features);
+                client.set_local_info(has_pet, payload.collected);
+                if !payload.features.allows(PlayerFeature::Voice) {
+                    client.set_voice_enabled(false);
+                }
             } else if client.set_player_info(
                 payload.player_id,
                 payload.player_name,
-                payload.has_pet,
+                has_pet,
                 payload.collected,
             ) {
                 client.events.push(Event::player_join(payload.player_id));

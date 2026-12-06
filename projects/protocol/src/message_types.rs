@@ -41,6 +41,65 @@ pub enum EveryoneCommand {
     Note = 6,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, TryFromPrimitive)]
+#[repr(u8)]
+pub enum PlayerFeature {
+    Pet = 0,
+    Notes = 1,
+    Chat = 2,
+    Voice = 3,
+    CollectibleDropper = 4,
+    Twin = 5,
+}
+
+impl PlayerFeature {
+    pub const ALL: [Self; 6] = [
+        Self::Pet,
+        Self::Notes,
+        Self::Chat,
+        Self::Voice,
+        Self::CollectibleDropper,
+        Self::Twin,
+    ];
+
+    const fn bit(self) -> u32 {
+        1u32 << (self as u8)
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PlayerFeatures(u32);
+
+impl PlayerFeatures {
+    pub const fn from_bits(bits: u32) -> Self {
+        Self(bits)
+    }
+
+    pub const fn bits(self) -> u32 {
+        self.0
+    }
+
+    pub fn set(&mut self, feature: PlayerFeature, allowed: bool) {
+        if allowed {
+            self.0 |= feature.bit();
+        } else {
+            self.0 &= !feature.bit();
+        }
+    }
+
+    pub const fn allows(self, feature: PlayerFeature) -> bool {
+        self.0 & feature.bit() != 0
+    }
+
+    pub fn from_allowed(mut allowed: impl FnMut(PlayerFeature) -> bool) -> Self {
+        let mut result = Self::default();
+        for feature in PlayerFeature::ALL {
+            result.set(feature, allowed(feature));
+        }
+        result
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Bool3 {
     pub x: bool,

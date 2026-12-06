@@ -3,7 +3,8 @@ use anyhow::{Result, anyhow};
 use crate::{
     codec::{IncomingMessage, OutgoingMessage},
     message_types::{
-        Bool3, ClientAction, EveryoneCommand, MessageType, NoticeSeverity, Quaternion, Vector3,
+        Bool3, ClientAction, EveryoneCommand, MessageType, NoticeSeverity, PlayerFeatures,
+        Quaternion, Vector3,
     },
 };
 
@@ -154,7 +155,7 @@ impl MessageEncode for JoinAcceptedPayload {
 pub struct PlayerInfoPayload {
     pub player_id: i32,
     pub player_name: String,
-    pub has_pet: bool,
+    pub features: PlayerFeatures,
     pub collected: Vec<i32>,
 }
 
@@ -164,7 +165,7 @@ impl MessageDecode for PlayerInfoPayload {
     fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
         let player_id = message.read_i32()?;
         let player_name = message.read_string()?;
-        let has_pet = message.read_bool()?;
+        let features = PlayerFeatures::from_bits(message.read_i32()? as u32);
         let count = message.read_i32()?;
         if count < 0 {
             return Err(anyhow!("invalid collected count {count}"));
@@ -176,7 +177,7 @@ impl MessageDecode for PlayerInfoPayload {
         Ok(Self {
             player_id,
             player_name,
-            has_pet,
+            features,
             collected,
         })
     }
@@ -188,7 +189,7 @@ impl MessageEncode for PlayerInfoPayload {
     fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
         message.add_i32(self.player_id)?;
         message.add_string(&self.player_name)?;
-        message.add_bool(self.has_pet)?;
+        message.add_i32(self.features.bits() as i32)?;
         message.add_i32(self.collected.len() as i32)?;
         for collectible_id in &self.collected {
             message.add_i32(*collectible_id)?;

@@ -2,7 +2,7 @@ use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_int, c_void};
 use std::sync::{Arc, OnceLock};
 
-use everyone_protocol::message_types::EveryoneCommand;
+use everyone_protocol::message_types::{EveryoneCommand, PlayerFeature};
 
 use crate::client::{Client, OriginTransform, SystemMessageKind};
 
@@ -115,6 +115,7 @@ unsafe extern "C" {
     fn everyone_overlay_set_connected(connected: c_int);
     fn everyone_overlay_set_mic_devices(names: *const *const c_char, count: c_int, selected: c_int);
     fn everyone_overlay_set_global_settings(settings: *const OverlayGlobalSettings);
+    fn everyone_overlay_set_features(features: c_int);
 }
 
 fn copy_text(destination: &mut [u8], value: &str) {
@@ -163,6 +164,7 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
 
     unsafe {
         everyone_overlay_set_global_settings(&global_settings);
+        everyone_overlay_set_features(client.features().bits() as c_int);
     }
 
     let user = Arc::into_raw(client) as *mut c_void;
@@ -184,6 +186,10 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
 
 pub(crate) fn set_connected(connected: bool) {
     unsafe { everyone_overlay_set_connected(c_int::from(connected)) };
+}
+
+pub(crate) fn set_features(features: i32) {
+    unsafe { everyone_overlay_set_features(features) };
 }
 
 /// Hands the microphone list to the overlay. The strings are copied immediately
@@ -560,7 +566,10 @@ unsafe extern "C" fn get_frame(
 fn submit(client: &Client, text: &str) {
     if let Some((command, argument)) = parse_command(text) {
         let _ = client.send_command(command, argument);
-    } else if !text.is_empty() && !text.starts_with('/') {
+    } else if !text.is_empty()
+        && !text.starts_with('/')
+        && client.features().allows(PlayerFeature::Chat)
+    {
         let _ = client.send_chat(text);
     }
 }

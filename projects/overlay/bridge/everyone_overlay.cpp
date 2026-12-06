@@ -118,6 +118,14 @@ void *g_submit_user = nullptr;
 
 everyone_overlay_global_settings_fn g_global_settings_callback = nullptr;
 
+constexpr uint32_t kFeatureNotes = 1u << 1;
+constexpr uint32_t kFeatureChat = 1u << 2;
+constexpr uint32_t kFeatureVoice = 1u << 3;
+constexpr uint32_t kFeatureCollectibleDropper = 1u << 4;
+constexpr uint32_t kFeatureTwin = 1u << 5;
+
+uint32_t g_features = 0;
+
 char g_server_address[kSettingsTextCapacity] = "everyone.raicuparta.com";
 int g_server_port = 1337;
 bool g_voice_enabled = false;
@@ -344,15 +352,20 @@ void SetOpenLocked(bool open) {
 struct CommandSuggestion {
   const char *label;
   const char *insert;
+  uint32_t feature_mask;
 };
 
 constexpr CommandSuggestion kCommandSuggestions[] = {
-    {"/spawnplayer", "/spawnplayer "},
-    {"/record", "/record "},
-    {"/collectiblecreate", "/collectiblecreate "},
-    {"/twin", "/twin "},
-    {"/note <text>", "/note "},
+    {"/spawnplayer", "/spawnplayer ", 0},
+    {"/record", "/record ", 0},
+    {"/collectiblecreate", "/collectiblecreate ", kFeatureCollectibleDropper},
+    {"/twin", "/twin ", kFeatureTwin},
+    {"/note <text>", "/note ", kFeatureNotes},
 };
+
+bool SuggestionAvailable(const CommandSuggestion &suggestion) {
+  return (g_features & suggestion.feature_mask) == suggestion.feature_mask;
+}
 
 bool MatchesSuggestion(const char *typed, size_t typed_length,
                        const char *label) {
@@ -382,7 +395,8 @@ void DrawCommandSuggestions() {
 
   int matches = 0;
   for (const CommandSuggestion &suggestion : kCommandSuggestions) {
-    if (MatchesSuggestion(typed, typed_length, suggestion.label))
+    if (SuggestionAvailable(suggestion) &&
+        MatchesSuggestion(typed, typed_length, suggestion.label))
       ++matches;
   }
   if (matches == 0)
@@ -396,7 +410,8 @@ void DrawCommandSuggestions() {
                         ImGuiChildFlags_Borders)) {
     int id = 0;
     for (const CommandSuggestion &suggestion : kCommandSuggestions) {
-      if (!MatchesSuggestion(typed, typed_length, suggestion.label))
+      if (!SuggestionAvailable(suggestion) ||
+          !MatchesSuggestion(typed, typed_length, suggestion.label))
         continue;
 
       ImGui::PushID(id++);
@@ -1054,6 +1069,9 @@ void OverlayDraw() {
       global_value = CurrentGlobalSettings();
     };
 
+    const bool voice_available = (g_features & kFeatureVoice) != 0;
+    const bool chat_available = (g_features & kFeatureChat) != 0;
+
     ShortcutPromptText("[Tab]");
 
     const ImVec2 tab_bar_pos = ImGui::GetCursorScreenPos();
@@ -1086,11 +1104,14 @@ void OverlayDraw() {
 
             ImGui::SetNextItemWidth(420.0f * kTextScale);
             const bool submitted_enter = ImGui::InputTextWithHint(
-                "##message", "Start typing...", g_input, sizeof(g_input),
-                ImGuiInputTextFlags_EnterReturnsTrue);
+                "##message",
+                chat_available ? "Start typing..."
+                               : "Chat unavailable. Commands still work.",
+                g_input, sizeof(g_input), ImGuiInputTextFlags_EnterReturnsTrue);
             const bool input_active = ImGui::IsItemActive();
 
-            ImGui::TextDisabled("[Enter] to send");
+            ImGui::TextDisabled("%s", chat_available ? "[Enter] to send"
+                                                    : "Chat is unavailable");
             ImGui::TextDisabled("[/] to see available commands");
 
             if (submitted_enter) {
@@ -1127,7 +1148,8 @@ void OverlayDraw() {
                                      sizeof(g_input));
             ImGui::EndDisabled();
 
-            ImGui::TextDisabled("[Enter] to send");
+            ImGui::TextDisabled("%s", chat_available ? "[Enter] to send"
+                                                    : "Chat is unavailable");
             ImGui::TextDisabled("[/] to see available commands");
 
             if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
@@ -1136,9 +1158,11 @@ void OverlayDraw() {
         } else if (i == kTabSettings) {
           ImGui::Spacing();
 
+          ImGui::BeginDisabled(!voice_available);
           if (CheckboxShortcut(kShortcuts.voice_enabled, "Enable voice chat",
-                               g_voice_enabled, true))
+                               g_voice_enabled, voice_available))
             notify_global_changed();
+          ImGui::EndDisabled();
 
           ImGui::BeginDisabled(!g_voice_enabled);
 
@@ -1369,6 +1393,11 @@ extern "C" void everyone_overlay_set_global_settings(
   g_noise_suppression = settings->noise_suppression != 0;
   g_mic_index = settings->mic_index;
   g_listener_source = settings->listener_source;
+}
+
+extern "C" void everyone_overlay_set_features(int features) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_features = static_cast<uint32_t>(features);
 }
 
 extern "C" void everyone_overlay_set_connected(int connected) {

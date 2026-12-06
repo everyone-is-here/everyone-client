@@ -1,11 +1,13 @@
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use anyhow::Result;
 use everyone_protocol::codec::OutgoingMessage;
-use everyone_protocol::message_types::{Bool3, EveryoneCommand, Quaternion, Vector3};
+use everyone_protocol::message_types::{
+    Bool3, EveryoneCommand, PlayerFeatures, Quaternion, Vector3,
+};
 use everyone_protocol::payloads::{ChatCreatePayload, CommandPayload};
 
 use crate::config::Config;
@@ -167,6 +169,7 @@ pub struct Client {
     pub pets: Mutex<HashMap<i32, PetRender>>,
     pub self_player_id: AtomicI32,
     pub local_has_pet: AtomicBool,
+    pub local_features: AtomicU32,
     pub local_collected: Mutex<HashSet<i32>>,
     pub notes: Mutex<Vec<NoteRender>>,
     pub collectibles: Mutex<HashMap<i32, CollectibleRender>>,
@@ -208,6 +211,7 @@ impl Client {
             pets: Mutex::new(HashMap::new()),
             self_player_id: AtomicI32::new(-1),
             local_has_pet: AtomicBool::new(false),
+            local_features: AtomicU32::new(0),
             local_collected: Mutex::new(HashSet::new()),
             notes: Mutex::new(Vec::new()),
             collectibles: Mutex::new(HashMap::new()),
@@ -443,6 +447,17 @@ impl Client {
 
     pub fn local_has_pet(&self) -> bool {
         self.local_has_pet.load(Ordering::Acquire)
+    }
+
+    pub fn features(&self) -> PlayerFeatures {
+        PlayerFeatures::from_bits(self.local_features.load(Ordering::Acquire))
+    }
+
+    pub fn set_features(&self, features: PlayerFeatures) {
+        self.local_features
+            .store(features.bits(), Ordering::Release);
+        #[cfg(feature = "overlay")]
+        crate::overlay::set_features(features.bits() as i32);
     }
 
     pub fn set_local_info(&self, has_pet: bool, collected: Vec<i32>) {
