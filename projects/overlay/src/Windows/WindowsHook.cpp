@@ -437,6 +437,9 @@ UINT WINAPI WindowsHook_t::_MyGetRawInputBuffer(PRAWINPUT pData, PUINT pcbSize, 
     if (!inst->_ApplicationInputsHidden)
         return res;
 
+    if (pData != nullptr)
+        *pcbSize = 0;
+
     return 0;
 }
 
@@ -453,9 +456,13 @@ UINT WINAPI WindowsHook_t::_MyGetRawInputData(HRAWINPUT hRawInput, UINT uiComman
     if (!inst->_ApplicationInputsHidden)
         return res;
 
-    memset(pData, 0, *pcbSize);
-    *pcbSize = 0;
-    return 0;
+    if (uiCommand == RID_INPUT && *pcbSize >= sizeof(RAWINPUT))
+    {
+        RAWINPUT* raw = reinterpret_cast<RAWINPUT*>(pData);
+        memset(&raw->data, 0, sizeof(raw->data));
+    }
+
+    return res;
 }
 
 SHORT WINAPI WindowsHook_t::_MyGetKeyState(int nVirtKey)
