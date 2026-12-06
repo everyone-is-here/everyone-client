@@ -99,11 +99,16 @@ pub fn get() -> GlobalSettings {
 
 pub fn load(config: &Config) -> GlobalSettings {
     let settings = match rai_pal::read_shared_file(config, MOD_ID, FILE_NAME) {
-        Ok(Some(text)) => match serde_json::from_str(&text) {
-            Ok(settings) => settings,
+        Ok(Some(text)) => match serde_json::from_str::<GlobalSettings>(&text) {
+            Ok(settings) => {
+                save_async(config.clone(), settings.clone());
+                settings
+            }
             Err(error) => {
-                log::warn!("Failed to parse global settings: {error}");
-                GlobalSettings::default()
+                log::warn!("Invalid global settings: {error}. Resetting to defaults.");
+                let settings = GlobalSettings::default();
+                save_async(config.clone(), settings.clone());
+                settings
             }
         },
         Ok(None) => {

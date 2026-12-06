@@ -90,8 +90,9 @@ std::vector<ChatLine> g_chat_lines;
 
 constexpr int kTabChat = 0;
 constexpr int kTabVoiceChat = 1;
-constexpr int kTabCount = 2;
-constexpr const char *kTabs[kTabCount] = {"Chat", "Voice chat"};
+constexpr int kTabTools = 2;
+constexpr int kTabCount = 3;
+constexpr const char *kTabs[kTabCount] = {"Chat", "Voice chat", "Tools"};
 int g_active_tab = kTabChat;
 float g_startup_message_deadline = 0.0f;
 
@@ -102,6 +103,7 @@ struct OverlayShortcuts {
   ImGuiKey mic_device = ImGuiKey_D;
   ImGuiKey listener = ImGuiKey_L;
   ImGuiKey reset_settings = ImGuiKey_R;
+  ImGuiKey edit_config = ImGuiKey_C;
 };
 
 constexpr OverlayShortcuts kShortcuts{};
@@ -1236,13 +1238,17 @@ void OverlayDraw() {
                 notify_global_changed();
               }
             }
-
+          }
+        } else if (i == kTabTools) {
           ImGui::Spacing();
-          if (ImGui::Button("Open settings file")) {
+          const bool edit_config_shortcut =
+              ImGui::IsKeyPressed(kShortcuts.edit_config, false);
+          ShortcutPrompt(kShortcuts.edit_config);
+          if (ImGui::Button("Edit mod config for this game") ||
+              edit_config_shortcut) {
             std::strncpy(submitted, "/opensettings", sizeof(submitted) - 1);
             submit = g_submit;
             submit_user = g_submit_user;
-          }
           }
         }
 

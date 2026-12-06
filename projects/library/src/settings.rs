@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
 pub const FILE_NAME: &str = "raicuparta.everyone.json";
@@ -107,16 +107,37 @@ pub fn load(config_dir: &Path) -> Result<Settings> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(config_dir.to_path_buf());
 
-    if path.is_file() {
-        let text = std::fs::read_to_string(&path)?;
-        return serde_json::from_str(&text)
-            .map_err(|err| anyhow!("could not parse {}: {err}", path.display()));
+    if !path.is_file() {
+        let settings = Settings::default();
+        write_json(&path, &settings)?;
+        return Ok(settings);
     }
 
-    let settings = Settings::default();
-    std::fs::create_dir_all(config_dir).ok();
-    std::fs::write(&path, serde_json::to_string_pretty(&settings)?).ok();
+    let text = std::fs::read_to_string(&path)?;
+    let settings = match serde_json::from_str::<Settings>(&text) {
+        Ok(settings) => settings,
+        Err(error) => {
+            log::warn!(
+                "Invalid game settings at {}: {error}. Resetting to defaults.",
+                path.display()
+            );
+            Settings::default()
+        }
+    };
+
+    write_json(&path, &settings)?;
     Ok(settings)
+}
+
+fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, serde_json::to_string_pretty(value)?)?;
+    Ok(())
 }
 
 pub fn open_file() -> bool {
