@@ -572,6 +572,12 @@ fn submit(client: &Client, text: &str) {
         client.request_scene_dump();
         return;
     }
+    if command == "/opensettings" {
+        if !crate::settings::open_file() {
+            client.add_system_chat("Failed to open settings file.", SystemMessageKind::Error);
+        }
+        return;
+    }
 
     if let Some((command, argument)) = parse_command(text) {
         let _ = client.send_command(command, argument);

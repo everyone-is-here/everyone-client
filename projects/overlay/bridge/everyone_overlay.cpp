@@ -1240,6 +1240,13 @@ void OverlayDraw() {
           ImGui::EndDisabled();
 
           ImGui::Spacing();
+          if (ImGui::Button("Open settings file")) {
+            std::strncpy(submitted, "/opensettings", sizeof(submitted) - 1);
+            submit = g_submit;
+            submit_user = g_submit_user;
+          }
+
+          ImGui::Spacing();
           const bool reset_shortcut =
               ImGui::IsKeyPressed(kShortcuts.reset_settings, false);
           ShortcutPrompt(kShortcuts.reset_settings);

@@ -1,4 +1,5 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Mutex;
 
 use anyhow::{Result, anyhow};
@@ -84,6 +85,7 @@ impl Default for Settings {
 }
 
 static SETTINGS: Mutex<Option<Settings>> = Mutex::new(None);
+static CONFIG_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 pub fn set(settings: Settings) {
     let mut current = SETTINGS
@@ -101,6 +103,9 @@ pub fn get() -> Settings {
 }
 pub fn load(config_dir: &Path) -> Result<Settings> {
     let path = config_dir.join(FILE_NAME);
+    *CONFIG_DIR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(config_dir.to_path_buf());
 
     if path.is_file() {
         let text = std::fs::read_to_string(&path)?;
@@ -112,6 +117,38 @@ pub fn load(config_dir: &Path) -> Result<Settings> {
     std::fs::create_dir_all(config_dir).ok();
     std::fs::write(&path, serde_json::to_string_pretty(&settings)?).ok();
     Ok(settings)
+}
+
+pub fn open_file() -> bool {
+    let Some(path) = CONFIG_DIR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .map(|dir| dir.join(FILE_NAME))
+    else {
+        return false;
+    };
+
+    open_path(&path)
+}
+
+#[cfg(target_os = "windows")]
+fn open_path(path: &Path) -> bool {
+    Command::new("cmd")
+        .args(["/C", "start", ""])
+        .arg(path)
+        .spawn()
+        .is_ok()
+}
+
+#[cfg(target_os = "macos")]
+fn open_path(path: &Path) -> bool {
+    Command::new("open").arg(path).spawn().is_ok()
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+fn open_path(path: &Path) -> bool {
+    Command::new("xdg-open").arg(path).spawn().is_ok()
 }
 
 fn deserialize_vec3<'de, D>(deserializer: D) -> Result<[f32; 3], D::Error>
