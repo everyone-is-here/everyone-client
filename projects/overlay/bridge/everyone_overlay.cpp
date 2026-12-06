@@ -155,11 +155,12 @@ constexpr int kChatTextCapacity = 256;
 
 constexpr float kTextScale = 1.5f;
 constexpr float kWorldTextScale = 2.0f;
+constexpr float kPlayerNameTextScale = kWorldTextScale * 2.0f / 3.0f;
 constexpr float kStartupMessageSeconds = 5.0f;
 constexpr float kShapeMinDistance = 0.3f;
 constexpr float kShapeMaxDistance = 30.0f;
-constexpr float kPlayerNameDistance = 5.0f;
-constexpr float kPlayerLabelOffset = 0.2f;
+constexpr float kPlayerLabelOffset = 0.3f;
+constexpr float kPlayerNameFullSizeDistance = 5.0f;
 constexpr ImU32 kWorldTextBackdrop = IM_COL32(0, 0, 0, 160);
 
 constexpr int kChatKindPlayer = 0;
@@ -958,7 +959,7 @@ void DrawWorldMarkers() {
     const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
     if (distance < kShapeMinDistance)
       continue;
-    if (!orthographic && distance > kPlayerNameDistance)
+    if (!orthographic && distance > kShapeMaxDistance)
       continue;
 
     const float cam_x =
@@ -973,7 +974,11 @@ void DrawWorldMarkers() {
                        pixels_per_unit))
       continue;
 
-    const float name_font_size = font_size * kWorldTextScale;
+    const float name_scale =
+        orthographic || distance <= kPlayerNameFullSizeDistance
+            ? 1.0f
+            : kPlayerNameFullSizeDistance / distance;
+    const float name_font_size = font_size * kPlayerNameTextScale * name_scale;
     const ImVec2 text_size =
         font->CalcTextSizeA(name_font_size, FLT_MAX, 0.0f, name);
     DrawBackdropText(
