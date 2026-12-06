@@ -6,7 +6,7 @@ use crate::client::{Client, SystemMessageKind};
 use crate::events::Event;
 
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
-const FIRST_DEBUG_PLAYER_ID: i32 = -2;
+const FIRST_DEBUG_PLAYER_ID: i32 = everyone_protocol::TWIN_PLAYER_ID - 1;
 
 const NAMES: &[&str] = &[
     "_nebula",
