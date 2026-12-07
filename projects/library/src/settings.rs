@@ -24,11 +24,31 @@ pub struct ObjectSearch {
     pub exclude: Vec<SearchQuery>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub enum WorldTextScale {
+    #[default]
+    Auto,
+    Distance,
+    Static,
+}
+
+impl WorldTextScale {
+    fn resolve(self, local_player_defined: bool) -> Self {
+        match self {
+            Self::Auto if local_player_defined => Self::Static,
+            Self::Auto => Self::Distance,
+            scale => scale,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct RenderingSettings {
     pub shader_name: String,
     pub render_queue: i32,
+    pub world_text_scale: WorldTextScale,
 }
 
 impl Default for RenderingSettings {
@@ -36,6 +56,7 @@ impl Default for RenderingSettings {
         Self {
             shader_name: String::new(),
             render_queue: 4000,
+            world_text_scale: WorldTextScale::default(),
         }
     }
 }
@@ -84,6 +105,16 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    pub fn resolved_world_text_scale(&self) -> WorldTextScale {
+        let local_player_defined =
+            !self.local_player.include.is_empty() || !self.local_player.exclude.is_empty();
+        self.rendering
+            .world_text_scale
+            .resolve(local_player_defined)
+    }
+}
+
 static SETTINGS: Mutex<Option<Settings>> = Mutex::new(None);
 static CONFIG_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -100,6 +131,14 @@ pub fn get() -> Settings {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
         .unwrap_or_default()
+}
+
+pub fn resolved_world_text_scale() -> WorldTextScale {
+    SETTINGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()
+        .map_or_else(WorldTextScale::default, Settings::resolved_world_text_scale)
 }
 pub fn load(config_dir: &Path) -> Result<Settings> {
     let path = config_dir.join(FILE_NAME);
@@ -224,5 +263,30 @@ mod tests {
             serde_json::from_str(r#"{"RemotePlayer": {"PositionOffset": "1,2,3"}}"#).unwrap();
         assert_eq!(settings.remote_player.position_offset, [1.0, 2.0, 3.0]);
         assert_eq!(settings.remote_player.euler_angles_offset, [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn auto_world_text_scale_uses_local_player_config() {
+        let settings: Settings = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(
+            settings.resolved_world_text_scale(),
+            WorldTextScale::Distance
+        );
+
+        let settings: Settings = serde_json::from_str(
+            r#"{"LocalPlayer": {"Include": [{"ObjectName": "Player"}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            settings.resolved_world_text_scale(),
+            WorldTextScale::Static
+        );
+
+        let settings: Settings =
+            serde_json::from_str(r#"{"Rendering": {"WorldTextScale": "Distance"}}"#).unwrap();
+        assert_eq!(
+            settings.resolved_world_text_scale(),
+            WorldTextScale::Distance
+        );
     }
 }

@@ -487,6 +487,17 @@ pub extern "C" fn everyone_library_rendering_settings(out: *mut EveryoneRenderin
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn everyone_library_world_text_scale() -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        i32::from(
+            crate::settings::resolved_world_text_scale()
+                == crate::settings::WorldTextScale::Static,
+        )
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "C" fn everyone_library_render_frame(
     local: *mut EveryoneRenderLocal,

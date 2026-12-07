@@ -192,6 +192,7 @@ struct ShapeBox {
 
 extern "C" int everyone_library_shape_box_count(int shape);
 extern "C" int everyone_library_shape_box(int shape, int index, ShapeBox *out);
+extern "C" int everyone_library_world_text_scale();
 
 std::vector<ShapeBox> g_player_shape;
 std::vector<ShapeBox> g_pet_shape;
@@ -815,6 +816,7 @@ void DrawWorldMarkers() {
   ImDrawList *draw = ImGui::GetBackgroundDrawList();
   ImFont *font = ImGui::GetFont();
   const float font_size = ImGui::GetFontSize();
+  const bool world_text_static = everyone_library_world_text_scale() != 0;
 
   const float no_signs[3] = {1.0f, 1.0f, 1.0f};
   std::vector<ShapeInstance> instances;
@@ -974,10 +976,10 @@ void DrawWorldMarkers() {
                        pixels_per_unit))
       continue;
 
+    const bool full_size = world_text_static || orthographic ||
+                           distance <= kPlayerNameFullSizeDistance;
     const float name_scale =
-        orthographic || distance <= kPlayerNameFullSizeDistance
-            ? 1.0f
-            : kPlayerNameFullSizeDistance / distance;
+        full_size ? 1.0f : kPlayerNameFullSizeDistance / distance;
     const float name_font_size = font_size * kPlayerNameTextScale * name_scale;
     const ImVec2 text_size =
         font->CalcTextSizeA(name_font_size, FLT_MAX, 0.0f, name);
