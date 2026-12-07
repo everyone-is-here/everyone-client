@@ -106,6 +106,7 @@ struct OverlayCallbacks {
     on_submit: Option<unsafe extern "C" fn(text: *const c_char, user: *mut c_void)>,
     on_global_settings: Option<GlobalSettingsFn>,
     get_frame: Option<FrameFn>,
+    on_keyboard_capture_failed: Option<unsafe extern "C" fn(user: *mut c_void)>,
     log_path: *const c_char,
     user: *mut c_void,
 }
@@ -175,6 +176,7 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
         on_submit: Some(on_submit),
         on_global_settings: Some(on_global_settings),
         get_frame: Some(get_frame),
+        on_keyboard_capture_failed: Some(on_keyboard_capture_failed),
         log_path,
         user,
     };
@@ -208,6 +210,21 @@ pub(crate) fn set_mic_devices(names: &[String], selected: usize) {
             selected as c_int,
         )
     };
+}
+
+unsafe extern "C" fn on_keyboard_capture_failed(user: *mut c_void) {
+    log::error!("Epic overlay detected. Everyone mod might malfunction somewhat.");
+
+    if user.is_null() {
+        return;
+    }
+
+    // SAFETY: `user` is the leaked `Arc<Client>` from `start`.
+    let client = unsafe { &*user.cast::<Client>() };
+    client.add_system_chat(
+        "Epic overlay detected. Everyone mod might malfunction somewhat.",
+        SystemMessageKind::Error,
+    );
 }
 
 unsafe extern "C" fn on_submit(text: *const c_char, user: *mut c_void) {

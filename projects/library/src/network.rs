@@ -106,7 +106,6 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
     log::info!("Connected to Everyone server at {}", client.config.server());
     client.status.set_connected(true);
     client.events.push(Event::connected());
-    client.clear_system_chat();
     #[cfg(feature = "overlay")]
     report_status(client, CONNECTED_TEXT, SystemMessageKind::Success, true);
 

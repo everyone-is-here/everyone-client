@@ -19,6 +19,7 @@
 // C ABI shared with the Rust client (src/overlay.rs). Keep the layout in sync.
 typedef void (*everyone_overlay_submit_fn)(const char *text, void *user);
 typedef void (*everyone_overlay_global_settings_fn)(const struct everyone_overlay_global_settings *settings, void *user);
+typedef void (*everyone_overlay_keyboard_capture_failed_fn)(void *user);
 
 constexpr int kSettingsTextCapacity = 128;
 
@@ -56,6 +57,7 @@ struct everyone_overlay_callbacks {
   everyone_overlay_submit_fn on_submit;
   everyone_overlay_global_settings_fn on_global_settings;
   everyone_overlay_frame_fn get_frame;
+  everyone_overlay_keyboard_capture_failed_fn on_keyboard_capture_failed;
   const char *log_path;
   void *user;
 };
@@ -112,14 +114,16 @@ struct OverlayShortcuts {
 constexpr OverlayShortcuts kShortcuts{};
 
 struct OverlayToggleKeys {
+  bool key_enabled = true;
   InGameOverlay::ToggleKey key = InGameOverlay::ToggleKey::F3;
   char character = '\\';
 };
 
-constexpr OverlayToggleKeys kToggleKeys{};
+OverlayToggleKeys g_toggle_keys{};
 
 everyone_overlay_submit_fn g_submit = nullptr;
 void *g_submit_user = nullptr;
+everyone_overlay_keyboard_capture_failed_fn g_keyboard_capture_failed = nullptr;
 
 everyone_overlay_global_settings_fn g_global_settings_callback = nullptr;
 
@@ -277,13 +281,27 @@ const char *ToggleKeyLabel(InGameOverlay::ToggleKey key) {
 }
 
 std::string ToggleKeysLabel() {
-  return std::string(ToggleKeyLabel(kToggleKeys.key)) + " or " +
-         kToggleKeys.character;
+  std::string label;
+  if (g_toggle_keys.key_enabled)
+    label = ToggleKeyLabel(g_toggle_keys.key);
+  if (g_toggle_keys.character != 0) {
+    if (!label.empty())
+      label += " or ";
+    label += g_toggle_keys.character;
+  }
+  return label;
 }
 
 std::string ToggleShortcutLabels() {
-  return std::string("[") + ToggleKeyLabel(kToggleKeys.key) + "] [" +
-         kToggleKeys.character + "]";
+  std::string label;
+  if (g_toggle_keys.key_enabled)
+    label = std::string("[") + ToggleKeyLabel(g_toggle_keys.key) + "]";
+  if (g_toggle_keys.character != 0) {
+    if (!label.empty())
+      label += " ";
+    label += std::string("[") + g_toggle_keys.character + "]";
+  }
+  return label;
 }
 
 std::string StartupMessage() {
@@ -1058,7 +1076,7 @@ void OverlayDraw() {
     // virtual keyboard. The toggle key is handled by StartHook.
     ImGuiIO &io = ImGui::GetIO();
     for (int i = 0; i < io.InputQueueCharacters.Size; ++i) {
-      if (io.InputQueueCharacters[i] == kToggleKeys.character) {
+      if (io.InputQueueCharacters[i] == g_toggle_keys.character) {
         io.InputQueueCharacters.resize(0);
         SetOpenLocked(!g_open);
         break;
@@ -1382,6 +1400,15 @@ void WorkerMain() {
                                                  : "?",
            static_cast<int>(renderer->GetRendererHookType()));
 
+  g_toggle_keys.key_enabled = InGameOverlay::KeyboardCaptureAvailable();
+  if (!g_toggle_keys.key_enabled) {
+    DebugLog("[everyone-overlay] Epic overlay detected, disabling "
+             "toggle key %s",
+             ToggleKeyLabel(g_toggle_keys.key));
+    if (g_keyboard_capture_failed != nullptr)
+      g_keyboard_capture_failed(g_submit_user);
+  }
+
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_renderer = renderer;
@@ -1392,9 +1419,11 @@ void WorkerMain() {
     OverlayHookReady(state);
   };
 
-  InGameOverlay::ToggleKey toggleKeys[] = {kToggleKeys.key};
-  const bool hookStarted =
-      renderer->StartHook([]() { ToggleOverlay(); }, toggleKeys, 1);
+  InGameOverlay::ToggleKey toggleKeys[] = {g_toggle_keys.key};
+  const int toggleKeysCount = g_toggle_keys.key_enabled ? 1 : 0;
+  const bool hookStarted = renderer->StartHook(
+      []() { ToggleOverlay(); }, toggleKeysCount > 0 ? toggleKeys : nullptr,
+      toggleKeysCount);
   DebugLog("[everyone-overlay] StartHook returned %d", hookStarted ? 1 : 0);
 
   // The detector owns the running hook; freeing it here would delete the hook
@@ -1419,6 +1448,7 @@ everyone_overlay_start(const everyone_overlay_callbacks *callbacks) {
     g_submit = callbacks->on_submit;
     g_global_settings_callback = callbacks->on_global_settings;
     g_get_frame = callbacks->get_frame;
+    g_keyboard_capture_failed = callbacks->on_keyboard_capture_failed;
     g_submit_user = callbacks->user;
   }
 

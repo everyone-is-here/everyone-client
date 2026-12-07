@@ -113,7 +113,7 @@ bool NSViewHook_t::StartHook(std::function<void()>& keyCombinationCallback, Togg
             return false;
         }
 
-        if (toggleKeys == nullptr || toggleKeysCount <= 0)
+        if (toggleKeys == nullptr && toggleKeysCount > 0)
         {
             INGAMEOVERLAY_ERROR("Failed to hook NSView: No key combination.");
             return false;
@@ -186,7 +186,7 @@ bool NSViewHook_t::StartHook(std::function<void()>& keyCombinationCallback, Togg
                                 ++key_count;
                         }
     
-                        if (key_count == inst->NativeKeyCombination.size())
+                        if (!inst->NativeKeyCombination.empty() && key_count == inst->NativeKeyCombination.size())
                         {// All shortcut keys are pressed
                             if (!inst->KeyCombinationPushed)
                             {

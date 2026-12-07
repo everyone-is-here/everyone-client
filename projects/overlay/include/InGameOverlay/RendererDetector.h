@@ -55,4 +55,10 @@ RendererHook_t* GetRenderer(RendererHookType_t rendererToDetect, bool preferSyst
 /// </summary>
 void FreeDetector();
 
+/// <summary>
+/// Whether this process can reliably suppress the game's keyboard input while
+/// the overlay is open.
+/// </summary>
+bool KeyboardCaptureAvailable();
+
 }

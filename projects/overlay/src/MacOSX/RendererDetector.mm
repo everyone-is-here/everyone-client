@@ -518,6 +518,11 @@ RendererHook_t* GetRenderer(RendererHookType_t rendererToDetect, bool preferSyst
     return rendererHook;
 }
 
+bool KeyboardCaptureAvailable()
+{
+    return true;
+}
+
 void FreeDetector()
 {
 #ifdef INGAMEOVERLAY_USE_SPDLOG

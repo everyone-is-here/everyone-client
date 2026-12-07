@@ -141,7 +141,7 @@ bool X11Hook_t::StartHook(std::function<void()>& keyCombinationCallback, ToggleK
             return false;
         }
 
-        if (toggleKeys == nullptr || toggleKeysCount <= 0)
+        if (toggleKeys == nullptr && toggleKeysCount > 0)
         {
             INGAMEOVERLAY_ERROR("Failed to hook X11: No key combination.");
             return false;
@@ -441,7 +441,7 @@ bool X11Hook_t::_ProcessEvent(Display* d, XEvent& event, XEvent* nextEvent)
                 ++key_count;
         }
 
-        if (key_count == _NativeKeyCombination.size())
+        if (!_NativeKeyCombination.empty() && key_count == _NativeKeyCombination.size())
         {// All shortcut keys are pressed
             if (!_KeyCombinationPushed)
             {

@@ -1724,6 +1724,12 @@ RendererHook_t* GetRenderer(RendererHookType_t rendererToDetect, bool preferSyst
     return rendererHook;
 }
 
+bool KeyboardCaptureAvailable()
+{
+    return GetModuleHandleW(L"EOSOVH-Win64-Shipping.dll") == nullptr
+        && GetModuleHandleW(L"EOSOVH-Win32-Shipping.dll") == nullptr;
+}
+
 void FreeDetector()
 {
 #ifdef INGAMEOVERLAY_USE_SPDLOG

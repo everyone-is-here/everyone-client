@@ -25,6 +25,8 @@
 #include <backends/imgui_impl_win32.h>
 #include <System/Library.h>
 
+#include <InGameOverlay/RendererDetector.h>
+
 #include "WindowsGamingInputVTables.h"
 
 extern LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -87,6 +89,23 @@ static int ToggleKeyToNativeKey(InGameOverlay::ToggleKey k)
     return 0;
 }
 
+static bool IsKeyStateHook(const char* funcName)
+{
+    static const char* const names[] = {
+        "GetKeyState",
+        "GetAsyncKeyState",
+        "GetKeyboardState",
+    };
+
+    for (const char* name : names)
+    {
+        if (strcmp(name, funcName) == 0)
+            return true;
+    }
+
+    return false;
+}
+
 bool WindowsHook_t::StartHook(std::function<void()>& keyCombinationCallback, ToggleKey toggleKeys[], int toggleKeysCount)
 {
     if (!_Hooked)
@@ -97,7 +116,7 @@ bool WindowsHook_t::StartHook(std::function<void()>& keyCombinationCallback, Tog
             return false;
         }
 
-        if (toggleKeys == nullptr || toggleKeysCount <= 0)
+        if (toggleKeys == nullptr && toggleKeysCount > 0)
         {
             INGAMEOVERLAY_ERROR("Failed to hook Windows: No key combination.");
             return false;
@@ -165,10 +184,18 @@ bool WindowsHook_t::StartHook(std::function<void()>& keyCombinationCallback, Tog
 
         BeginHook();
 
+        const bool epicOverlayLoaded = !KeyboardCaptureAvailable();
+
         for (auto& entry : hook_array)
         {
             if (entry.hook_ptr != nullptr)
             {
+                if (epicOverlayLoaded && IsKeyStateHook(entry.func_name))
+                {
+                    INGAMEOVERLAY_INFO("Skipping hook for {}: conflicts with Epic overlay", entry.func_name);
+                    continue;
+                }
+
                 if (!HookFunc(std::make_pair(entry.func_ptr, entry.hook_ptr)))
                 {
                     INGAMEOVERLAY_ERROR("Failed to hook {}", entry.func_name);
@@ -370,7 +397,7 @@ bool WindowsHook_t::_HandleEvent(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPa
                     ++key_count;
             }
     
-            if (key_count == _NativeKeyCombination.size())
+            if (!_NativeKeyCombination.empty() && key_count == _NativeKeyCombination.size())
             {// All shortcut keys are pressed
                 if (!_KeyCombinationPushed)
                 {
