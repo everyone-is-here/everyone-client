@@ -7,7 +7,6 @@
 #include "lauxlib.h"
 
 typedef int32_t (*InitFn)(const char *, const char *);
-typedef int32_t (*LoadSettingsFn)(const char *);
 typedef void (*ShutdownFn)(void);
 typedef void (*SetEngineSpaceFn)(float, float, float, float, float, float,
                                  float, float, float, float);
@@ -51,7 +50,6 @@ typedef struct {
 
 static HMODULE g_library;
 static InitFn g_init;
-static LoadSettingsFn g_load_settings;
 static ShutdownFn g_shutdown;
 static SetEngineSpaceFn g_set_engine_space;
 static SetPlayerPoseFn g_set_player_pose;
@@ -124,7 +122,6 @@ static int l_ping(lua_State *L) {
   native_library(L);
   static const char *kRequiredExports[] = {
       "everyone_library_init",
-      "everyone_library_load_settings",
       "everyone_library_shutdown",
       "everyone_library_set_engine_space",
       "everyone_library_set_player_pose",
@@ -146,17 +143,6 @@ static int l_ping(lua_State *L) {
   lua_pushinteger(L, (lua_Integer)(uintptr_t)g_library);
   lua_pushboolean(L, 1);
   return 6;
-}
-
-static int l_load_settings(lua_State *L) {
-  const char *config_dir = luaL_checkstring(L, 1);
-  if (g_load_settings == NULL) {
-    g_load_settings =
-        (LoadSettingsFn)(void *)resolve(L, "everyone_library_load_settings");
-  }
-  const int32_t result = g_load_settings(config_dir);
-  lua_pushinteger(L, (lua_Integer)result);
-  return 1;
 }
 
 static int l_start(lua_State *L) {
@@ -375,7 +361,6 @@ static int l_submit_scene_dump(lua_State *L) {
 
 static const luaL_Reg kFunctions[] = {
     {"ping", l_ping},
-    {"load_settings", l_load_settings},
     {"start", l_start},
     {"shutdown", l_shutdown},
     {"set_engine_space", l_set_engine_space},

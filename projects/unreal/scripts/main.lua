@@ -54,15 +54,6 @@ log(
   tostring(number_size), tostring(integer_size), tostring(handle),
   tostring(exports_ok))
 
-local config_ok, config_result = pcall(everyone.load_settings, scripts_dir)
-if not config_ok then
-  log("FAILED to load config from %s: %s", scripts_dir,
-      tostring(config_result))
-elseif config_result ~= 0 then
-  log("config load from %s returned %s", scripts_dir,
-      tostring(config_result))
-end
-
 local start_ok, start_error = pcall(everyone.start, "127.0.0.1", log_path)
 if not start_ok then
   log("FAILED native start: %s", tostring(start_error))

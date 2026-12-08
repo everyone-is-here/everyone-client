@@ -12,11 +12,6 @@
       "tag": "bepinex"
     }
   ],
-  "optionalDependencies": [
-    {
-      "tag": "everyone-config"
-    }
-  ],
   "install": {
     "installKind": "PerGame",
     "extract": [
@@ -30,10 +25,6 @@
     {
       "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-mono",
       "type": "Folder"
-    },
-    {
-      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/config/raicuparta.everyone.json",
-      "type": "File"
     },
     {
       "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/LogOutput.log",

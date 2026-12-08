@@ -79,6 +79,7 @@ type FrameFn = unsafe extern "C" fn(
 ) -> c_int;
 
 const NAME_CAPACITY: usize = 128;
+const CONFIG_ID_CAPACITY: usize = 65;
 const SETTINGS_TEXT_CAPACITY: usize = 128;
 const NOTE_TEXT_CAPACITY: usize = 256;
 const CHAT_TEXT_CAPACITY: usize = 256;
@@ -98,12 +99,23 @@ struct OverlayGlobalSettings {
     listener_source: c_int,
 }
 
+#[repr(C)]
+struct OverlayConfig {
+    id: [u8; CONFIG_ID_CAPACITY],
+    download_count: c_int,
+    created_at: c_int,
+    selected: c_int,
+}
+
 type GlobalSettingsFn =
     unsafe extern "C" fn(settings: *const OverlayGlobalSettings, user: *mut c_void);
+
+type UseConfigFn = unsafe extern "C" fn(id: *const c_char, user: *mut c_void);
 
 #[repr(C)]
 struct OverlayCallbacks {
     on_submit: Option<unsafe extern "C" fn(text: *const c_char, user: *mut c_void)>,
+    on_use_config: Option<UseConfigFn>,
     on_global_settings: Option<GlobalSettingsFn>,
     get_frame: Option<FrameFn>,
     on_keyboard_capture_failed: Option<unsafe extern "C" fn(user: *mut c_void)>,
@@ -117,6 +129,11 @@ unsafe extern "C" {
     fn everyone_overlay_set_mic_devices(names: *const *const c_char, count: c_int, selected: c_int);
     fn everyone_overlay_set_global_settings(settings: *const OverlayGlobalSettings);
     fn everyone_overlay_set_features(features: c_int);
+    fn everyone_overlay_set_configs(
+        configs: *const OverlayConfig,
+        count: c_int,
+        summary: *const c_char,
+    );
 }
 
 fn copy_text(destination: &mut [u8], value: &str) {
@@ -168,12 +185,14 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
         everyone_overlay_set_features(client.features().bits() as c_int);
     }
 
+    let config_client = Arc::clone(&client);
     let user = Arc::into_raw(client) as *mut c_void;
     let log_path = LOG_PATH
         .get()
         .map_or(std::ptr::null(), |path| path.as_ptr());
     let callbacks = OverlayCallbacks {
         on_submit: Some(on_submit),
+        on_use_config: Some(on_use_config),
         on_global_settings: Some(on_global_settings),
         get_frame: Some(get_frame),
         on_keyboard_capture_failed: Some(on_keyboard_capture_failed),
@@ -183,6 +202,9 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
 
     let started = unsafe { everyone_overlay_start(&callbacks) == 0 };
     set_connected(connected);
+    if started {
+        refresh_configs(&config_client);
+    }
     started
 }
 
@@ -192,6 +214,56 @@ pub(crate) fn set_connected(connected: bool) {
 
 pub(crate) fn set_features(features: i32) {
     unsafe { everyone_overlay_set_features(features) };
+}
+
+pub(crate) fn refresh_configs(client: &Client) {
+    let configs = crate::settings::configs();
+    let selected_id = crate::settings::selected_config_id();
+    let selected = selected_id
+        .as_deref()
+        .and_then(|id| configs.iter().find(|config| config.id == id));
+
+    let summary = match selected {
+        Some(config) => format!(
+            "Current config for {}: {} ({} downloads)",
+            client.config.game_name,
+            short_config_id(&config.id),
+            config.download_count
+        ),
+        None => format!("Current config for {}: default", client.config.game_name),
+    };
+    let Ok(summary) = CString::new(summary) else {
+        return;
+    };
+
+    let overlay_configs: Vec<OverlayConfig> = configs
+        .iter()
+        .map(|config| {
+            let mut id = [0u8; CONFIG_ID_CAPACITY];
+            copy_text(&mut id, &config.id);
+            OverlayConfig {
+                id,
+                download_count: config.download_count.min(c_int::MAX as u32) as c_int,
+                created_at: config
+                    .created_at
+                    .clamp(i64::from(i32::MIN), i64::from(i32::MAX))
+                    as c_int,
+                selected: c_int::from(selected_id.as_deref() == Some(config.id.as_str())),
+            }
+        })
+        .collect();
+
+    unsafe {
+        everyone_overlay_set_configs(
+            overlay_configs.as_ptr(),
+            overlay_configs.len() as c_int,
+            summary.as_ptr(),
+        )
+    };
+}
+
+fn short_config_id(id: &str) -> &str {
+    id.get(..id.len().min(8)).unwrap_or(id)
 }
 
 /// Hands the microphone list to the overlay. The strings are copied immediately
@@ -210,6 +282,31 @@ pub(crate) fn set_mic_devices(names: &[String], selected: usize) {
             selected as c_int,
         )
     };
+}
+
+unsafe extern "C" fn on_use_config(id: *const c_char, _user: *mut c_void) {
+    if id.is_null() {
+        return;
+    }
+
+    let Ok(id) = unsafe { CStr::from_ptr(id) }.to_str() else {
+        return;
+    };
+    let Some(client) = CLIENT.get().cloned() else {
+        return;
+    };
+    let id = id.to_string();
+
+    std::thread::spawn(move || match client.use_config(&id) {
+        Ok(()) => client.add_system_chat(
+            &format!("Using config {}.", short_config_id(&id)),
+            SystemMessageKind::Success,
+        ),
+        Err(error) => client.add_system_chat(
+            &format!("Failed to use config: {error}"),
+            SystemMessageKind::Error,
+        ),
+    });
 }
 
 unsafe extern "C" fn on_keyboard_capture_failed(user: *mut c_void) {
@@ -603,12 +700,6 @@ fn submit(client: &Client, text: &str) {
         "/scene" | "/dumpobjects" | "/debugobjects" | "/objects"
     ) {
         client.request_scene_dump();
-        return;
-    }
-    if command == "/opensettings" {
-        if !crate::settings::open_file() {
-            client.add_system_chat("Failed to open settings file.", SystemMessageKind::Error);
-        }
         return;
     }
     if command == "/reloadsettings" {

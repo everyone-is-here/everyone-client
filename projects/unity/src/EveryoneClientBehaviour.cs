@@ -106,7 +106,7 @@ namespace EveryoneClient
     {
       if (_nativeStarted) return;
 
-      _nativeStarted = EveryoneNative.Start(GameSettingsManager.GetConfigDirectory(), null);
+      _nativeStarted = EveryoneNative.Start(null);
       if (!_nativeStarted)
       {
         EveryoneClientCore.LogError("everyone-library failed to load; networking is disabled.");

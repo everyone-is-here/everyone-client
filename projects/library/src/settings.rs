@@ -1,11 +1,11 @@
-use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Mutex;
+use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
-pub const FILE_NAME: &str = "raicuparta.everyone.json";
+const AUTH_BASE_URL: &str = "https://auth.raicuparta.com";
+const HTTP_TIMEOUT: Duration = Duration::from_secs(3);
 const SCHEMA_URL: &str = "https://raw.githubusercontent.com/everyone-is-here/everyone-client/refs/heads/main/projects/library/schema/everyone-config-schema.json";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -115,8 +115,24 @@ impl Settings {
     }
 }
 
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigInfo {
+    pub id: String,
+    #[serde(default)]
+    pub download_count: u32,
+    #[serde(default)]
+    pub created_at: i64,
+}
+
+#[derive(Deserialize)]
+struct ConfigList {
+    configs: Vec<ConfigInfo>,
+}
+
 static SETTINGS: Mutex<Option<Settings>> = Mutex::new(None);
-static CONFIG_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+static CONFIGS: Mutex<Vec<ConfigInfo>> = Mutex::new(Vec::new());
+static SELECTED_CONFIG_ID: Mutex<Option<String>> = Mutex::new(None);
 
 pub fn set(settings: Settings) {
     let mut current = SETTINGS
@@ -140,84 +156,94 @@ pub fn resolved_world_text_scale() -> WorldTextScale {
         .as_ref()
         .map_or_else(WorldTextScale::default, Settings::resolved_world_text_scale)
 }
-pub fn load(config_dir: &Path) -> Result<Settings> {
-    let path = config_dir.join(FILE_NAME);
-    *CONFIG_DIR
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(config_dir.to_path_buf());
 
-    if !path.is_file() {
-        let settings = Settings::default();
-        write_json(&path, &settings)?;
-        return Ok(settings);
-    }
-
-    let text = std::fs::read_to_string(&path)?;
-    let settings = match serde_json::from_str::<Settings>(&text) {
-        Ok(settings) => settings,
-        Err(error) => {
-            log::warn!(
-                "Invalid game settings at {}: {error}. Resetting to defaults.",
-                path.display()
-            );
-            Settings::default()
-        }
-    };
-
-    write_json(&path, &settings)?;
-    Ok(settings)
-}
-
-pub fn reload() -> Result<Settings> {
-    let config_dir = CONFIG_DIR
+pub fn configs() -> Vec<ConfigInfo> {
+    CONFIGS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
-        .ok_or_else(|| anyhow::anyhow!("Game settings have not been loaded yet."))?;
-    load(&config_dir)
 }
 
-fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(path, serde_json::to_string_pretty(value)?)?;
-    Ok(())
-}
-
-pub fn open_file() -> bool {
-    let Some(path) = CONFIG_DIR
+pub fn selected_config_id() -> Option<String> {
+    SELECTED_CONFIG_ID
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .as_ref()
-        .map(|dir| dir.join(FILE_NAME))
-    else {
-        return false;
+        .clone()
+}
+
+pub fn load_remote(game: &str) -> Result<Settings> {
+    let configs = fetch_config_list(game)?;
+    let selected = configs.first().cloned();
+
+    *CONFIGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = configs;
+
+    let settings = match &selected {
+        Some(config) => download_config(&config.id)?,
+        None => Settings::default(),
     };
 
-    open_path(&path)
+    *SELECTED_CONFIG_ID
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = selected.map(|config| config.id);
+
+    Ok(settings)
 }
 
-#[cfg(target_os = "windows")]
-fn open_path(path: &Path) -> bool {
-    Command::new("cmd")
-        .args(["/C", "start", ""])
-        .arg(path)
-        .spawn()
-        .is_ok()
+pub fn reload_remote(game: &str) -> Result<Settings> {
+    if let Some(id) = selected_config_id() {
+        match download_config(&id) {
+            Ok(settings) => return Ok(settings),
+            Err(error) => {
+                log::warn!("Failed to reload config {id}: {error:#}. Refetching config list.");
+            }
+        }
+    }
+
+    load_remote(game)
 }
 
-#[cfg(target_os = "macos")]
-fn open_path(path: &Path) -> bool {
-    Command::new("open").arg(path).spawn().is_ok()
+pub fn use_config(id: &str) -> Result<Settings> {
+    let known = CONFIGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .any(|config| config.id == id);
+    if !known {
+        bail!("unknown config id");
+    }
+
+    let settings = download_config(id)?;
+    *SELECTED_CONFIG_ID
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(id.to_string());
+    Ok(settings)
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn open_path(path: &Path) -> bool {
-    Command::new("xdg-open").arg(path).spawn().is_ok()
+fn fetch_config_list(game: &str) -> Result<Vec<ConfigInfo>> {
+    let url = format!("{AUTH_BASE_URL}/everyone-configs?game={game}");
+    let text = fetch_text(&url)?;
+    let list: ConfigList =
+        serde_json::from_str(&text).with_context(|| format!("invalid config list from {url}"))?;
+    Ok(list.configs)
+}
+
+fn download_config(id: &str) -> Result<Settings> {
+    let url = format!("{AUTH_BASE_URL}/everyone-configs/{id}");
+    let text = fetch_text(&url)?;
+    serde_json::from_str(&text).with_context(|| format!("invalid config from {url}"))
+}
+
+fn fetch_text(url: &str) -> Result<String> {
+    let agent = ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build();
+    let response = agent
+        .get(url)
+        .call()
+        .map_err(|error| anyhow!("request failed: {error}"))?;
+    response
+        .into_string()
+        .with_context(|| format!("failed to read response from {url}"))
 }
 
 fn deserialize_vec3<'de, D>(deserializer: D) -> Result<[f32; 3], D::Error>
@@ -273,14 +299,10 @@ mod tests {
             WorldTextScale::Distance
         );
 
-        let settings: Settings = serde_json::from_str(
-            r#"{"LocalPlayer": {"Include": [{"ObjectName": "Player"}]}}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            settings.resolved_world_text_scale(),
-            WorldTextScale::Static
-        );
+        let settings: Settings =
+            serde_json::from_str(r#"{"LocalPlayer": {"Include": [{"ObjectName": "Player"}]}}"#)
+                .unwrap();
+        assert_eq!(settings.resolved_world_text_scale(), WorldTextScale::Static);
 
         let settings: Settings =
             serde_json::from_str(r#"{"Rendering": {"WorldTextScale": "Distance"}}"#).unwrap();

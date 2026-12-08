@@ -765,10 +765,7 @@ fn make_render_frame(frame: &everyone_library::render::Frame) -> GdVariant {
         destroy_variant(&mut collectibles_variant);
 
         let entries = [
-            (
-                "local_pet_count",
-                make_int(frame.local_pets.len() as i64),
-            ),
+            ("local_pet_count", make_int(frame.local_pets.len() as i64)),
             ("local_pets", make_pets(&frame.local_pets)),
         ];
 
@@ -803,16 +800,15 @@ const METHOD_POLL_EVENT: usize = 6;
 const METHOD_SHAPE_BOX_COUNT: usize = 7;
 const METHOD_SHAPE_BOX: usize = 8;
 const METHOD_RENDER_FRAME: usize = 9;
-const METHOD_LOAD_SETTINGS: usize = 10;
-const METHOD_UNITS_PER_METER: usize = 11;
-const METHOD_ORIGIN_ID: usize = 12;
-const METHOD_SET_ORIGIN_TRANSFORM: usize = 13;
-const METHOD_CLEAR_ORIGINS: usize = 14;
-const METHOD_OBJECT_SEARCH_COUNT: usize = 15;
-const METHOD_OBJECT_SEARCH_QUERY: usize = 16;
-const METHOD_SUBMIT_SCENE_DUMP: usize = 17;
+const METHOD_UNITS_PER_METER: usize = 10;
+const METHOD_ORIGIN_ID: usize = 11;
+const METHOD_SET_ORIGIN_TRANSFORM: usize = 12;
+const METHOD_CLEAR_ORIGINS: usize = 13;
+const METHOD_OBJECT_SEARCH_COUNT: usize = 14;
+const METHOD_OBJECT_SEARCH_QUERY: usize = 15;
+const METHOD_SUBMIT_SCENE_DUMP: usize = 16;
 
-const METHODS: [&str; 18] = [
+const METHODS: [&str; 17] = [
     "start",
     "stop",
     "set_engine_space",
@@ -823,7 +819,6 @@ const METHODS: [&str; 18] = [
     "shape_box_count",
     "shape_box",
     "render_frame",
-    "load_settings",
     "units_per_meter",
     "origin_id",
     "set_origin_transform",
@@ -985,14 +980,6 @@ unsafe extern "C" fn method_invoke(
             METHOD_SUBMIT_SCENE_DUMP => {
                 if let Some(client) = &instance.client {
                     client.submit_scene_dump(&read_string(arg(0)), read_bool(arg(1)));
-                }
-            }
-            METHOD_LOAD_SETTINGS => {
-                let config_dir = read_string(arg(0));
-                if let Ok(config_dir) = CString::new(config_dir) {
-                    ret = make_int(i64::from(everyone_library::everyone_library_load_settings(
-                        config_dir.as_ptr(),
-                    )));
                 }
             }
             METHOD_UNITS_PER_METER => {

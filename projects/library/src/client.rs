@@ -272,14 +272,26 @@ impl Client {
     }
 
     pub fn reload_settings(&self) -> Result<()> {
-        let settings = crate::settings::reload()?;
+        let settings = crate::settings::reload_remote(&self.config.game_name)?;
+        self.apply_settings(settings);
+        Ok(())
+    }
+
+    pub fn use_config(&self, id: &str) -> Result<()> {
+        let settings = crate::settings::use_config(id)?;
+        self.apply_settings(settings);
+        Ok(())
+    }
+
+    fn apply_settings(&self, settings: Settings) {
         self.local.set_base_scale(settings.base_scale);
         *self
             .settings
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = settings;
         self.events.push(Event::settings_reloaded());
-        Ok(())
+        #[cfg(feature = "overlay")]
+        crate::overlay::refresh_configs(self);
     }
 
     pub fn is_shutdown(&self) -> bool {

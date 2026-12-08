@@ -110,6 +110,14 @@ pub fn start_client(rai_pal_host: Option<&str>, log_path: Option<&str>) -> Arc<C
     let config = Config::new(rai_pal_host);
     global_settings::load(&config);
 
+    match settings::load_remote(&config.game_name) {
+        Ok(loaded) => settings::set(loaded),
+        Err(error) => {
+            log::warn!("Failed to download game config: {error:#}. Using defaults.");
+            settings::set(settings::Settings::default());
+        }
+    }
+
     Client::start(config)
 }
 
@@ -140,27 +148,6 @@ pub extern "C" fn everyone_library_init(
         let client = start_client(rai_pal_host.as_deref(), log_path.as_deref());
         let _ = CLIENT.set(client);
         0
-    }))
-    .unwrap_or(CLIENT_ERROR)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn everyone_library_load_settings(config_dir: *const c_char) -> i32 {
-    catch_unwind(AssertUnwindSafe(|| {
-        let Some(config_dir) = c_string(config_dir) else {
-            return CLIENT_ERROR;
-        };
-        match settings::load(std::path::Path::new(&config_dir)) {
-            Ok(loaded) => {
-                let base_scale = loaded.base_scale;
-                settings::set(loaded);
-                if let Some(client) = CLIENT.get() {
-                    client.local.set_base_scale(base_scale);
-                }
-                0
-            }
-            Err(_) => CLIENT_ERROR,
-        }
     }))
     .unwrap_or(CLIENT_ERROR)
 }
@@ -490,8 +477,7 @@ pub extern "C" fn everyone_library_rendering_settings(out: *mut EveryoneRenderin
 pub extern "C" fn everyone_library_world_text_scale() -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         i32::from(
-            crate::settings::resolved_world_text_scale()
-                == crate::settings::WorldTextScale::Static,
+            crate::settings::resolved_world_text_scale() == crate::settings::WorldTextScale::Static,
         )
     }))
     .unwrap_or(0)

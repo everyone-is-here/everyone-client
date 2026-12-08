@@ -18,6 +18,7 @@
 
 // C ABI shared with the Rust client (src/overlay.rs). Keep the layout in sync.
 typedef void (*everyone_overlay_submit_fn)(const char *text, void *user);
+typedef void (*everyone_overlay_use_config_fn)(const char *id, void *user);
 typedef void (*everyone_overlay_global_settings_fn)(const struct everyone_overlay_global_settings *settings, void *user);
 typedef void (*everyone_overlay_keyboard_capture_failed_fn)(void *user);
 
@@ -31,6 +32,15 @@ struct everyone_overlay_global_settings {
   int noise_suppression;
   int mic_index;
   int listener_source;
+};
+
+constexpr int kConfigIdCapacity = 65;
+
+struct everyone_overlay_config {
+  char id[kConfigIdCapacity];
+  int download_count;
+  int created_at;
+  int selected;
 };
 
 // Fills the camera basis, remote players, pets, notes, chat and own chat for
@@ -55,6 +65,7 @@ typedef int (*everyone_overlay_frame_fn)(
 
 struct everyone_overlay_callbacks {
   everyone_overlay_submit_fn on_submit;
+  everyone_overlay_use_config_fn on_use_config;
   everyone_overlay_global_settings_fn on_global_settings;
   everyone_overlay_frame_fn get_frame;
   everyone_overlay_keyboard_capture_failed_fn on_keyboard_capture_failed;
@@ -93,9 +104,11 @@ std::vector<ChatLine> g_chat_lines;
 
 constexpr int kTabChat = 0;
 constexpr int kTabVoiceChat = 1;
-constexpr int kTabTools = 2;
-constexpr int kTabCount = 3;
-constexpr const char *kTabs[kTabCount] = {"Chat", "Voice chat", "Tools"};
+constexpr int kTabConfigs = 2;
+constexpr int kTabTools = 3;
+constexpr int kTabCount = 4;
+constexpr const char *kTabs[kTabCount] = {"Chat", "Voice chat", "Configs",
+                                          "Tools"};
 constexpr const char *kDiscordUrl = "https://discord.com/invite/ShY9HN3TH2";
 int g_active_tab = kTabChat;
 float g_startup_message_deadline = 0.0f;
@@ -123,6 +136,8 @@ OverlayToggleKeys g_toggle_keys{};
 
 everyone_overlay_submit_fn g_submit = nullptr;
 void *g_submit_user = nullptr;
+everyone_overlay_use_config_fn g_use_config = nullptr;
+void *g_use_config_user = nullptr;
 everyone_overlay_keyboard_capture_failed_fn g_keyboard_capture_failed = nullptr;
 
 everyone_overlay_global_settings_fn g_global_settings_callback = nullptr;
@@ -143,6 +158,16 @@ bool g_noise_suppression = true;
 
 std::vector<std::string> g_mic_devices;
 int g_mic_index = 0;
+
+struct OverlayConfigEntry {
+  std::string id;
+  int download_count;
+  int created_at;
+  bool selected;
+};
+
+std::vector<OverlayConfigEntry> g_configs;
+std::string g_config_summary;
 
 everyone_overlay_frame_fn g_get_frame = nullptr;
 int g_listener_source = 0;
@@ -1063,6 +1088,9 @@ void OverlayDraw() {
 
   everyone_overlay_submit_fn submit = nullptr;
   void *submit_user = nullptr;
+  everyone_overlay_use_config_fn use_config = nullptr;
+  void *use_config_user = nullptr;
+  std::string use_config_id;
   everyone_overlay_global_settings_fn global_fn = nullptr;
   everyone_overlay_global_settings global_value{};
   char submitted[sizeof(g_input)] = {0};
@@ -1277,16 +1305,43 @@ void OverlayDraw() {
               }
             }
           }
+        } else if (i == kTabConfigs) {
+          ImGui::Spacing();
+          ImGui::TextWrapped("%s", g_config_summary.c_str());
+          ImGui::Separator();
+
+          if (g_configs.empty()) {
+            ImGui::TextDisabled("No configs available for this game.");
+          } else {
+            for (const OverlayConfigEntry &config : g_configs) {
+              ImGui::PushID(config.id.c_str());
+              const std::string short_id = config.id.substr(0, 8);
+              ImGui::Text("%s", short_id.c_str());
+              ImGui::SetItemTooltip("%s", config.id.c_str());
+              ImGui::SameLine();
+              ImGui::TextDisabled("%d downloads", config.download_count);
+
+              ImGui::SameLine();
+              if (config.selected) {
+                ImGui::TextColored(ImVec4(0.5f, 0.85f, 0.5f, 1.0f), "In use");
+              } else if (ImGui::SmallButton("Use config")) {
+                use_config_id = config.id;
+                use_config = g_use_config;
+                use_config_user = g_use_config_user;
+              }
+
+              ImGui::PopID();
+            }
+          }
         } else if (i == kTabTools) {
           ImGui::Spacing();
           const bool reload_config_shortcut =
               ImGui::IsKeyPressed(kShortcuts.reload_config, false);
           ShortcutPrompt(kShortcuts.reload_config);
           const bool reload_config_clicked =
-              ImGui::Button("Reload game config");
+              ImGui::Button("Reload current config");
           ImGui::SetItemTooltip(
-              "Click the Everyone mod in Rai Pal and select "
-              "raicuparta.everyone.json to edit this game's config");
+              "Re-download the config currently in use");
           if (reload_config_clicked || reload_config_shortcut) {
             std::strncpy(submitted, "/reloadsettings", sizeof(submitted) - 1);
             submit = g_submit;
@@ -1348,6 +1403,9 @@ void OverlayDraw() {
   // Invoked outside the lock; the Rust side may call back into the bridge.
   if (submit != nullptr)
     submit(submitted, submit_user);
+
+  if (use_config != nullptr && !use_config_id.empty())
+    use_config(use_config_id.c_str(), use_config_user);
 
   if (global_fn != nullptr)
     global_fn(&global_value, g_submit_user);
@@ -1446,6 +1504,8 @@ everyone_overlay_start(const everyone_overlay_callbacks *callbacks) {
 
     std::lock_guard<std::mutex> lock(g_mutex);
     g_submit = callbacks->on_submit;
+    g_use_config = callbacks->on_use_config;
+    g_use_config_user = callbacks->user;
     g_global_settings_callback = callbacks->on_global_settings;
     g_get_frame = callbacks->get_frame;
     g_keyboard_capture_failed = callbacks->on_keyboard_capture_failed;
@@ -1475,6 +1535,29 @@ extern "C" void everyone_overlay_set_global_settings(
 extern "C" void everyone_overlay_set_features(int features) {
   std::lock_guard<std::mutex> lock(g_mutex);
   g_features = static_cast<uint32_t>(features);
+}
+
+extern "C" void everyone_overlay_set_configs(
+    const everyone_overlay_config *configs, int count, const char *summary) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+
+  g_configs.clear();
+  for (int i = 0; i < count; ++i) {
+    if (configs == nullptr)
+      break;
+    const everyone_overlay_config &config = configs[i];
+    size_t id_length = 0;
+    while (id_length < kConfigIdCapacity && config.id[id_length] != '\0')
+      ++id_length;
+    g_configs.push_back(OverlayConfigEntry{
+        std::string(config.id, id_length),
+        config.download_count,
+        config.created_at,
+        config.selected != 0,
+    });
+  }
+
+  g_config_summary = summary != nullptr ? summary : "";
 }
 
 extern "C" void everyone_overlay_set_connected(int connected) {

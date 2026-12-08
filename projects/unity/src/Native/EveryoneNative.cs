@@ -110,7 +110,6 @@ namespace EveryoneClient.Native
 
         private delegate int InitDelegate(IntPtr raiPalHost, IntPtr logPath);
         private delegate void ShutdownDelegate();
-        private delegate int LoadSettingsDelegate(IntPtr configDir);
         private delegate void SubmitSceneDumpDelegate(IntPtr text, int copied);
         private delegate int ObjectSearchCountDelegate(int kind, int include);
         private delegate int ObjectSearchQueryDelegate(int kind, int include, int index, IntPtr outQuery);
@@ -150,7 +149,6 @@ namespace EveryoneClient.Native
 
         private static InitDelegate _init;
         private static ShutdownDelegate _shutdown;
-        private static LoadSettingsDelegate _loadSettings;
         private static SubmitSceneDumpDelegate _submitSceneDump;
         private static ObjectSearchCountDelegate _objectSearchCount;
         private static ObjectSearchQueryDelegate _objectSearchQuery;
@@ -168,7 +166,7 @@ namespace EveryoneClient.Native
         private static PollDelegate _pollEvent;
         private static RenderFrameDelegate _renderFrame;
 
-        public static bool Start(string configDir, string raiPalHost)
+        public static bool Start(string raiPalHost)
         {
             if (_initialized)
             {
@@ -188,7 +186,6 @@ namespace EveryoneClient.Native
 
             _init = GetExport<InitDelegate>("everyone_library_init");
             _shutdown = GetExport<ShutdownDelegate>("everyone_library_shutdown");
-            _loadSettings = GetExport<LoadSettingsDelegate>("everyone_library_load_settings");
             _submitSceneDump = GetExport<SubmitSceneDumpDelegate>("everyone_library_submit_scene_dump");
             _objectSearchCount = GetExport<ObjectSearchCountDelegate>("everyone_library_object_search_count");
             _objectSearchQuery = GetExport<ObjectSearchQueryDelegate>("everyone_library_object_search_query");
@@ -211,14 +208,6 @@ namespace EveryoneClient.Native
                 EveryoneClientCore.LogError("everyone-library is missing required exports.");
                 _loadFailed = true;
                 return false;
-            }
-
-            using (var configPtr = new Utf8String(configDir))
-            {
-                if (_loadSettings != null && _loadSettings(configPtr.Pointer) != 0)
-                {
-                    EveryoneClientCore.LogWarning("everyone-library failed to load game settings.");
-                }
             }
 
             using (var raiPalPtr = new Utf8String(raiPalHost))

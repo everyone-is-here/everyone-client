@@ -37,6 +37,6 @@ Some games require config adjustments to work well with this mod. If you find a 
 
 The config schema is defined here: [everyone-config-schema.json](projects/library/schema/everyone-config-schema.json).
 
-While running the mod in-game, you can use the command `/scene` (just type this in the chat) and it will try its best to copy the scene objects to the hierarchy. You or your evil AI friend can then use this information (together with the config schema) to build the perfect config for this game. Once you have a good config, you can submit it to the [Rai Pal Database](https://github.com/Raicuparta/rai-pal-db) so everyone gets the same config (otherwise it's pointless).
+Configs are downloaded automatically when the mod starts. The Configs tab in the overlay lists the available configs for the current game and lets you switch between them.
 
-I understand these instructions are kinda lackluster right now, I'll improve this at some point. You can see some of the existing configs [here](https://github.com/Raicuparta/rai-pal-db/tree/production/public/config-db/1/everyone) for inspiration.
+While running the mod in-game, you can use the command `/scene` (just type this in the chat) and it will try its best to copy the scene objects to the hierarchy. You or your evil AI friend can then use this information (together with the config schema) to build a config for the game.
