@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -127,6 +127,14 @@ struct RemoteConfig {
     download_count: u32,
     #[serde(default)]
     created_at: i64,
+    #[serde(default)]
+    uploader: Option<Uploader>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Uploader {
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -138,8 +146,8 @@ struct ConfigList {
 pub struct ConfigEntry {
     pub id: String,
     pub label: String,
+    pub uploader_name: Option<String>,
     pub download_count: u32,
-    pub created_at: i64,
     pub can_upload: bool,
     pub can_copy: bool,
 }
@@ -147,7 +155,6 @@ pub struct ConfigEntry {
 static SETTINGS: Mutex<Option<Settings>> = Mutex::new(None);
 static CONFIGS: Mutex<Vec<ConfigEntry>> = Mutex::new(Vec::new());
 static SELECTED_CONFIG_ID: Mutex<Option<String>> = Mutex::new(None);
-static LOCAL_CONFIG_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 pub fn set(settings: Settings) {
     let mut current = SETTINGS
@@ -305,8 +312,8 @@ fn set_config_list(mut remote: Vec<RemoteConfig>) {
     entries.push(ConfigEntry {
         id: MY_CONFIG_ID.to_string(),
         label: "my config".to_string(),
+        uploader_name: None,
         download_count: 0,
-        created_at: 0,
         can_upload: true,
         can_copy: false,
     });
@@ -314,8 +321,8 @@ fn set_config_list(mut remote: Vec<RemoteConfig>) {
         entries.push(ConfigEntry {
             id: config.id.clone(),
             label: format!("config {}", short_config_id(&config.id)),
+            uploader_name: config.uploader.map(|uploader| uploader.name),
             download_count: config.download_count,
-            created_at: config.created_at,
             can_upload: false,
             can_copy: true,
         });
@@ -323,8 +330,8 @@ fn set_config_list(mut remote: Vec<RemoteConfig>) {
     entries.push(ConfigEntry {
         id: NO_CONFIG_ID.to_string(),
         label: "no config".to_string(),
+        uploader_name: None,
         download_count: 0,
-        created_at: 0,
         can_upload: false,
         can_copy: true,
     });
@@ -372,7 +379,7 @@ fn ensure_local_config() -> Result<()> {
 fn read_my_config() -> Result<Settings> {
     ensure_local_config()?;
     let path = local_config_path()?;
-    let text = std::fs::read_to_string(path)?;
+    let text = std::fs::read_to_string(&path)?;
     match serde_json::from_str::<Settings>(&text) {
         Ok(settings) => Ok(settings),
         Err(error) => {
@@ -395,23 +402,22 @@ fn write_my_config(settings: &Settings) -> Result<()> {
     {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(path, serde_json::to_string_pretty(settings)?)?;
+    std::fs::write(&path, serde_json::to_string_pretty(settings)?)?;
     Ok(())
 }
 
-fn local_config_path() -> Result<&'static Path> {
-    LOCAL_CONFIG_PATH
-        .get_or_init(|| module_dir().map(|dir| dir.join(MY_CONFIG_FILE_NAME)))
-        .as_deref()
-        .ok_or_else(|| anyhow!("failed to locate the native library path"))
+fn local_config_path() -> Result<PathBuf> {
+    config_path_for_module(&module_path()?)
+        .ok_or_else(|| anyhow!("failed to locate the native config directory"))
 }
 
-fn short_config_id(id: &str) -> &str {
-    id.get(..id.len().min(8)).unwrap_or(id)
+fn config_path_for_module(module_path: &Path) -> Option<PathBuf> {
+    let native_dir = module_path.parent()?.parent()?;
+    Some(native_dir.join(MY_CONFIG_FILE_NAME))
 }
 
 #[cfg(target_os = "windows")]
-fn module_dir() -> Option<PathBuf> {
+fn module_path() -> Result<PathBuf> {
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
 
@@ -431,26 +437,27 @@ fn module_dir() -> Option<PathBuf> {
     let found = unsafe {
         GetModuleHandleExW(
             FROM_ADDRESS | UNCHANGED_REFCOUNT,
-            module_dir as *const () as *const u16,
+            module_path as *const () as *const u16,
             &mut module,
         )
     };
     if found == 0 {
-        return None;
+        bail!("failed to locate the native library");
     }
 
     let mut buffer = vec![0u16; 32768];
     let length = unsafe { GetModuleFileNameW(module, buffer.as_mut_ptr(), buffer.len() as u32) };
     if length == 0 {
-        return None;
+        bail!("failed to read the native library path");
     }
 
-    let path = PathBuf::from(OsString::from_wide(&buffer[..length as usize]));
-    path.parent().map(Path::to_path_buf)
+    Ok(PathBuf::from(OsString::from_wide(
+        &buffer[..length as usize],
+    )))
 }
 
 #[cfg(unix)]
-fn module_dir() -> Option<PathBuf> {
+fn module_path() -> Result<PathBuf> {
     use std::ffi::{CStr, OsStr};
     use std::os::raw::{c_char, c_int, c_void};
     use std::os::unix::ffi::OsStrExt;
@@ -473,21 +480,22 @@ fn module_dir() -> Option<PathBuf> {
         dli_sname: std::ptr::null(),
         dli_saddr: std::ptr::null_mut(),
     };
-    let found = unsafe { dladdr(module_dir as *const () as *const c_void, &mut info) };
+    let found = unsafe { dladdr(module_path as *const () as *const c_void, &mut info) };
     if found == 0 || info.dli_fname.is_null() {
-        return None;
+        bail!("failed to locate the native library");
     }
 
-    let file_name = unsafe { CStr::from_ptr(info.dli_fname) };
-    let path = PathBuf::from(OsStr::from_bytes(file_name.to_bytes()));
-    path.parent().map(Path::to_path_buf)
+    let file_path = unsafe { CStr::from_ptr(info.dli_fname) };
+    Ok(PathBuf::from(OsStr::from_bytes(file_path.to_bytes())))
 }
 
 #[cfg(not(any(unix, windows)))]
-fn module_dir() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_path_buf))
+fn module_path() -> Result<PathBuf> {
+    std::env::current_exe().map_err(Into::into)
+}
+
+fn short_config_id(id: &str) -> &str {
+    id.get(..id.len().min(8)).unwrap_or(id)
 }
 
 fn deserialize_vec3<'de, D>(deserializer: D) -> Result<[f32; 3], D::Error>
@@ -521,9 +529,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn locates_local_config_next_to_the_library() {
-        let path = local_config_path().unwrap();
-        assert_eq!(path.file_name().unwrap(), MY_CONFIG_FILE_NAME);
+    fn locates_local_config_in_the_native_directory() {
+        let path =
+            config_path_for_module(Path::new("/mod/native/win-x64/everyone_library.dll")).unwrap();
+        assert_eq!(path, Path::new("/mod/native").join(MY_CONFIG_FILE_NAME));
     }
 
     #[test]

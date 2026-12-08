@@ -20,7 +20,7 @@ local function load_native_module()
   end
 
   log("require(everyone_lua) failed: %s", tostring(module))
-  local dll_path = scripts_dir .. "\\everyone_lua.dll"
+  local dll_path = scripts_dir .. "\\native\\win-x64\\everyone_lua.dll"
   log("trying package.loadlib(%s)", dll_path)
   local loader, error_message =
     package.loadlib(dll_path, "luaopen_everyone_lua")

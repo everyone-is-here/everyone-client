@@ -4,6 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECTS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 DIST_DIR="$SCRIPT_DIR/dist/everyone-unreal"
+NATIVE_DIR="$DIST_DIR/scripts/native/win-x64"
 BUILD_DIR="$SCRIPT_DIR/build"
 CACHE_DIR="$SCRIPT_DIR/.cache"
 MOD_NAME="everyone-unreal"
@@ -55,9 +56,9 @@ if [[ ! -f "$LUA_SRC/src/lua.h" ]]; then
 fi
 
 rm -rf "$SCRIPT_DIR/dist"
-mkdir -p "$DIST_DIR/scripts"
+mkdir -p "$DIST_DIR/scripts" "$NATIVE_DIR"
 cp "$SCRIPT_DIR/scripts/main.lua" "$DIST_DIR/scripts/main.lua"
-cp "$LIBRARY_DLL" "$DIST_DIR/scripts/everyone_library.dll"
+cp "$LIBRARY_DLL" "$NATIVE_DIR/everyone_library.dll"
 
 LUA_OBJECTS=()
 for source in "$LUA_SRC"/src/*.c; do
@@ -73,10 +74,10 @@ for source in "$LUA_SRC"/src/*.c; do
 done
 
 "$CC" -O2 -DNDEBUG -D_WIN32_WINNT=0x0A00 -I"$LUA_SRC/src" \
-    -shared -o "$DIST_DIR/scripts/everyone_lua.dll" \
+    -shared -o "$NATIVE_DIR/everyone_lua.dll" \
     "$SCRIPT_DIR/native/everyone_lua.c" "${LUA_OBJECTS[@]}"
 
-if ! "$OBJDUMP" -p "$DIST_DIR/scripts/everyone_lua.dll" | grep -q 'luaopen_everyone_lua'; then
+if ! "$OBJDUMP" -p "$NATIVE_DIR/everyone_lua.dll" | grep -q 'luaopen_everyone_lua'; then
     echo "everyone_lua.dll does not export luaopen_everyone_lua" >&2
     exit 1
 fi

@@ -28,6 +28,10 @@
   },
   "paths": [
     {
+      "path": "{{GameInstalledModsPath}}/ue4ss/Mods/everyone-ue/scripts/native/my-everyone-config.json",
+      "type": "File"
+    },
+    {
       "path": "{{GameInstalledModsPath}}/ue4ss/Mods/everyone-ue",
       "type": "Folder"
     }

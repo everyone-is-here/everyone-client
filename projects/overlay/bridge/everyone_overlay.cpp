@@ -38,12 +38,13 @@ struct everyone_overlay_global_settings {
 
 constexpr int kConfigIdCapacity = 65;
 constexpr int kConfigLabelCapacity = 64;
+constexpr int kConfigUploaderCapacity = 64;
 
 struct everyone_overlay_config {
   char id[kConfigIdCapacity];
   char label[kConfigLabelCapacity];
+  char uploader[kConfigUploaderCapacity];
   int download_count;
-  int created_at;
   int selected;
   int can_upload;
   int can_copy;
@@ -174,8 +175,8 @@ int g_mic_index = 0;
 struct OverlayConfigEntry {
   std::string id;
   std::string label;
+  std::string uploader;
   int download_count;
-  int created_at;
   bool selected;
   bool can_upload;
   bool can_copy;
@@ -1338,6 +1339,11 @@ void OverlayDraw() {
             ImGui::Text("%s", config.label.c_str());
             ImGui::SetItemTooltip("%s", config.id.c_str());
 
+            if (!config.uploader.empty()) {
+              ImGui::SameLine();
+              ImGui::TextDisabled("by %s", config.uploader.c_str());
+            }
+
             if (config.download_count > 0) {
               ImGui::SameLine();
               ImGui::TextDisabled("%d downloads", config.download_count);
@@ -1602,11 +1608,15 @@ extern "C" void everyone_overlay_set_configs(
     size_t label_length = 0;
     while (label_length < kConfigLabelCapacity && config.label[label_length] != '\0')
       ++label_length;
+    size_t uploader_length = 0;
+    while (uploader_length < kConfigUploaderCapacity &&
+           config.uploader[uploader_length] != '\0')
+      ++uploader_length;
     g_configs.push_back(OverlayConfigEntry{
         std::string(config.id, id_length),
         std::string(config.label, label_length),
+        std::string(config.uploader, uploader_length),
         config.download_count,
-        config.created_at,
         config.selected != 0,
         config.can_upload != 0,
         config.can_copy != 0,

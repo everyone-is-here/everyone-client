@@ -81,6 +81,7 @@ type FrameFn = unsafe extern "C" fn(
 const NAME_CAPACITY: usize = 128;
 const CONFIG_ID_CAPACITY: usize = 65;
 const CONFIG_LABEL_CAPACITY: usize = 64;
+const CONFIG_UPLOADER_CAPACITY: usize = 64;
 const SETTINGS_TEXT_CAPACITY: usize = 128;
 const NOTE_TEXT_CAPACITY: usize = 256;
 const CHAT_TEXT_CAPACITY: usize = 256;
@@ -104,8 +105,8 @@ struct OverlayGlobalSettings {
 struct OverlayConfig {
     id: [u8; CONFIG_ID_CAPACITY],
     label: [u8; CONFIG_LABEL_CAPACITY],
+    uploader: [u8; CONFIG_UPLOADER_CAPACITY],
     download_count: c_int,
-    created_at: c_int,
     selected: c_int,
     can_upload: c_int,
     can_copy: c_int,
@@ -255,14 +256,16 @@ pub(crate) fn refresh_configs(client: &Client) {
             copy_text(&mut id, &config.id);
             let mut label = [0u8; CONFIG_LABEL_CAPACITY];
             copy_text(&mut label, &config.label);
+            let mut uploader = [0u8; CONFIG_UPLOADER_CAPACITY];
+            copy_text(
+                &mut uploader,
+                config.uploader_name.as_deref().unwrap_or_default(),
+            );
             OverlayConfig {
                 id,
                 label,
+                uploader,
                 download_count: config.download_count.min(c_int::MAX as u32) as c_int,
-                created_at: config
-                    .created_at
-                    .clamp(i64::from(i32::MIN), i64::from(i32::MAX))
-                    as c_int,
                 selected: c_int::from(selected_id.as_deref() == Some(config.id.as_str())),
                 can_upload: c_int::from(config.can_upload),
                 can_copy: c_int::from(config.can_copy),
