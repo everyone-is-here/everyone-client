@@ -39,4 +39,6 @@ The config schema is defined here: [everyone-config-schema.json](projects/librar
 
 Configs are downloaded automatically when the mod starts. The Configs tab in the overlay lists the available configs for the current game and lets you switch between them.
 
+The local config lives in `my-everyone-config.json` next to the native library. Use the Configs tab to copy a config into it or upload it.
+
 While running the mod in-game, you can use the command `/scene` (just type this in the chat) and it will try its best to copy the scene objects to the hierarchy. You or your evil AI friend can then use this information (together with the config schema) to build a config for the game.

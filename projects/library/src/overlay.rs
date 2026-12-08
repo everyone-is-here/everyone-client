@@ -80,6 +80,7 @@ type FrameFn = unsafe extern "C" fn(
 
 const NAME_CAPACITY: usize = 128;
 const CONFIG_ID_CAPACITY: usize = 65;
+const CONFIG_LABEL_CAPACITY: usize = 64;
 const SETTINGS_TEXT_CAPACITY: usize = 128;
 const NOTE_TEXT_CAPACITY: usize = 256;
 const CHAT_TEXT_CAPACITY: usize = 256;
@@ -102,20 +103,28 @@ struct OverlayGlobalSettings {
 #[repr(C)]
 struct OverlayConfig {
     id: [u8; CONFIG_ID_CAPACITY],
+    label: [u8; CONFIG_LABEL_CAPACITY],
     download_count: c_int,
     created_at: c_int,
     selected: c_int,
+    can_upload: c_int,
+    can_copy: c_int,
 }
 
 type GlobalSettingsFn =
     unsafe extern "C" fn(settings: *const OverlayGlobalSettings, user: *mut c_void);
 
 type UseConfigFn = unsafe extern "C" fn(id: *const c_char, user: *mut c_void);
+type CopyConfigFn = unsafe extern "C" fn(id: *const c_char, user: *mut c_void);
+type SimpleConfigFn = unsafe extern "C" fn(user: *mut c_void);
 
 #[repr(C)]
 struct OverlayCallbacks {
     on_submit: Option<unsafe extern "C" fn(text: *const c_char, user: *mut c_void)>,
     on_use_config: Option<UseConfigFn>,
+    on_copy_config: Option<CopyConfigFn>,
+    on_upload_config: Option<SimpleConfigFn>,
+    on_refresh_configs: Option<SimpleConfigFn>,
     on_global_settings: Option<GlobalSettingsFn>,
     get_frame: Option<FrameFn>,
     on_keyboard_capture_failed: Option<unsafe extern "C" fn(user: *mut c_void)>,
@@ -193,6 +202,9 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
     let callbacks = OverlayCallbacks {
         on_submit: Some(on_submit),
         on_use_config: Some(on_use_config),
+        on_copy_config: Some(on_copy_config),
+        on_upload_config: Some(on_upload_config),
+        on_refresh_configs: Some(on_refresh_configs),
         on_global_settings: Some(on_global_settings),
         get_frame: Some(get_frame),
         on_keyboard_capture_failed: Some(on_keyboard_capture_failed),
@@ -241,14 +253,19 @@ pub(crate) fn refresh_configs(client: &Client) {
         .map(|config| {
             let mut id = [0u8; CONFIG_ID_CAPACITY];
             copy_text(&mut id, &config.id);
+            let mut label = [0u8; CONFIG_LABEL_CAPACITY];
+            copy_text(&mut label, &config.label);
             OverlayConfig {
                 id,
+                label,
                 download_count: config.download_count.min(c_int::MAX as u32) as c_int,
                 created_at: config
                     .created_at
                     .clamp(i64::from(i32::MIN), i64::from(i32::MAX))
                     as c_int,
                 selected: c_int::from(selected_id.as_deref() == Some(config.id.as_str())),
+                can_upload: c_int::from(config.can_upload),
+                can_copy: c_int::from(config.can_copy),
             }
         })
         .collect();
@@ -264,6 +281,16 @@ pub(crate) fn refresh_configs(client: &Client) {
 
 fn short_config_id(id: &str) -> &str {
     id.get(..id.len().min(8)).unwrap_or(id)
+}
+
+fn config_id_from_ptr(id: *const c_char) -> Option<String> {
+    if id.is_null() {
+        return None;
+    }
+    unsafe { CStr::from_ptr(id) }
+        .to_str()
+        .ok()
+        .map(ToString::to_string)
 }
 
 /// Hands the microphone list to the overlay. The strings are copied immediately
@@ -285,17 +312,12 @@ pub(crate) fn set_mic_devices(names: &[String], selected: usize) {
 }
 
 unsafe extern "C" fn on_use_config(id: *const c_char, _user: *mut c_void) {
-    if id.is_null() {
-        return;
-    }
-
-    let Ok(id) = unsafe { CStr::from_ptr(id) }.to_str() else {
+    let Some(id) = config_id_from_ptr(id) else {
         return;
     };
     let Some(client) = CLIENT.get().cloned() else {
         return;
     };
-    let id = id.to_string();
 
     std::thread::spawn(move || match client.use_config(&id) {
         Ok(()) => client.add_system_chat(
@@ -304,6 +326,51 @@ unsafe extern "C" fn on_use_config(id: *const c_char, _user: *mut c_void) {
         ),
         Err(error) => client.add_system_chat(
             &format!("Failed to use config: {error}"),
+            SystemMessageKind::Error,
+        ),
+    });
+}
+
+unsafe extern "C" fn on_copy_config(id: *const c_char, _user: *mut c_void) {
+    let Some(id) = config_id_from_ptr(id) else {
+        return;
+    };
+    let Some(client) = CLIENT.get().cloned() else {
+        return;
+    };
+
+    std::thread::spawn(move || match client.copy_to_my_config(&id) {
+        Ok(()) => client.add_system_chat("Copied config to my config.", SystemMessageKind::Success),
+        Err(error) => client.add_system_chat(
+            &format!("Failed to copy config: {error}"),
+            SystemMessageKind::Error,
+        ),
+    });
+}
+
+unsafe extern "C" fn on_upload_config(_user: *mut c_void) {
+    let Some(client) = CLIENT.get().cloned() else {
+        return;
+    };
+
+    std::thread::spawn(move || match client.upload_config() {
+        Ok(()) => client.add_system_chat("Uploaded my config.", SystemMessageKind::Success),
+        Err(error) => client.add_system_chat(
+            &format!("Failed to upload config: {error}"),
+            SystemMessageKind::Error,
+        ),
+    });
+}
+
+unsafe extern "C" fn on_refresh_configs(_user: *mut c_void) {
+    let Some(client) = CLIENT.get().cloned() else {
+        return;
+    };
+
+    std::thread::spawn(move || match client.refresh_configs() {
+        Ok(()) => client.add_system_chat("Config list refreshed.", SystemMessageKind::Success),
+        Err(error) => client.add_system_chat(
+            &format!("Failed to refresh configs: {error}"),
             SystemMessageKind::Error,
         ),
     });

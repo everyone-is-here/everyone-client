@@ -1,4 +1,5 @@
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -6,6 +7,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
 const AUTH_BASE_URL: &str = "https://auth.raicuparta.com";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(3);
+const MY_CONFIG_FILE_NAME: &str = "my-everyone-config.json";
+pub const MY_CONFIG_ID: &str = "my";
+const NO_CONFIG_ID: &str = "none";
 const SCHEMA_URL: &str = "https://raw.githubusercontent.com/everyone-is-here/everyone-client/refs/heads/main/projects/library/schema/everyone-config-schema.json";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -117,22 +121,33 @@ impl Settings {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ConfigInfo {
-    pub id: String,
+struct RemoteConfig {
+    id: String,
     #[serde(default)]
-    pub download_count: u32,
+    download_count: u32,
     #[serde(default)]
-    pub created_at: i64,
+    created_at: i64,
 }
 
 #[derive(Deserialize)]
 struct ConfigList {
-    configs: Vec<ConfigInfo>,
+    configs: Vec<RemoteConfig>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ConfigEntry {
+    pub id: String,
+    pub label: String,
+    pub download_count: u32,
+    pub created_at: i64,
+    pub can_upload: bool,
+    pub can_copy: bool,
 }
 
 static SETTINGS: Mutex<Option<Settings>> = Mutex::new(None);
-static CONFIGS: Mutex<Vec<ConfigInfo>> = Mutex::new(Vec::new());
+static CONFIGS: Mutex<Vec<ConfigEntry>> = Mutex::new(Vec::new());
 static SELECTED_CONFIG_ID: Mutex<Option<String>> = Mutex::new(None);
+static LOCAL_CONFIG_PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 pub fn set(settings: Settings) {
     let mut current = SETTINGS
@@ -157,7 +172,7 @@ pub fn resolved_world_text_scale() -> WorldTextScale {
         .map_or_else(WorldTextScale::default, Settings::resolved_world_text_scale)
 }
 
-pub fn configs() -> Vec<ConfigInfo> {
+pub fn configs() -> Vec<ConfigEntry> {
     CONFIGS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -172,36 +187,44 @@ pub fn selected_config_id() -> Option<String> {
 }
 
 pub fn load_remote(game: &str) -> Result<Settings> {
-    let configs = fetch_config_list(game)?;
-    let selected = configs.first().cloned();
+    ensure_local_config()?;
 
-    *CONFIGS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = configs;
+    let remote = match fetch_config_list(game) {
+        Ok(configs) => configs,
+        Err(error) => {
+            log::warn!("Failed to fetch config list: {error:#}");
+            Vec::new()
+        }
+    };
+    let selected = remote
+        .first()
+        .map_or_else(|| MY_CONFIG_ID.to_string(), |config| config.id.clone());
 
-    let settings = match &selected {
-        Some(config) => download_config(&config.id)?,
-        None => Settings::default(),
+    let settings = match load_selected(&selected) {
+        Ok(settings) => settings,
+        Err(error) => {
+            log::warn!("Failed to load config {selected}: {error:#}. Using defaults.");
+            Settings::default()
+        }
     };
 
+    set_config_list(remote);
     *SELECTED_CONFIG_ID
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = selected.map(|config| config.id);
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(selected);
 
     Ok(settings)
 }
 
 pub fn reload_remote(game: &str) -> Result<Settings> {
-    if let Some(id) = selected_config_id() {
-        match download_config(&id) {
-            Ok(settings) => return Ok(settings),
-            Err(error) => {
-                log::warn!("Failed to reload config {id}: {error:#}. Refetching config list.");
-            }
+    let selected = selected_config_id().unwrap_or_else(|| MY_CONFIG_ID.to_string());
+    match load_selected(&selected) {
+        Ok(settings) => Ok(settings),
+        Err(error) => {
+            log::warn!("Failed to reload config {selected}: {error:#}. Refetching configs.");
+            load_remote(game)
         }
     }
-
-    load_remote(game)
 }
 
 pub fn use_config(id: &str) -> Result<Settings> {
@@ -214,14 +237,104 @@ pub fn use_config(id: &str) -> Result<Settings> {
         bail!("unknown config id");
     }
 
-    let settings = download_config(id)?;
+    let settings = load_selected(id)?;
     *SELECTED_CONFIG_ID
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(id.to_string());
     Ok(settings)
 }
 
-fn fetch_config_list(game: &str) -> Result<Vec<ConfigInfo>> {
+pub fn copy_to_my_config(id: &str) -> Result<Settings> {
+    let settings = load_selected(id)?;
+    write_my_config(&settings)?;
+    Ok(settings)
+}
+
+pub fn refresh_remote_list(game: &str) -> Result<()> {
+    ensure_local_config()?;
+    let remote = fetch_config_list(game)?;
+    set_config_list(remote);
+    Ok(())
+}
+
+pub fn upload_my_config(config: &crate::config::Config) -> Result<()> {
+    ensure_local_config()?;
+    let text = std::fs::read_to_string(local_config_path()?)?;
+    let token = crate::rai_pal::fetch_token(config)?;
+    let url = format!("{AUTH_BASE_URL}/everyone-configs");
+    let body = serde_json::json!({
+        "game": config.game_name,
+        "config": text,
+    })
+    .to_string();
+
+    let response = agent()
+        .post(&url)
+        .set("Authorization", &format!("Bearer {token}"))
+        .set("Content-Type", "application/json")
+        .send_string(&body)
+        .map_err(|error| anyhow!("upload failed: {error}"))?;
+    let upload: RemoteConfig = serde_json::from_str(&response.into_string()?)
+        .with_context(|| format!("invalid upload response from {url}"))?;
+
+    let mut remote = fetch_config_list(&config.game_name).unwrap_or_default();
+    if !remote.iter().any(|config| config.id == upload.id) {
+        remote.push(upload);
+    }
+    set_config_list(remote);
+    Ok(())
+}
+
+fn load_selected(id: &str) -> Result<Settings> {
+    match id {
+        NO_CONFIG_ID => Ok(Settings::default()),
+        MY_CONFIG_ID => read_my_config(),
+        _ => download_config(id),
+    }
+}
+
+fn set_config_list(mut remote: Vec<RemoteConfig>) {
+    remote.sort_by(|a, b| {
+        b.download_count
+            .cmp(&a.download_count)
+            .then_with(|| b.created_at.cmp(&a.created_at))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+
+    let mut entries = Vec::with_capacity(remote.len() + 2);
+    entries.push(ConfigEntry {
+        id: MY_CONFIG_ID.to_string(),
+        label: "my config".to_string(),
+        download_count: 0,
+        created_at: 0,
+        can_upload: true,
+        can_copy: false,
+    });
+    for config in remote {
+        entries.push(ConfigEntry {
+            id: config.id.clone(),
+            label: format!("config {}", short_config_id(&config.id)),
+            download_count: config.download_count,
+            created_at: config.created_at,
+            can_upload: false,
+            can_copy: true,
+        });
+    }
+    entries.push(ConfigEntry {
+        id: NO_CONFIG_ID.to_string(),
+        label: "no config".to_string(),
+        download_count: 0,
+        created_at: 0,
+        can_upload: false,
+        can_copy: true,
+    });
+
+    *CONFIGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = entries;
+}
+
+fn fetch_config_list(game: &str) -> Result<Vec<RemoteConfig>> {
     let url = format!("{AUTH_BASE_URL}/everyone-configs?game={game}");
     let text = fetch_text(&url)?;
     let list: ConfigList =
@@ -236,14 +349,145 @@ fn download_config(id: &str) -> Result<Settings> {
 }
 
 fn fetch_text(url: &str) -> Result<String> {
-    let agent = ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build();
-    let response = agent
+    let response = agent()
         .get(url)
         .call()
         .map_err(|error| anyhow!("request failed: {error}"))?;
     response
         .into_string()
         .with_context(|| format!("failed to read response from {url}"))
+}
+
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build()
+}
+
+fn ensure_local_config() -> Result<()> {
+    if !local_config_path()?.is_file() {
+        write_my_config(&Settings::default())?;
+    }
+    Ok(())
+}
+
+fn read_my_config() -> Result<Settings> {
+    ensure_local_config()?;
+    let path = local_config_path()?;
+    let text = std::fs::read_to_string(path)?;
+    match serde_json::from_str::<Settings>(&text) {
+        Ok(settings) => Ok(settings),
+        Err(error) => {
+            log::warn!(
+                "Invalid config at {}: {error}. Resetting to defaults.",
+                path.display()
+            );
+            let settings = Settings::default();
+            write_my_config(&settings)?;
+            Ok(settings)
+        }
+    }
+}
+
+fn write_my_config(settings: &Settings) -> Result<()> {
+    let path = local_config_path()?;
+    if let Some(parent) = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, serde_json::to_string_pretty(settings)?)?;
+    Ok(())
+}
+
+fn local_config_path() -> Result<&'static Path> {
+    LOCAL_CONFIG_PATH
+        .get_or_init(|| module_dir().map(|dir| dir.join(MY_CONFIG_FILE_NAME)))
+        .as_deref()
+        .ok_or_else(|| anyhow!("failed to locate the native library path"))
+}
+
+fn short_config_id(id: &str) -> &str {
+    id.get(..id.len().min(8)).unwrap_or(id)
+}
+
+#[cfg(target_os = "windows")]
+fn module_dir() -> Option<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+
+    unsafe extern "system" {
+        fn GetModuleHandleExW(
+            flags: u32,
+            module_name: *const u16,
+            module: *mut *mut std::ffi::c_void,
+        ) -> i32;
+        fn GetModuleFileNameW(module: *mut std::ffi::c_void, filename: *mut u16, size: u32) -> u32;
+    }
+
+    const FROM_ADDRESS: u32 = 0x4;
+    const UNCHANGED_REFCOUNT: u32 = 0x2;
+
+    let mut module = std::ptr::null_mut();
+    let found = unsafe {
+        GetModuleHandleExW(
+            FROM_ADDRESS | UNCHANGED_REFCOUNT,
+            module_dir as *const () as *const u16,
+            &mut module,
+        )
+    };
+    if found == 0 {
+        return None;
+    }
+
+    let mut buffer = vec![0u16; 32768];
+    let length = unsafe { GetModuleFileNameW(module, buffer.as_mut_ptr(), buffer.len() as u32) };
+    if length == 0 {
+        return None;
+    }
+
+    let path = PathBuf::from(OsString::from_wide(&buffer[..length as usize]));
+    path.parent().map(Path::to_path_buf)
+}
+
+#[cfg(unix)]
+fn module_dir() -> Option<PathBuf> {
+    use std::ffi::{CStr, OsStr};
+    use std::os::raw::{c_char, c_int, c_void};
+    use std::os::unix::ffi::OsStrExt;
+
+    #[repr(C)]
+    struct DlInfo {
+        dli_fname: *const c_char,
+        dli_fbase: *mut c_void,
+        dli_sname: *const c_char,
+        dli_saddr: *mut c_void,
+    }
+
+    unsafe extern "C" {
+        fn dladdr(address: *const c_void, info: *mut DlInfo) -> c_int;
+    }
+
+    let mut info = DlInfo {
+        dli_fname: std::ptr::null(),
+        dli_fbase: std::ptr::null_mut(),
+        dli_sname: std::ptr::null(),
+        dli_saddr: std::ptr::null_mut(),
+    };
+    let found = unsafe { dladdr(module_dir as *const () as *const c_void, &mut info) };
+    if found == 0 || info.dli_fname.is_null() {
+        return None;
+    }
+
+    let file_name = unsafe { CStr::from_ptr(info.dli_fname) };
+    let path = PathBuf::from(OsStr::from_bytes(file_name.to_bytes()));
+    path.parent().map(Path::to_path_buf)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn module_dir() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf))
 }
 
 fn deserialize_vec3<'de, D>(deserializer: D) -> Result<[f32; 3], D::Error>
@@ -275,6 +519,12 @@ fn parse_vec3(value: &str) -> Result<[f32; 3], String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn locates_local_config_next_to_the_library() {
+        let path = local_config_path().unwrap();
+        assert_eq!(path.file_name().unwrap(), MY_CONFIG_FILE_NAME);
+    }
 
     #[test]
     fn parses_partial_settings_with_defaults() {

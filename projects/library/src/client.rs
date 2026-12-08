@@ -283,6 +283,31 @@ impl Client {
         Ok(())
     }
 
+    pub fn copy_to_my_config(&self, id: &str) -> Result<()> {
+        let settings = crate::settings::copy_to_my_config(id)?;
+        if crate::settings::selected_config_id().as_deref() == Some(crate::settings::MY_CONFIG_ID) {
+            self.apply_settings(settings);
+        } else {
+            #[cfg(feature = "overlay")]
+            crate::overlay::refresh_configs(self);
+        }
+        Ok(())
+    }
+
+    pub fn upload_config(&self) -> Result<()> {
+        crate::settings::upload_my_config(&self.config)?;
+        #[cfg(feature = "overlay")]
+        crate::overlay::refresh_configs(self);
+        Ok(())
+    }
+
+    pub fn refresh_configs(&self) -> Result<()> {
+        crate::settings::refresh_remote_list(&self.config.game_name)?;
+        #[cfg(feature = "overlay")]
+        crate::overlay::refresh_configs(self);
+        Ok(())
+    }
+
     fn apply_settings(&self, settings: Settings) {
         self.local.set_base_scale(settings.base_scale);
         *self
