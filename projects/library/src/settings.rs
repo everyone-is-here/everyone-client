@@ -205,7 +205,7 @@ pub fn load_remote(game: &str) -> Result<Settings> {
     };
     let selected = remote
         .first()
-        .map_or_else(|| MY_CONFIG_ID.to_string(), |config| config.id.clone());
+        .map_or_else(|| NO_CONFIG_ID.to_string(), |config| config.id.clone());
 
     let settings = match load_selected(&selected) {
         Ok(settings) => settings,
@@ -224,7 +224,7 @@ pub fn load_remote(game: &str) -> Result<Settings> {
 }
 
 pub fn reload_remote(game: &str) -> Result<Settings> {
-    let selected = selected_config_id().unwrap_or_else(|| MY_CONFIG_ID.to_string());
+    let selected = selected_config_id().unwrap_or_else(|| NO_CONFIG_ID.to_string());
     match load_selected(&selected) {
         Ok(settings) => Ok(settings),
         Err(error) => {

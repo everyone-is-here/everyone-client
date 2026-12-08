@@ -66,6 +66,7 @@ impl MessageEncode for NoticePayload {
 #[derive(Debug, Clone)]
 pub struct JoinPayload {
     pub game_name: String,
+    pub base_scale: f32,
     pub oauth_token: String,
     pub client_version: String,
 }
@@ -76,6 +77,7 @@ impl MessageDecode for JoinPayload {
     fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
         Ok(Self {
             game_name: message.read_string()?,
+            base_scale: message.read_f32()?,
             oauth_token: message.read_string()?,
             client_version: message.read_string()?,
         })
@@ -87,6 +89,7 @@ impl MessageEncode for JoinPayload {
 
     fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
         message.add_string(&self.game_name)?;
+        message.add_f32(self.base_scale)?;
         message.add_string(&self.oauth_token)?;
         message.add_string(&self.client_version)?;
         Ok(())
@@ -292,6 +295,7 @@ impl MessageEncode for CommandPayload {
 pub struct PlayerUpdateBroadcastPayload {
     pub player_id: i32,
     pub scene: i32,
+    pub base_scale: f32,
     pub position: Vector3,
     pub rotation: Quaternion,
     pub scale_signs: Bool3,
@@ -304,6 +308,7 @@ impl MessageEncode for PlayerUpdateBroadcastPayload {
     fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
         message.add_i32(self.player_id)?;
         message.add_i32(self.scene)?;
+        message.add_f32(self.base_scale)?;
         message.add_vector3(self.position)?;
         message.add_quaternion(self.rotation)?;
         message.add_bool3(self.scale_signs)?;
@@ -319,6 +324,7 @@ impl MessageDecode for PlayerUpdateBroadcastPayload {
         Ok(Self {
             player_id: message.read_i32()?,
             scene: message.read_i32()?,
+            base_scale: message.read_f32()?,
             position: message.read_vector3()?,
             rotation: message.read_quaternion()?,
             scale_signs: message.read_bool3()?,
@@ -331,6 +337,7 @@ impl MessageDecode for PlayerUpdateBroadcastPayload {
 pub struct NoteBroadcastPayload {
     pub player_name: String,
     pub position: Vector3,
+    pub base_scale: f32,
     pub text: String,
     pub origin: i32,
 }
@@ -341,6 +348,7 @@ impl MessageEncode for NoteBroadcastPayload {
     fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
         message.add_string(&self.player_name)?;
         message.add_vector3(self.position)?;
+        message.add_f32(self.base_scale)?;
         message.add_string(&self.text)?;
         message.add_i32(self.origin)?;
         Ok(())
@@ -354,6 +362,7 @@ impl MessageDecode for NoteBroadcastPayload {
         Ok(Self {
             player_name: message.read_string()?,
             position: message.read_vector3()?,
+            base_scale: message.read_f32()?,
             text: message.read_string()?,
             origin: message.read_i32()?,
         })
@@ -364,6 +373,7 @@ impl MessageDecode for NoteBroadcastPayload {
 pub struct CollectibleNearbyPayload {
     pub collectible_id: i32,
     pub position: Vector3,
+    pub base_scale: f32,
     pub origin: i32,
 }
 
@@ -373,6 +383,7 @@ impl MessageEncode for CollectibleNearbyPayload {
     fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
         message.add_i32(self.collectible_id)?;
         message.add_vector3(self.position)?;
+        message.add_f32(self.base_scale)?;
         message.add_i32(self.origin)?;
         Ok(())
     }
@@ -385,6 +396,7 @@ impl MessageDecode for CollectibleNearbyPayload {
         Ok(Self {
             collectible_id: message.read_i32()?,
             position: message.read_vector3()?,
+            base_scale: message.read_f32()?,
             origin: message.read_i32()?,
         })
     }

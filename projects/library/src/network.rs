@@ -8,7 +8,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use everyone_protocol::MAX_MESSAGE_SIZE;
 use everyone_protocol::codec::{IncomingMessage, OutgoingMessage};
 use everyone_protocol::message_types::{
-    EveryoneCommand, MessageType, NoticeSeverity, PlayerFeature,
+    EveryoneCommand, MessageType, NoticeSeverity, PlayerFeature, Vector3,
 };
 use everyone_protocol::payloads::{
     ChatBroadcastPayload, CollectibleNearbyPayload, CommandPayload, JoinAcceptedPayload,
@@ -101,7 +101,8 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
     stream.set_read_timeout(Some(READ_POLL_INTERVAL))?;
     stream.set_write_timeout(Some(config::IO_TIMEOUT))?;
 
-    send_player_join(&mut stream, &client.config.game_name, &token)?;
+    let base_scale = client.local.base_scale();
+    send_player_join(&mut stream, &client.config.game_name, base_scale, &token)?;
 
     log::info!("Connected to Everyone server at {}", client.config.server());
     client.status.set_connected(true);
@@ -126,6 +127,11 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
             log::info!(
                 "Server settings changed from {connected_server} to {current_server}; reconnecting"
             );
+            return Ok(());
+        }
+
+        if client.local.base_scale() != base_scale {
+            log::info!("Base scale changed; reconnecting");
             return Ok(());
         }
 
@@ -212,9 +218,14 @@ fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
                 return Ok(());
             }
 
+            let position = rescale_position(
+                payload.position,
+                payload.base_scale,
+                client.local.base_scale(),
+            );
             client.set_player(
                 payload.player_id,
-                payload.position,
+                position,
                 payload.rotation,
                 payload.origin,
                 payload.scale_signs,
@@ -226,7 +237,7 @@ fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
                 payload.origin,
                 client.player_pet_count(payload.player_id),
                 payload.scale_signs,
-                payload.position,
+                position,
                 payload.rotation,
             ));
         }
@@ -246,10 +257,13 @@ fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
             } else {
                 format!("{}: {}", payload.player_name, payload.text)
             };
-            client.add_note(payload.position, payload.origin, text);
-            client
-                .events
-                .push(Event::note(payload.position, payload.origin));
+            let position = rescale_position(
+                payload.position,
+                payload.base_scale,
+                client.local.base_scale(),
+            );
+            client.add_note(position, payload.origin, text);
+            client.events.push(Event::note(position, payload.origin));
         }
         MessageType::Chat => {
             let payload = incoming.read_payload::<ChatBroadcastPayload>()?;
@@ -257,10 +271,15 @@ fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
         }
         MessageType::CollectibleNearby => {
             let payload = incoming.read_payload::<CollectibleNearbyPayload>()?;
-            client.set_collectible(payload.collectible_id, payload.position, payload.origin);
+            let position = rescale_position(
+                payload.position,
+                payload.base_scale,
+                client.local.base_scale(),
+            );
+            client.set_collectible(payload.collectible_id, position, payload.origin);
             client.events.push(Event::collectible_nearby(
                 payload.collectible_id,
-                payload.position,
+                position,
                 payload.origin,
             ));
         }
@@ -293,9 +312,36 @@ fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn send_player_join(stream: &mut TcpStream, game_name: &str, token: &str) -> Result<()> {
+fn rescale_position(
+    position: everyone_protocol::message_types::Vector3,
+    source_scale: f32,
+    local_scale: f32,
+) -> everyone_protocol::message_types::Vector3 {
+    let factor = valid_scale(source_scale) / valid_scale(local_scale);
+    Vector3 {
+        x: position.x * factor,
+        y: position.y * factor,
+        z: position.z * factor,
+    }
+}
+
+fn valid_scale(scale: f32) -> f32 {
+    if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    }
+}
+
+fn send_player_join(
+    stream: &mut TcpStream,
+    game_name: &str,
+    base_scale: f32,
+    token: &str,
+) -> Result<()> {
     let message = OutgoingMessage::from_payload(&JoinPayload {
         game_name: game_name.to_string(),
+        base_scale,
         oauth_token: token.to_string(),
         client_version: crate::VERSION.to_string(),
     })?;
