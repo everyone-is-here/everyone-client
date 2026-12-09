@@ -25,6 +25,7 @@ typedef void (*everyone_overlay_simple_config_fn)(void *user);
 typedef void (*everyone_overlay_global_settings_fn)(const struct everyone_overlay_global_settings *settings, void *user);
 typedef void (*everyone_overlay_keyboard_capture_failed_fn)(void *user);
 typedef void (*everyone_overlay_mcp_toggle_fn)(int enabled, void *user);
+typedef void (*everyone_overlay_auto_find_fn)(int action, void *user);
 
 constexpr int kSettingsTextCapacity = 128;
 
@@ -93,6 +94,7 @@ struct everyone_overlay_callbacks {
   const char *log_path;
   void *user;
   everyone_overlay_mcp_toggle_fn on_mcp_enabled;
+  everyone_overlay_auto_find_fn on_auto_find;
 };
 
 namespace {
@@ -171,6 +173,7 @@ everyone_overlay_simple_config_fn g_refresh_configs = nullptr;
 void *g_config_user = nullptr;
 everyone_overlay_keyboard_capture_failed_fn g_keyboard_capture_failed = nullptr;
 everyone_overlay_mcp_toggle_fn g_mcp_enabled_callback = nullptr;
+everyone_overlay_auto_find_fn g_auto_find_callback = nullptr;
 
 struct OverlayMcp {
   bool enabled = false;
@@ -1146,6 +1149,7 @@ void OverlayDraw() {
   everyone_overlay_global_settings global_value{};
   bool mcp_changed = false;
   bool mcp_enabled = false;
+  int auto_find_action = -1;
   char submitted[sizeof(g_input)] = {0};
 
   {
@@ -1624,6 +1628,19 @@ void OverlayDraw() {
           } else if (g_mcp.running) {
             ImGui::TextDisabled("Listening on localhost only");
           }
+
+          ImGui::Separator();
+          ImGui::Spacing();
+          ImGui::TextDisabled("Deterministic config presets");
+          if (ImGui::Button("Try auto-find player"))
+            auto_find_action = 0;
+          ImGui::SetItemTooltip(
+              "Search for a likely player and bone, then update LocalPlayer only");
+          ImGui::SameLine();
+          if (ImGui::Button("Try auto-find camera"))
+            auto_find_action = 1;
+          ImGui::SetItemTooltip(
+              "Search for a non-default camera, then update MainCamera only");
         }
 
         ImGui::EndTabItem();
@@ -1688,6 +1705,9 @@ void OverlayDraw() {
 
   if (mcp_changed && g_mcp_enabled_callback != nullptr)
     g_mcp_enabled_callback(mcp_enabled ? 1 : 0, g_submit_user);
+
+  if (auto_find_action >= 0 && g_auto_find_callback != nullptr)
+    g_auto_find_callback(auto_find_action, g_submit_user);
 }
 
 void OverlayHookReady(InGameOverlay::OverlayHookState state) {
@@ -1793,6 +1813,7 @@ everyone_overlay_start(const everyone_overlay_callbacks *callbacks) {
     g_get_frame = callbacks->get_frame;
     g_keyboard_capture_failed = callbacks->on_keyboard_capture_failed;
     g_mcp_enabled_callback = callbacks->on_mcp_enabled;
+    g_auto_find_callback = callbacks->on_auto_find;
     g_submit_user = callbacks->user;
   }
 

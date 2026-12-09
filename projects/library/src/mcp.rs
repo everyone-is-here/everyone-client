@@ -445,7 +445,7 @@ fn initialize_result(params: &Value) -> Value {
         "protocolVersion": requested,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": server_info(),
-        "instructions": "Use find_player for third-person games where the real player is not the default camera; it updates only LocalPlayer and automatically tries to add a stable bone ChildPath such as Neck or Head. Use find_camera when the default camera is wrong; it updates only MainCamera. Choose the parent object with a component or validated tag first, then add ChildPath down to a stable bone or visual child; use object name only as a last resort because name lookup is slowest and most fragile. Objects and components created by the Everyone mod are always filtered out; never use them as player or camera signals."
+        "instructions": "Call find_player for guided third-person player discovery, or find_camera when the default camera is wrong. These workflows return scene info and instructions only; the agent must use inspect, list_objects, and search_objects to reason about the game, then call write_config to update only the relevant section. Choose a parent object with a component or validated tag first, then add ChildPath down to a stable bone or visual child; use object name only as a last resort because name lookup is slowest and most fragile. Objects and components created by the Everyone mod are always filtered out; never use them as player or camera signals."
     })
 }
 
@@ -453,30 +453,17 @@ fn tools() -> Value {
     json!([
         {
             "name": "find_player",
-            "description": "Find the real third-person player object, prefer a stable bone ChildPath (Neck, then Head, Spine, Chest, Hips), validate the query, and update only LocalPlayer in my-config.json. ChildPath is applied on top of the parent component/tag/name match, not instead of it. Use this when the game defaults to the camera but the real player is a separate object. Pass player to force a specific object path or bone to force a bone path or name.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "player": { "type": "string", "description": "Optional object path from inspect/list_objects/search_objects." },
-                    "bone": { "type": "string", "description": "Optional bone path under the player, or bone name such as Neck or Head." }
-                },
-                "additionalProperties": false
-            }
+            "description": "Start guided player discovery for a third-person game. Returns the current scene overview and step-by-step instructions for using inspect, list_objects, search_objects, and write_config. This tool does not search for the player and does not modify the config.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         },
         {
             "name": "find_camera",
-            "description": "Find a non-default camera object, validate a search query, and update only MainCamera in my-config.json. Use this when the camera Everyone detects by default is wrong. Pass camera to force a specific inspect/list_objects/search_objects path.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "camera": { "type": "string", "description": "Optional object path from inspect/list_objects/search_objects." }
-                },
-                "additionalProperties": false
-            }
+            "description": "Start guided camera discovery. Returns the current scene overview and step-by-step instructions for using inspect, list_objects, search_objects, and write_config to replace a wrong default camera. This tool does not search for the camera and does not modify the config.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         },
         {
             "name": "inspect",
-            "description": "Report a compact summary of the running engine, loaded scenes, real player candidates, runtime fallback player, camera, and current Everyone config. The runtime fallback is often the camera; find_player searches for the real player separately. Everyone-created objects and components are filtered out.",
+            "description": "Report a compact summary of the running engine, loaded scenes, runtime fallback player, camera, and current Everyone config. The runtime player is often the camera fallback. Use find_player or find_camera for guided discovery. Everyone-created objects and components are filtered out.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         },
         {
@@ -584,6 +571,22 @@ fn list_objects(client: &Client, arguments: &Value) -> Result<Value> {
 }
 
 fn inspect(client: &Client) -> Result<Value> {
+    let mut result = inspect_raw(client)?;
+    if let Some(object) = result.as_object_mut() {
+        object.insert(
+            "search_priority".to_string(),
+            json!([
+                "component",
+                "tag (when validated as unique enough)",
+                "child_path on top of the parent match for a stable head/neck/visual child",
+                "object name (last resort, slow and fragile)"
+            ]),
+        );
+    }
+    Ok(result)
+}
+
+fn inspect_raw(client: &Client) -> Result<Value> {
     let settings = crate::settings::get();
     let mut result = match request_engine(client, KIND_INSPECT, None) {
         Ok(text) => serde_json::from_str::<Value>(&text).unwrap_or_else(|_| json!({ "raw": text })),
@@ -610,7 +613,11 @@ fn inspect(client: &Client) -> Result<Value> {
         object.insert("runtime_player".to_string(), runtime_player);
     }
     sanitize_value(&mut result);
+    Ok(result)
+}
 
+fn inspect_with_candidates(client: &Client) -> Result<Value> {
+    let mut result = inspect_raw(client)?;
     let candidates = find_player_candidates(client, &result).unwrap_or_default();
     if let Some(object) = result.as_object_mut() {
         object.insert(
@@ -628,15 +635,6 @@ fn inspect(client: &Client) -> Result<Value> {
         object.insert(
             "player_candidates".to_string(),
             Value::Array(candidates.into_iter().take(12).collect()),
-        );
-        object.insert(
-            "search_priority".to_string(),
-            json!([
-                "component",
-                "tag (when validated as unique enough)",
-                "child_path on top of the parent match for a stable head/neck/visual child",
-                "object name (last resort, slow and fragile)"
-            ]),
         );
     }
     Ok(result)
@@ -906,17 +904,70 @@ fn choose_query_with_child(
     )
 }
 
-fn find_player(client: &Client, arguments: &Value) -> Result<Value> {
-    let inspection = inspect(client)?;
-    let requested = arguments.get("player").and_then(Value::as_str);
-    let player = match requested {
-        Some(path) => object_by_path(client, &inspection, path)?,
-        None => inspection
-            .get("player")
-            .filter(|value| !value.is_null())
-            .cloned()
-            .ok_or_else(|| anyhow!("No real player object was found. Open a gameplay scene or pass an explicit player path."))?,
-    };
+fn find_player(client: &Client, _arguments: &Value) -> Result<Value> {
+    Ok(json!({
+        "workflow": "find_player",
+        "writes_config": false,
+        "objective": "Discover the real third-person player object and, if reasonable, a stable bone ChildPath. Then call write_config and change only LocalPlayer.",
+        "inspect": inspect_raw(client)?,
+        "instructions": [
+            "The runtime_player in inspect is the mod's current fallback and is often the camera. Do not assume it is the real player.",
+            "Start with inspect, then use list_objects with offset/limit to explore every object, including inactive objects and real component type names.",
+            "Choose the player parent using a game component or a validated unique tag first. Object name is the slowest and most fragile option and should be last.",
+            "ChildPath is additional to the parent query: it is resolved from the parent match. Use it to descend to a stable visual child or bone.",
+            "A bone is usually a better LocalPlayer anchor than the player root. Prefer a neck bone, then head, spine, chest, hips, or pelvis. Actual head bones are often too high; Neck is usually a better first attempt.",
+            "Search candidate bone names under the player path, or page through list_objects and filter paths with the player path prefix.",
+            "Validate the proposed query with search_objects. The first returned match path must be the intended parent or bone path.",
+            "Call write_config with the current config, changing only LocalPlayer.Include. Leave MainCamera and other fields untouched.",
+            "Report the chosen parent component/tag/name, the ChildPath and bone, why it was chosen, and any remaining uncertainty.",
+            "If the user later says the head is too high, too low, or facing the wrong way, change the ChildPath to a different bone before trying position offsets."
+        ],
+        "search_priority": [
+            "component",
+            "validated tag",
+            "child_path on top of the parent match",
+            "object name (last resort)"
+        ],
+        "next_tools": ["inspect", "list_objects", "search_objects", "write_config"]
+    }))
+}
+
+fn find_camera(client: &Client, _arguments: &Value) -> Result<Value> {
+    Ok(json!({
+        "workflow": "find_camera",
+        "writes_config": false,
+        "objective": "Discover a camera that should replace the current default MainCamera. Then call write_config and change only MainCamera.",
+        "inspect": inspect_raw(client)?,
+        "instructions": [
+            "The camera in inspect is the mod's current default. This workflow is only used when that camera is known to be wrong.",
+            "Use inspect for scene overview, then list_objects with offset/limit to find camera objects and their real component type names.",
+            "Prefer a game Camera component or a tag proven unique enough. Object name is the slowest and most fragile option and should be last.",
+            "Reject debug, flying, preview, photo mode, reflection, minimap, UI, and other non-gameplay cameras unless the user explicitly wants one.",
+            "Compensate for inactive objects, additional cameras, and scene-specific cameras by checking active state, scene, and hierarchy.",
+            "ChildPath is additional to the parent camera query when a visual/camera child must be selected.",
+            "Validate the proposed query with search_objects. The first returned match path must be the intended camera path.",
+            "Call write_config with the current config, changing only MainCamera.Include. Leave LocalPlayer and other fields untouched.",
+            "Report the chosen camera object, query, and why it is better than the current default."
+        ],
+        "search_priority": [
+            "component",
+            "validated tag",
+            "child_path on top of the parent match",
+            "object name (last resort)"
+        ],
+        "next_tools": ["inspect", "list_objects", "search_objects", "write_config"]
+    }))
+}
+
+pub(crate) fn auto_find_player(client: &Client) -> Result<Value> {
+    let inspection = inspect_with_candidates(client)?;
+    let player = inspection
+        .get("player")
+        .filter(|value| !value.is_null())
+        .cloned()
+        .ok_or_else(|| {
+            anyhow!("No real player object was found. Open a gameplay scene and retry.")
+        })?;
     let player_path = player
         .get("path")
         .and_then(Value::as_str)
@@ -925,22 +976,11 @@ fn find_player(client: &Client, arguments: &Value) -> Result<Value> {
         .get("camera")
         .and_then(|camera| camera.get("path"))
         .and_then(Value::as_str);
-    if requested.is_none() && Some(player_path) == camera_path {
-        bail!(
-            "Only the default camera was found as a player candidate. This tool assumes a third-person game; pass an explicit player path if needed."
-        );
+    if Some(player_path) == camera_path {
+        bail!("Only the default camera was found as a player candidate.");
     }
 
-    let requested_bone = arguments.get("bone").and_then(Value::as_str);
-    let bones = match requested_bone {
-        Some(bone) if bone.contains('/') => vec![json!({
-            "name": bone.rsplit('/').next().unwrap_or(bone),
-            "path": bone,
-        })],
-        Some(bone) => find_bones_under(client, player_path, &[bone])?,
-        None => find_bones_under(client, player_path, &BONE_NAMES)?,
-    };
-
+    let bones = find_bones_under(client, player_path, &BONE_NAMES)?;
     let mut bone_error = None;
     let mut bone_path = None;
     let mut child_path = None;
@@ -963,14 +1003,6 @@ fn find_player(client: &Client, arguments: &Value) -> Result<Value> {
         }
     }
 
-    if requested_bone.is_some() && player_query.is_none() {
-        bail!(
-            "Could not use the requested bone. {}",
-            bone_error
-                .unwrap_or_else(|| "No matching bone was found under the player.".to_string())
-        );
-    }
-
     let (player_query, anchor) = match player_query {
         Some(query) => (query, "bone"),
         None => (choose_query(client, &player, player_path)?, "root"),
@@ -984,6 +1016,7 @@ fn find_player(client: &Client, arguments: &Value) -> Result<Value> {
     }
     let written = write_config(client, &json!({ "config": config }))?;
     Ok(json!({
+        "auto": true,
         "updated": "LocalPlayer",
         "anchor": anchor,
         "player_source": inspection.get("player_source"),
@@ -995,39 +1028,22 @@ fn find_player(client: &Client, arguments: &Value) -> Result<Value> {
         "child_path": child_path,
         "bone_candidates": Value::Array(bones.into_iter().take(20).collect()),
         "bone_error": bone_error,
-        "bone_note": "A ChildPath to a stable bone is usually better than the player root. Prefer Neck over Head; if head height/facing is wrong, change the bone before adding offsets.",
         "written": written,
     }))
 }
 
-fn find_camera(client: &Client, arguments: &Value) -> Result<Value> {
-    let inspection = inspect(client)?;
+pub(crate) fn auto_find_camera(client: &Client) -> Result<Value> {
+    let inspection = inspect_raw(client)?;
     let default_camera = inspection.get("camera").cloned().unwrap_or(Value::Null);
     let default_path = default_camera.get("path").and_then(Value::as_str);
-    let requested = arguments.get("camera").and_then(Value::as_str);
-
-    let (camera, candidates) = match requested {
-        Some(path) => (object_by_path(client, &inspection, path)?, Vec::new()),
-        None => {
-            let candidates = find_camera_candidates(client, &inspection)?;
-            let Some(candidate) = candidates.first().cloned() else {
-                bail!(
-                    "No non-default camera was found. Pass an explicit camera path from inspect/list_objects/search_objects."
-                );
-            };
-            (candidate, candidates)
-        }
+    let candidates = find_camera_candidates(client, &inspection)?;
+    let Some(camera) = candidates.first().cloned() else {
+        bail!("No non-default camera was found.");
     };
-
     let camera_path = camera
         .get("path")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow!("The camera object has no path"))?;
-    if requested.is_none() && Some(camera_path) == default_path {
-        bail!(
-            "The selected camera is the current default. Pass an explicit camera path if that is really the intended camera."
-        );
-    }
     let camera_query = choose_query(client, &camera, camera_path)?;
     let mut config = current_config(&inspection)?;
     if let Some(object) = config.as_object_mut() {
@@ -1038,6 +1054,7 @@ fn find_camera(client: &Client, arguments: &Value) -> Result<Value> {
     }
     let written = write_config(client, &json!({ "config": config }))?;
     Ok(json!({
+        "auto": true,
         "updated": "MainCamera",
         "default_camera_path": default_path,
         "camera_path": camera_path,
@@ -1059,31 +1076,6 @@ fn current_config(inspection: &Value) -> Result<Value> {
     } else {
         json!({})
     })
-}
-
-fn object_by_path(client: &Client, inspection: &Value, path: &str) -> Result<Value> {
-    for key in ["player", "runtime_player", "camera"] {
-        if let Some(object) = inspection.get(key)
-            && object.get("path").and_then(Value::as_str) == Some(path)
-        {
-            return Ok(object.clone());
-        }
-    }
-    let name = path.rsplit('/').next().unwrap_or(path);
-    if name.is_empty() {
-        bail!("Invalid object path {path}");
-    }
-    let value = search_objects(client, &json!({ "name": name, "limit": 500 }))?;
-    value
-        .get("matches")
-        .and_then(Value::as_array)
-        .and_then(|matches| {
-            matches
-                .iter()
-                .find(|matched| matched.get("path").and_then(Value::as_str) == Some(path))
-                .cloned()
-        })
-        .ok_or_else(|| anyhow!("Object path {path} was not found"))
 }
 
 fn find_camera_candidates(client: &Client, inspection: &Value) -> Result<Vec<Value>> {

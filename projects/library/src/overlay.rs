@@ -129,6 +129,7 @@ type UseConfigFn = unsafe extern "C" fn(id: *const c_char, user: *mut c_void);
 type CopyConfigFn = unsafe extern "C" fn(id: *const c_char, user: *mut c_void);
 type SimpleConfigFn = unsafe extern "C" fn(user: *mut c_void);
 type McpToggleFn = unsafe extern "C" fn(enabled: c_int, user: *mut c_void);
+type AutoFindFn = unsafe extern "C" fn(action: c_int, user: *mut c_void);
 
 #[repr(C)]
 struct OverlayCallbacks {
@@ -144,6 +145,7 @@ struct OverlayCallbacks {
     log_path: *const c_char,
     user: *mut c_void,
     on_mcp_enabled: Option<McpToggleFn>,
+    on_auto_find: Option<AutoFindFn>,
 }
 
 unsafe extern "C" {
@@ -223,6 +225,7 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
         log_path,
         user,
         on_mcp_enabled: Some(on_mcp_enabled),
+        on_auto_find: Some(on_auto_find),
     };
 
     let started = unsafe { everyone_overlay_start(&callbacks) == 0 };
@@ -421,6 +424,29 @@ unsafe extern "C" fn on_keyboard_capture_failed(user: *mut c_void) {
         "Epic overlay detected. Everyone mod might malfunction somewhat.",
         SystemMessageKind::Error,
     );
+}
+
+unsafe extern "C" fn on_auto_find(action: c_int, _user: *mut c_void) {
+    let Some(client) = CLIENT.get().cloned() else {
+        return;
+    };
+
+    std::thread::spawn(move || {
+        let result = if action == 0 {
+            crate::mcp::auto_find_player(&client)
+        } else {
+            crate::mcp::auto_find_camera(&client)
+        };
+        match result {
+            Ok(_) => {
+                client.add_system_chat("Auto config preset applied.", SystemMessageKind::Success)
+            }
+            Err(error) => client.add_system_chat(
+                &format!("Auto config preset failed: {error:#}"),
+                SystemMessageKind::Error,
+            ),
+        }
+    });
 }
 
 unsafe extern "C" fn on_mcp_enabled(enabled: c_int, _user: *mut c_void) {
