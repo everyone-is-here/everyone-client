@@ -557,8 +557,13 @@ local function inspect_search(request_id)
   refresh_actors()
   local include = inspection_queries(request_id, true)
   local exclude = inspection_queries(request_id, false)
+  local match_limit = everyone.inspection_limit(request_id)
+  if match_limit <= 0 then
+    match_limit = 200
+  end
   local matches = {}
   local seen = {}
+  local truncated = false
   for _, query in ipairs(include) do
     for _, actor in ipairs(state.actors) do
       if actor:IsValid() and actor_matches(actor, query)
@@ -572,13 +577,21 @@ local function inspect_search(request_id)
             summary.child_path_ignored = true
           end
           matches[#matches + 1] = summary
+          if #matches >= match_limit then
+            truncated = true
+            break
+          end
         end
+      end
+      if truncated then
+        break
       end
     end
   end
   return {
     engine = "unreal",
     matches = matches,
+    truncated = truncated,
     limitations = {
       "Unreal search is actor-level only. ChildPath is ignored.",
       "Component hierarchy inspection is unavailable; component queries match actor classes.",
@@ -761,6 +774,32 @@ local function update_camera(pc)
                       local_rotation.w, 0, 0, fov)
 end
 
+local function inspect_list(request_id)
+  refresh_actors()
+  local offset = math.max(0, everyone.inspection_offset(request_id))
+  local limit = everyone.inspection_limit(request_id)
+  if limit <= 0 then
+    limit = 200
+  end
+  local total = #state.actors
+  local last = math.min(total, offset + limit)
+  local objects = {}
+  for index = offset + 1, last do
+    local summary = actor_summary(state.actors[index])
+    if summary ~= nil then
+      objects[#objects + 1] = summary
+    end
+  end
+  return {
+    engine = "unreal",
+    offset = offset,
+    limit = limit,
+    total = total,
+    next_offset = last < total and last or nil,
+    objects = objects,
+  }
+end
+
 local function dump_actors()
   if type(FindAllOf) ~= "function" then
     log("scene dump unavailable: FindAllOf is missing")
@@ -823,6 +862,17 @@ local function poll_events()
           error = tostring(result),
           matches = {},
           limitations = { "Unreal search failed." },
+        }))
+      end
+    elseif kind == 11 then
+      local ok, result = pcall(inspect_list, request_id or 0)
+      if ok then
+        everyone.submit_inspection_result(request_id or 0, json_encode(result))
+      else
+        log("object list error: %s", tostring(result))
+        everyone.submit_inspection_result(request_id or 0, json_encode({
+          error = tostring(result),
+          objects = {},
         }))
       end
     end

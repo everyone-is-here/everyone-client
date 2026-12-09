@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -10,7 +10,7 @@ use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 
 use crate::client::Client;
-use crate::events::{Event, KIND_INSPECT, KIND_SEARCH_OBJECTS};
+use crate::events::{Event, KIND_INSPECT, KIND_LIST_OBJECTS, KIND_SEARCH_OBJECTS};
 use crate::settings::{ObjectSearch, SearchQuery};
 
 const DEFAULT_PORT: u16 = 43961;
@@ -44,6 +44,8 @@ impl Status {
 struct Pending {
     kind: i32,
     search: Option<ObjectSearch>,
+    offset: i32,
+    limit: i32,
     response: Mutex<Option<std::result::Result<String, String>>>,
     ready: Condvar,
 }
@@ -443,32 +445,55 @@ fn initialize_result(params: &Value) -> Value {
         "protocolVersion": requested,
         "capabilities": { "tools": { "listChanged": false } },
         "serverInfo": server_info(),
-        "instructions": "Call create_config first to find the player and write my-config.json. Use inspect and search_objects for follow-up diagnostics."
+        "instructions": "Use find_player for third-person games where the real player is not the default camera; it updates only LocalPlayer and automatically tries to add a stable bone ChildPath such as Neck or Head. Use find_camera when the default camera is wrong; it updates only MainCamera. Choose the parent object with a component or validated tag first, then add ChildPath down to a stable bone or visual child; use object name only as a last resort because name lookup is slowest and most fragile. Objects and components created by the Everyone mod are always filtered out; never use them as player or camera signals."
     })
 }
 
 fn tools() -> Value {
     json!([
         {
-            "name": "create_config",
-            "description": "One-shot setup: inspect the running game, find the local player and camera, validate search queries, write my-config.json through Rai Pal, and reload it. Call this when asked to set up Everyone or save the player configuration.",
+            "name": "find_player",
+            "description": "Find the real third-person player object, prefer a stable bone ChildPath (Neck, then Head, Spine, Chest, Hips), validate the query, and update only LocalPlayer in my-config.json. ChildPath is applied on top of the parent component/tag/name match, not instead of it. Use this when the game defaults to the camera but the real player is a separate object. Pass player to force a specific object path or bone to force a bone path or name.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "player": { "type": "string", "description": "Optional object path from inspect/search to use instead of auto-detection." },
-                    "camera": { "type": "string", "description": "Optional object path from inspect/search to use instead of auto-detection." }
+                    "player": { "type": "string", "description": "Optional object path from inspect/list_objects/search_objects." },
+                    "bone": { "type": "string", "description": "Optional bone path under the player, or bone name such as Neck or Head." }
+                },
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "find_camera",
+            "description": "Find a non-default camera object, validate a search query, and update only MainCamera in my-config.json. Use this when the camera Everyone detects by default is wrong. Pass camera to force a specific inspect/list_objects/search_objects path.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "camera": { "type": "string", "description": "Optional object path from inspect/list_objects/search_objects." }
                 },
                 "additionalProperties": false
             }
         },
         {
             "name": "inspect",
-            "description": "Report a compact summary of the running engine, loaded scenes, actual local player, camera, and current Everyone config.",
+            "description": "Report a compact summary of the running engine, loaded scenes, real player candidates, runtime fallback player, camera, and current Everyone config. The runtime fallback is often the camera; find_player searches for the real player separately. Everyone-created objects and components are filtered out.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         },
         {
+            "name": "list_objects",
+            "description": "Paginated full object inventory with real component type names, hierarchy paths, tags, active state, and transforms. Use offset and limit to page through everything. Prefer component or tag searches when you know what you need; use this to discover those names. Everyone-created objects and components are filtered out.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "offset": { "type": "integer", "minimum": 0 },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 500 }
+                },
+                "additionalProperties": false
+            }
+        },
+        {
             "name": "search_objects",
-            "description": "Run the engine's object search. Accepts a full ObjectSearch or a name/tag/component query.",
+            "description": "Run the engine's object search. Pick the parent with a component or a tag proven unique first; object name is a last resort because name lookup is slow and fragile. ChildPath is always applied on top of the matched parent and is usually beneficial for selecting a head/neck/visual child. Objects and components created by the Everyone mod are always filtered out.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -513,8 +538,10 @@ fn call_tool(params: &Value, client: &Client) -> std::result::Result<Value, (i32
         .unwrap_or_else(|| json!({}));
 
     let result = match name {
-        "create_config" => create_config(client, &arguments),
+        "find_player" => find_player(client, &arguments),
+        "find_camera" => find_camera(client, &arguments),
         "inspect" => inspect(client),
+        "list_objects" => list_objects(client, &arguments),
         "search_objects" => search_objects(client, &arguments),
         "write_config" => write_config(client, &arguments),
         _ => Err(anyhow!("Unknown tool: {name}")),
@@ -531,6 +558,29 @@ fn call_tool(params: &Value, client: &Client) -> std::result::Result<Value, (i32
             "isError": true
         })),
     }
+}
+
+fn list_objects(client: &Client, arguments: &Value) -> Result<Value> {
+    let offset = arguments
+        .get("offset")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        .clamp(0, i64::from(i32::MAX)) as i32;
+    let limit = arguments
+        .get("limit")
+        .and_then(Value::as_i64)
+        .unwrap_or(200)
+        .clamp(1, 500) as i32;
+    let text = request_engine_page(client, KIND_LIST_OBJECTS, None, offset, limit)?;
+    let mut value: Value = serde_json::from_str(&text)
+        .map_err(|error| anyhow!("engine returned invalid JSON: {error}"))?;
+    sanitize_value(&mut value);
+    if let Some(next) = value.get("next_offset").and_then(Value::as_i64)
+        && next <= i64::from(offset)
+    {
+        bail!("engine returned a non-advancing next_offset ({next}) for offset {offset}");
+    }
+    Ok(value)
 }
 
 fn inspect(client: &Client) -> Result<Value> {
@@ -556,15 +606,200 @@ fn inspect(client: &Client) -> Result<Value> {
             "selected_config_id".to_string(),
             serde_json::to_value(crate::settings::selected_config_id())?,
         );
+        let runtime_player = object.remove("player").unwrap_or(Value::Null);
+        object.insert("runtime_player".to_string(), runtime_player);
+    }
+    sanitize_value(&mut result);
+
+    let candidates = find_player_candidates(client, &result).unwrap_or_default();
+    if let Some(object) = result.as_object_mut() {
+        object.insert(
+            "player".to_string(),
+            candidates.first().cloned().unwrap_or(Value::Null),
+        );
+        object.insert(
+            "player_source".to_string(),
+            Value::String(if candidates.is_empty() {
+                "not_found".to_string()
+            } else {
+                "search".to_string()
+            }),
+        );
+        object.insert(
+            "player_candidates".to_string(),
+            Value::Array(candidates.into_iter().take(12).collect()),
+        );
+        object.insert(
+            "search_priority".to_string(),
+            json!([
+                "component",
+                "tag (when validated as unique enough)",
+                "child_path on top of the parent match for a stable head/neck/visual child",
+                "object name (last resort, slow and fragile)"
+            ]),
+        );
     }
     Ok(result)
 }
 
+fn find_player_candidates(client: &Client, inspection: &Value) -> Result<Vec<Value>> {
+    let camera_path = inspection
+        .get("camera")
+        .and_then(|camera| camera.get("path"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let camera_position = inspection
+        .get("camera")
+        .and_then(|camera| camera.get("transform"))
+        .and_then(|transform| transform.get("position"))
+        .cloned();
+
+    let mut candidates = Vec::new();
+    let mut seen = HashSet::new();
+    let queries = [
+        json!({ "tag": "Player" }),
+        json!({ "component": "PlayerController" }),
+        json!({ "component": "CharacterController" }),
+        json!({ "name": "Player" }),
+        json!({ "name": "LocalPlayer" }),
+        json!({ "name": "PlayerRoot" }),
+        json!({ "name": "PlayerCharacter" }),
+    ];
+
+    for query in queries {
+        let Ok(value) = search_objects(client, &query) else {
+            continue;
+        };
+        let Some(matches) = value.get("matches").and_then(Value::as_array) else {
+            continue;
+        };
+        for matched in matches {
+            let Some(path) = matched.get("path").and_then(Value::as_str) else {
+                continue;
+            };
+            if path.is_empty() || path == camera_path || !seen.insert(path.to_string()) {
+                continue;
+            }
+            candidates.push(matched.clone());
+        }
+    }
+
+    candidates.sort_by(|left, right| {
+        player_score(right, &camera_path, camera_position.as_ref()).cmp(&player_score(
+            left,
+            &camera_path,
+            camera_position.as_ref(),
+        ))
+    });
+    Ok(candidates)
+}
+
+fn player_score(candidate: &Value, camera_path: &str, camera_position: Option<&Value>) -> i32 {
+    let path = candidate.get("path").and_then(Value::as_str).unwrap_or("");
+    let name = candidate
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let lower_path = path.to_ascii_lowercase();
+    let mut score = 0;
+
+    if path == camera_path {
+        score -= 1000;
+    }
+    if name == "player" {
+        score += 200;
+    } else if name == "localplayer" {
+        score += 160;
+    } else if name.contains("player") {
+        score += 80;
+    }
+    if candidate
+        .get("active_in_hierarchy")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        score += 20;
+    }
+    score -= path.split('/').count() as i32 * 5;
+
+    for bad in [
+        "userinterface",
+        "/ui",
+        "canvas",
+        "camera",
+        "trigger",
+        "target",
+        "debug",
+        "spawner",
+        "effect",
+        "vfx",
+        "audio",
+        "sound",
+        "marker",
+        "line",
+        "position",
+    ] {
+        if lower_path.contains(bad) {
+            score -= 120;
+        }
+    }
+
+    if let Some(components) = candidate.get("components").and_then(Value::as_array) {
+        for component in components.iter().filter_map(Value::as_str) {
+            let component = component.to_ascii_lowercase();
+            if ["player", "character", "input", "movement", "controller"]
+                .iter()
+                .any(|needle| component.contains(needle))
+            {
+                score += 30;
+            }
+        }
+    }
+
+    if let (Some(camera), Some(candidate_position)) = (
+        camera_position.and_then(Value::as_array),
+        candidate
+            .get("transform")
+            .and_then(|transform| transform.get("position"))
+            .and_then(Value::as_array),
+    ) {
+        let distance = point_distance(camera, candidate_position);
+        if distance < 10.0 {
+            score += 60;
+        } else if distance < 30.0 {
+            score += 20;
+        }
+    }
+
+    score
+}
+
+fn point_distance(left: &[Value], right: &[Value]) -> f32 {
+    let mut sum = 0.0;
+    for index in 0..left.len().min(right.len()).min(3) {
+        if let (Some(left), Some(right)) = (left[index].as_f64(), right[index].as_f64()) {
+            let delta = left - right;
+            sum += delta * delta;
+        }
+    }
+    sum.sqrt() as f32
+}
+
 fn search_objects(client: &Client, arguments: &Value) -> Result<Value> {
     let search = search_from_arguments(arguments)?;
-    let text = request_engine(client, KIND_SEARCH_OBJECTS, Some(search))?;
-    serde_json::from_str::<Value>(&text)
-        .map_err(|error| anyhow!("engine returned invalid JSON: {error}"))
+    validate_search_queries(&search)?;
+    let limit = arguments
+        .get("limit")
+        .and_then(Value::as_i64)
+        .unwrap_or(200)
+        .clamp(1, 500) as i32;
+    let text = request_engine_page(client, KIND_SEARCH_OBJECTS, Some(search), 0, limit)?;
+    let mut value: Value = serde_json::from_str(&text)
+        .map_err(|error| anyhow!("engine returned invalid JSON: {error}"))?;
+    sanitize_value(&mut value);
+    Ok(value)
 }
 
 fn write_config(client: &Client, arguments: &Value) -> Result<Value> {
@@ -581,6 +816,7 @@ fn write_config(client: &Client, arguments: &Value) -> Result<Value> {
         serde_json::to_string_pretty(&config.unwrap_or_else(|| arguments.clone()))?
     };
 
+    validate_config_text(&text)?;
     let settings = client.write_my_config_json(&text)?;
     let applied = match client.use_config(crate::settings::MY_CONFIG_ID) {
         Ok(()) => json!({ "ok": true }),
@@ -594,78 +830,366 @@ fn write_config(client: &Client, arguments: &Value) -> Result<Value> {
     }))
 }
 
-fn create_config(client: &Client, arguments: &Value) -> Result<Value> {
-    let inspection = inspect(client)?;
-    let player = select_object(&inspection, "player", arguments.get("player"))?;
-    let camera = select_object(&inspection, "camera", arguments.get("camera")).ok();
+const BONE_NAMES: [&str; 6] = ["Neck", "Head", "Spine", "Chest", "Hips", "Pelvis"];
 
+fn find_bones_under(client: &Client, player_path: &str, names: &[&str]) -> Result<Vec<Value>> {
+    let prefix = format!("{}/", player_path.trim_end_matches('/'));
+    let mut bones = Vec::new();
+    let mut seen = HashSet::new();
+    for name in names {
+        let Ok(value) = search_objects(client, &json!({ "name": name, "limit": 500 })) else {
+            continue;
+        };
+        let Some(matches) = value.get("matches").and_then(Value::as_array) else {
+            continue;
+        };
+        for matched in matches {
+            let Some(path) = matched.get("path").and_then(Value::as_str) else {
+                continue;
+            };
+            if !path.starts_with(&prefix) || !seen.insert(path.to_string()) {
+                continue;
+            }
+            bones.push(matched.clone());
+        }
+    }
+    Ok(bones)
+}
+
+fn relative_child_path(parent: &str, child: &str) -> Result<String> {
+    let prefix = format!("{}/", parent.trim_end_matches('/'));
+    child
+        .strip_prefix(&prefix)
+        .map(ToString::to_string)
+        .ok_or_else(|| anyhow!("{child} is not under {parent}"))
+}
+
+fn choose_query_with_child(
+    client: &Client,
+    object: &Value,
+    target_path: &str,
+    child_path: &str,
+) -> Result<SearchQuery> {
+    let candidates = query_candidates(object);
+    let mut tried = Vec::new();
+    for mut query in candidates {
+        query.child_path = child_path.to_string();
+        let search = ObjectSearch {
+            include: vec![query.clone()],
+            exclude: Vec::new(),
+        };
+        let text = request_engine(client, KIND_SEARCH_OBJECTS, Some(search))?;
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|error| anyhow!("engine returned invalid search JSON: {error}"))?;
+        let value = {
+            let mut value = value;
+            sanitize_value(&mut value);
+            value
+        };
+        let first_path = value
+            .get("matches")
+            .and_then(Value::as_array)
+            .and_then(|matches| matches.first())
+            .and_then(|matched| matched.get("path"))
+            .and_then(Value::as_str);
+        if first_path == Some(target_path) {
+            return Ok(query);
+        }
+        tried.push(json!({
+            "query": query_value(&query),
+            "first_path": first_path,
+        }));
+    }
+    bail!(
+        "Could not build a query resolving to bone {target_path}. Tried: {}",
+        serde_json::to_string(&tried).unwrap_or_default()
+    )
+}
+
+fn find_player(client: &Client, arguments: &Value) -> Result<Value> {
+    let inspection = inspect(client)?;
+    let requested = arguments.get("player").and_then(Value::as_str);
+    let player = match requested {
+        Some(path) => object_by_path(client, &inspection, path)?,
+        None => inspection
+            .get("player")
+            .filter(|value| !value.is_null())
+            .cloned()
+            .ok_or_else(|| anyhow!("No real player object was found. Open a gameplay scene or pass an explicit player path."))?,
+    };
     let player_path = player
         .get("path")
         .and_then(Value::as_str)
-        .ok_or_else(|| anyhow!("The engine did not report a player object path"))?;
-    let player_query = choose_query(client, player, player_path)?;
-    let camera_query = match &camera {
-        Some(camera) => camera
-            .get("path")
-            .and_then(Value::as_str)
-            .and_then(|path| choose_query(client, camera, path).ok()),
-        None => None,
+        .ok_or_else(|| anyhow!("The player object has no path"))?;
+    let camera_path = inspection
+        .get("camera")
+        .and_then(|camera| camera.get("path"))
+        .and_then(Value::as_str);
+    if requested.is_none() && Some(player_path) == camera_path {
+        bail!(
+            "Only the default camera was found as a player candidate. This tool assumes a third-person game; pass an explicit player path if needed."
+        );
+    }
+
+    let requested_bone = arguments.get("bone").and_then(Value::as_str);
+    let bones = match requested_bone {
+        Some(bone) if bone.contains('/') => vec![json!({
+            "name": bone.rsplit('/').next().unwrap_or(bone),
+            "path": bone,
+        })],
+        Some(bone) => find_bones_under(client, player_path, &[bone])?,
+        None => find_bones_under(client, player_path, &BONE_NAMES)?,
     };
 
-    let mut config = inspection
-        .get("config")
-        .cloned()
-        .ok_or_else(|| anyhow!("The current config is unavailable"))?;
-    if !config.is_object() {
-        config = json!({});
+    let mut bone_error = None;
+    let mut bone_path = None;
+    let mut child_path = None;
+    let mut player_query = None;
+    for bone in &bones {
+        let Some(path) = bone.get("path").and_then(Value::as_str) else {
+            continue;
+        };
+        let Ok(relative) = relative_child_path(player_path, path) else {
+            continue;
+        };
+        match choose_query_with_child(client, &player, path, &relative) {
+            Ok(query) => {
+                bone_path = Some(path.to_string());
+                child_path = Some(relative);
+                player_query = Some(query);
+                break;
+            }
+            Err(error) => bone_error = Some(format!("{error:#}")),
+        }
     }
+
+    if requested_bone.is_some() && player_query.is_none() {
+        bail!(
+            "Could not use the requested bone. {}",
+            bone_error
+                .unwrap_or_else(|| "No matching bone was found under the player.".to_string())
+        );
+    }
+
+    let (player_query, anchor) = match player_query {
+        Some(query) => (query, "bone"),
+        None => (choose_query(client, &player, player_path)?, "root"),
+    };
+    let mut config = current_config(&inspection)?;
     if let Some(object) = config.as_object_mut() {
         object.insert(
             "LocalPlayer".to_string(),
             json!({ "Include": [query_value(&player_query)], "Exclude": [] }),
         );
-        if let Some(camera_query) = &camera_query {
-            object.insert(
-                "MainCamera".to_string(),
-                json!({ "Include": [query_value(camera_query)], "Exclude": [] }),
-            );
-        }
     }
-
     let written = write_config(client, &json!({ "config": config }))?;
     Ok(json!({
-        "created": true,
+        "updated": "LocalPlayer",
+        "anchor": anchor,
+        "player_source": inspection.get("player_source"),
         "player_path": player_path,
         "player": player,
         "player_query": query_value(&player_query),
-        "camera_path": camera.as_ref().and_then(|value| value.get("path")).cloned(),
-        "camera": camera,
-        "camera_query": camera_query.as_ref().map(query_value),
+        "player_query_priority": query_priority(&player_query),
+        "bone_path": bone_path,
+        "child_path": child_path,
+        "bone_candidates": Value::Array(bones.into_iter().take(20).collect()),
+        "bone_error": bone_error,
+        "bone_note": "A ChildPath to a stable bone is usually better than the player root. Prefer Neck over Head; if head height/facing is wrong, change the bone before adding offsets.",
         "written": written,
     }))
 }
 
-fn select_object<'a>(
-    inspection: &'a Value,
-    key: &str,
-    requested: Option<&Value>,
-) -> Result<&'a Value> {
-    if let Some(requested) = requested
-        .and_then(Value::as_str)
-        .filter(|value| !value.is_empty())
-    {
-        if let Some(object) = inspection.get(key)
-            && object.get("path").and_then(Value::as_str) == Some(requested)
-        {
-            return Ok(object);
-        }
-        bail!("The requested {key} path {requested} was not the one reported by inspect");
-    }
+fn find_camera(client: &Client, arguments: &Value) -> Result<Value> {
+    let inspection = inspect(client)?;
+    let default_camera = inspection.get("camera").cloned().unwrap_or(Value::Null);
+    let default_path = default_camera.get("path").and_then(Value::as_str);
+    let requested = arguments.get("camera").and_then(Value::as_str);
 
-    inspection
-        .get(key)
-        .filter(|value| !value.is_null())
-        .ok_or_else(|| anyhow!("No {key} object was found. Open a save/gameplay scene and retry."))
+    let (camera, candidates) = match requested {
+        Some(path) => (object_by_path(client, &inspection, path)?, Vec::new()),
+        None => {
+            let candidates = find_camera_candidates(client, &inspection)?;
+            let Some(candidate) = candidates.first().cloned() else {
+                bail!(
+                    "No non-default camera was found. Pass an explicit camera path from inspect/list_objects/search_objects."
+                );
+            };
+            (candidate, candidates)
+        }
+    };
+
+    let camera_path = camera
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow!("The camera object has no path"))?;
+    if requested.is_none() && Some(camera_path) == default_path {
+        bail!(
+            "The selected camera is the current default. Pass an explicit camera path if that is really the intended camera."
+        );
+    }
+    let camera_query = choose_query(client, &camera, camera_path)?;
+    let mut config = current_config(&inspection)?;
+    if let Some(object) = config.as_object_mut() {
+        object.insert(
+            "MainCamera".to_string(),
+            json!({ "Include": [query_value(&camera_query)], "Exclude": [] }),
+        );
+    }
+    let written = write_config(client, &json!({ "config": config }))?;
+    Ok(json!({
+        "updated": "MainCamera",
+        "default_camera_path": default_path,
+        "camera_path": camera_path,
+        "camera": camera,
+        "camera_query": query_value(&camera_query),
+        "camera_query_priority": query_priority(&camera_query),
+        "camera_candidates": Value::Array(candidates.into_iter().take(12).collect()),
+        "written": written,
+    }))
+}
+
+fn current_config(inspection: &Value) -> Result<Value> {
+    let config = inspection
+        .get("config")
+        .cloned()
+        .ok_or_else(|| anyhow!("The current config is unavailable"))?;
+    Ok(if config.is_object() {
+        config
+    } else {
+        json!({})
+    })
+}
+
+fn object_by_path(client: &Client, inspection: &Value, path: &str) -> Result<Value> {
+    for key in ["player", "runtime_player", "camera"] {
+        if let Some(object) = inspection.get(key)
+            && object.get("path").and_then(Value::as_str) == Some(path)
+        {
+            return Ok(object.clone());
+        }
+    }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if name.is_empty() {
+        bail!("Invalid object path {path}");
+    }
+    let value = search_objects(client, &json!({ "name": name, "limit": 500 }))?;
+    value
+        .get("matches")
+        .and_then(Value::as_array)
+        .and_then(|matches| {
+            matches
+                .iter()
+                .find(|matched| matched.get("path").and_then(Value::as_str) == Some(path))
+                .cloned()
+        })
+        .ok_or_else(|| anyhow!("Object path {path} was not found"))
+}
+
+fn find_camera_candidates(client: &Client, inspection: &Value) -> Result<Vec<Value>> {
+    let default_path = inspection
+        .get("camera")
+        .and_then(|camera| camera.get("path"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let mut candidates = Vec::new();
+    let mut seen = HashSet::new();
+    for query in [
+        json!({ "component": "UnityEngine.Camera" }),
+        json!({ "component": "Camera" }),
+        json!({ "tag": "MainCamera" }),
+        json!({ "name": "Camera", "limit": 500 }),
+    ] {
+        let Ok(value) = search_objects(client, &query) else {
+            continue;
+        };
+        let Some(matches) = value.get("matches").and_then(Value::as_array) else {
+            continue;
+        };
+        for matched in matches {
+            let Some(path) = matched.get("path").and_then(Value::as_str) else {
+                continue;
+            };
+            if path.is_empty() || path == default_path || !seen.insert(path.to_string()) {
+                continue;
+            }
+            if camera_score(matched) < 0 {
+                continue;
+            }
+            candidates.push(matched.clone());
+        }
+    }
+    candidates.sort_by_key(|candidate| std::cmp::Reverse(camera_score(candidate)));
+    Ok(candidates)
+}
+
+fn camera_score(camera: &Value) -> i32 {
+    let path = camera
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let name = camera
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let tag = camera.get("tag").and_then(Value::as_str).unwrap_or("");
+    let mut score = 0;
+    if tag.eq_ignore_ascii_case("MainCamera") {
+        score += 40;
+    }
+    if camera
+        .get("components")
+        .and_then(Value::as_array)
+        .is_some_and(|components| {
+            components
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|component| {
+                    let name = component.rsplit('.').next().unwrap_or(component);
+                    name == "Camera"
+                })
+        })
+    {
+        score += 50;
+    }
+    if camera
+        .get("active_in_hierarchy")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        score += 20;
+    }
+    score -= path.split('/').count() as i32 * 3;
+    if [
+        "debug",
+        "flying",
+        "preview",
+        "reflection",
+        "photo",
+        "minimap",
+        "ui",
+    ]
+    .iter()
+    .any(|needle| path.contains(needle) || name.contains(needle))
+    {
+        score -= 200;
+    }
+    if [
+        "main",
+        "player",
+        "gameplay",
+        "follow",
+        "cinematic",
+        "camera_rig",
+    ]
+    .iter()
+    .any(|needle| path.contains(needle) || name.contains(needle))
+    {
+        score += 20;
+    }
+    score
 }
 
 fn choose_query(client: &Client, object: &Value, target_path: &str) -> Result<SearchQuery> {
@@ -683,6 +1207,11 @@ fn choose_query(client: &Client, object: &Value, target_path: &str) -> Result<Se
         let text = request_engine(client, KIND_SEARCH_OBJECTS, Some(search))?;
         let value: Value = serde_json::from_str(&text)
             .map_err(|error| anyhow!("engine returned invalid search JSON: {error}"))?;
+        let value = {
+            let mut value = value;
+            sanitize_value(&mut value);
+            value
+        };
         let first_path = value
             .get("matches")
             .and_then(Value::as_array)
@@ -742,13 +1271,13 @@ fn query_candidates(object: &Value) -> Vec<SearchQuery> {
     let mut candidates = Vec::new();
     push_candidate(&mut candidates, &tag, "", "");
     push_candidate(&mut candidates, &tag, "", &name);
-    push_candidate(&mut candidates, "", "", &name);
     for component in &components {
-        push_candidate(&mut candidates, &tag, component, &name);
-        push_candidate(&mut candidates, &tag, component, "");
-        push_candidate(&mut candidates, "", component, &name);
         push_candidate(&mut candidates, "", component, "");
+        push_candidate(&mut candidates, "", component, &name);
+        push_candidate(&mut candidates, &tag, component, "");
+        push_candidate(&mut candidates, &tag, component, &name);
     }
+    push_candidate(&mut candidates, "", "", &name);
 
     if let Some(path) = object.get("path").and_then(Value::as_str) {
         let parts = path
@@ -805,8 +1334,106 @@ fn push_candidate(
     });
 }
 
+fn is_everyone_component(component: &str) -> bool {
+    component.starts_with("EveryoneClient") || component.starts_with("Everyone.")
+}
+
+fn validate_search_queries(search: &ObjectSearch) -> Result<()> {
+    for query in search.include.iter().chain(search.exclude.iter()) {
+        if is_everyone_component(&query.component) {
+            bail!(
+                "Everyone-created components are ignored. Use a component from the base game or a validated tag instead."
+            );
+        }
+    }
+    Ok(())
+}
+
+fn validate_config_text(text: &str) -> Result<()> {
+    let settings: crate::settings::Settings = serde_json::from_str(text)?;
+    for (name, search) in [
+        ("LocalPlayer", &settings.local_player),
+        ("MainCamera", &settings.main_camera),
+        ("Origin", &settings.origin),
+    ] {
+        for query in search.include.iter().chain(search.exclude.iter()) {
+            if is_everyone_component(&query.component) {
+                bail!(
+                    "{name} must not use Everyone-created component {}. Choose a component from the base game or a validated tag.",
+                    query.component
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_everyone_object(value: &Value) -> bool {
+    let name = value.get("name").and_then(Value::as_str).unwrap_or("");
+    let path = value.get("path").and_then(Value::as_str).unwrap_or("");
+    if matches!(name, "NetworkManager" | "UniverseLibBehaviour")
+        || name.starts_with("RemotePlayer$")
+        || name.starts_with("EveryoneNote")
+        || name.starts_with("EveryoneCollectible")
+    {
+        return true;
+    }
+    if [
+        "/NetworkManager",
+        "/UniverseLibBehaviour",
+        "/RemotePlayer$",
+        "/PlayerScaleWrapper_",
+        "/PlayerModel_",
+        "/EveryoneNote",
+        "/NoteDot",
+        "/EveryoneCollectible",
+    ]
+    .iter()
+    .any(|marker| path.contains(marker))
+    {
+        return true;
+    }
+
+    value
+        .get("components")
+        .and_then(Value::as_array)
+        .is_some_and(|components| {
+            components
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|component| {
+                    is_everyone_component(component)
+                        && !component.starts_with("EveryoneClient.Players.LocalPlayer")
+                })
+        })
+}
+
+fn sanitize_value(value: &mut Value) {
+    match value {
+        Value::Array(items) => {
+            items.retain(|item| !is_everyone_object(item));
+            for item in items.iter_mut() {
+                sanitize_value(item);
+            }
+        }
+        Value::Object(object) => {
+            if let Some(components) = object.get_mut("components").and_then(Value::as_array_mut) {
+                components.retain(|component| {
+                    component
+                        .as_str()
+                        .is_none_or(|component| !is_everyone_component(component))
+                });
+            }
+            for child in object.values_mut() {
+                sanitize_value(child);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn ignored_component(component: &str) -> bool {
-    if component.starts_with("EveryoneClient") {
+    if is_everyone_component(component) {
         return true;
     }
     let name = component.rsplit('.').next().unwrap_or(component);
@@ -832,6 +1459,23 @@ fn query_value(query: &SearchQuery) -> Value {
         "ObjectName": query.object_name,
         "ChildPath": query.child_path,
     })
+}
+
+fn query_priority(query: &SearchQuery) -> String {
+    let base = if !query.component.is_empty() && !query.tag.is_empty() {
+        "component+tag"
+    } else if !query.component.is_empty() {
+        "component"
+    } else if !query.tag.is_empty() {
+        "tag"
+    } else {
+        "name (last resort)"
+    };
+    if query.child_path.is_empty() {
+        base.to_string()
+    } else {
+        format!("{base}+child_path")
+    }
 }
 
 fn search_from_arguments(arguments: &Value) -> Result<ObjectSearch> {
@@ -900,11 +1544,23 @@ fn pretty(value: &Value) -> String {
 }
 
 fn request_engine(client: &Client, kind: i32, search: Option<ObjectSearch>) -> Result<String> {
+    request_engine_page(client, kind, search, 0, 0)
+}
+
+fn request_engine_page(
+    client: &Client,
+    kind: i32,
+    search: Option<ObjectSearch>,
+    offset: i32,
+    limit: i32,
+) -> Result<String> {
     let registry = registry();
     let id = registry.next_id.fetch_add(1, Ordering::Relaxed);
     let pending = Arc::new(Pending {
         kind,
         search,
+        offset,
+        limit,
         response: Mutex::new(None),
         ready: Condvar::new(),
     });
@@ -1009,6 +1665,23 @@ pub fn query(id: i32, include: i32, index: i32) -> Option<SearchQuery> {
     queries.get(index.max(0) as usize).cloned()
 }
 
+pub fn page_offset(id: i32) -> i32 {
+    pending_by_id(id).map_or(0, |pending| pending.offset)
+}
+
+pub fn page_limit(id: i32) -> i32 {
+    pending_by_id(id).map_or(0, |pending| pending.limit)
+}
+
+fn pending_by_id(id: i32) -> Option<Arc<Pending>> {
+    registry()
+        .pending
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&id)
+        .cloned()
+}
+
 pub fn status() -> Status {
     status_lock().clone()
 }
@@ -1071,5 +1744,111 @@ mod tests {
                 .iter()
                 .any(|query| { query.component.contains("EveryoneClient") })
         );
+    }
+
+    #[test]
+    fn scores_the_real_player_root_above_camera_and_child_helpers() {
+        let camera_path = "Logic/CameraSystem/CameraRig/Camera";
+        let camera = json!({
+            "name": "Camera",
+            "path": camera_path,
+            "active_in_hierarchy": true,
+            "transform": { "position": [121.9, 39.5, -127.5] }
+        });
+        let player = json!({
+            "name": "Player",
+            "path": "Base/Player",
+            "active_in_hierarchy": true,
+            "transform": { "position": [119.2, 38.3, -125.9] }
+        });
+        let helper = json!({
+            "name": "PlayerRightArmTarget",
+            "path": "Base/Player/Interaction/PlayerLookAtTarget/PlayerRightArmTarget",
+            "active_in_hierarchy": true,
+            "transform": { "position": [120.0, 38.3, -126.0] }
+        });
+
+        let camera_score = player_score(
+            &camera,
+            camera_path,
+            camera.get("transform").and_then(|v| v.get("position")),
+        );
+        let player_score_value = player_score(
+            &player,
+            camera_path,
+            camera.get("transform").and_then(|v| v.get("position")),
+        );
+        let helper_score = player_score(
+            &helper,
+            camera_path,
+            camera.get("transform").and_then(|v| v.get("position")),
+        );
+
+        assert!(player_score_value > camera_score);
+        assert!(player_score_value > helper_score);
+    }
+
+    #[test]
+    fn filters_everyone_objects_and_components() {
+        let mut value = json!([
+            {
+                "name": "Camera",
+                "path": "Logic/Camera",
+                "components": ["UnityEngine.Camera", "EveryoneClient.Players.LocalPlayer"]
+            },
+            {
+                "name": "Pet",
+                "path": "Base/Player/Pet",
+                "components": ["EveryoneClient.Players.Pet"]
+            },
+            {
+                "name": "NetworkManager",
+                "path": "DontDestroyOnLoad/NetworkManager",
+                "components": []
+            }
+        ]);
+
+        sanitize_value(&mut value);
+        let items = value.as_array().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["name"], "Camera");
+        assert_eq!(items[0]["components"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rejects_everyone_components_in_queries_and_configs() {
+        let search = ObjectSearch {
+            include: vec![SearchQuery {
+                component: "EveryoneClient.Players.LocalPlayer".to_string(),
+                ..SearchQuery::default()
+            }],
+            exclude: Vec::new(),
+        };
+        assert!(validate_search_queries(&search).is_err());
+
+        let text = r#"{
+            "LocalPlayer": {
+                "Include": [{
+                    "Component": "EveryoneClient.Players.LocalPlayer"
+                }]
+            }
+        }"#;
+        assert!(validate_config_text(text).is_err());
+    }
+
+    #[test]
+    fn child_path_is_additional_to_parent_query() {
+        let query = SearchQuery {
+            component: "CharacterController".to_string(),
+            tag: String::new(),
+            object_name: "Player".to_string(),
+            child_path: "AnimationParent/Neck".to_string(),
+        };
+        assert_eq!(query_priority(&query), "component+child_path");
+        assert_eq!(
+            relative_child_path("Base/Player", "Base/Player/AnimationParent/Neck").unwrap(),
+            "AnimationParent/Neck"
+        );
+        assert!(relative_child_path("Base/Player", "Base/Other/Neck").is_err());
     }
 }

@@ -29,6 +29,9 @@ public static class MessageHandler
       case EveryoneNative.KindSearchObjects:
         EveryoneNative.SubmitInspectionResult(nativeEvent.RequestId, Inspector.Search(nativeEvent.RequestId));
         break;
+      case EveryoneNative.KindListObjects:
+        EveryoneNative.SubmitInspectionResult(nativeEvent.RequestId, Inspector.List(nativeEvent.RequestId));
+        break;
       case EveryoneNative.KindSettingsReloaded:
         GameSettingsManager.Load();
         break;

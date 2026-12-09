@@ -148,6 +148,9 @@ public static class Inspector
         var include = EveryoneNative.GetInspectionQueries(id, true);
         var exclude = EveryoneNative.GetInspectionQueries(id, false);
         var objects = AllObjects();
+        var matchLimit = EveryoneNative.GetInspectionLimit(id);
+        if (matchLimit <= 0) matchLimit = MaxSearchMatches;
+        matchLimit = Math.Max(1, Math.Min(matchLimit, 500));
         var seen = new HashSet<int>();
         var results = new List<string>();
         var truncated = false;
@@ -174,7 +177,7 @@ public static class Inspector
                 }
 
                 if (!seen.Add(resolved.GetInstanceID())) continue;
-                if (results.Count >= MaxSearchMatches)
+                if (results.Count >= matchLimit)
                 {
                     truncated = true;
                     break;
@@ -197,6 +200,44 @@ public static class Inspector
         builder.Append(",\"limitations\":[");
         builder.Append("\"Search scans every loaded scene, DontDestroyOnLoad, and inactive objects.\"");
         builder.Append(",\"ChildPath is resolved with Transform.Find and falls back to the matched object when missing.\"");
+        builder.Append("]}");
+        return builder.ToString();
+    }
+
+    public static string List(int id)
+    {
+        try
+        {
+            return ListCore(id);
+        }
+        catch (Exception exception)
+        {
+            return Error(exception);
+        }
+    }
+
+    private static string ListCore(int id)
+    {
+        var objects = AllObjects();
+        var offset = Math.Max(0, EveryoneNative.GetInspectionOffset(id));
+        var limit = EveryoneNative.GetInspectionLimit(id);
+        if (limit <= 0) limit = 200;
+        var end = Math.Min(objects.Count, offset + limit);
+
+        var builder = new StringBuilder();
+        builder.Append("{\"engine\":\"unity\"");
+        builder.Append(",\"offset\":").Append(offset);
+        builder.Append(",\"limit\":").Append(limit);
+        builder.Append(",\"total\":").Append(objects.Count);
+        builder.Append(",\"next_offset\":");
+        if (end < objects.Count) builder.Append(end);
+        else builder.Append("null");
+        builder.Append(",\"objects\":[");
+        for (var index = offset; index < end; index++)
+        {
+            if (index > offset) builder.Append(',');
+            builder.Append(Describe(objects[index], null, string.Empty, false, false, null));
+        }
         builder.Append("]}");
         return builder.ToString();
     }
@@ -327,7 +368,7 @@ public static class Inspector
             foreach (var value in gameObject.GetComponents<Component>())
             {
                 if (value == null) continue;
-                var type = value.GetType();
+                var type = value.GetActualType() ?? value.GetType();
                 if (string.Equals(type.FullName, component, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(type.Name, component, StringComparison.OrdinalIgnoreCase))
                 {
@@ -450,7 +491,8 @@ public static class Inspector
                 if (component == null) continue;
                 if (!first) builder.Append(',');
                 first = false;
-                builder.Append('"').Append(Escape(component.GetType().FullName ?? component.GetType().Name)).Append('"');
+                var type = component.GetActualType() ?? component.GetType();
+                builder.Append('"').Append(Escape(type.FullName ?? type.Name)).Append('"');
             }
         }
         catch (Exception exception)
@@ -511,7 +553,8 @@ public static class Inspector
                 if (component == null) continue;
                 if (!first) builder.Append(", ");
                 first = false;
-                builder.Append(component.GetType().Name);
+                var type = component.GetActualType() ?? component.GetType();
+                builder.Append(type.Name);
             }
         }
         catch (Exception exception)

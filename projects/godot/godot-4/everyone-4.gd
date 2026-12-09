@@ -29,6 +29,7 @@ enum EventKind {
 	SCENE_DUMP = 7,
 	INSPECT = 9,
 	SEARCH_OBJECTS = 10,
+	LIST_OBJECTS = 11,
 }
 
 var _client: Object = null
@@ -177,6 +178,8 @@ func _handle_event(event: Dictionary) -> void:
 			_handle_inspect(int(event.get("request_id", 0)))
 		EventKind.SEARCH_OBJECTS:
 			_handle_inspection_search(int(event.get("request_id", 0)))
+		EventKind.LIST_OBJECTS:
+			_handle_inspection_list(int(event.get("request_id", 0)))
 		_:
 			pass
 
@@ -185,6 +188,29 @@ func _handle_inspect(request_id: int) -> void:
 
 func _handle_inspection_search(request_id: int) -> void:
 	_client.submit_inspection_result(request_id, JSON.stringify(_inspect_search(request_id)))
+
+func _handle_inspection_list(request_id: int) -> void:
+	_client.submit_inspection_result(request_id, JSON.stringify(_inspect_list(request_id)))
+
+func _inspect_list(request_id: int) -> Dictionary:
+	var all := []
+	_collect_nodes(get_tree().root, all)
+	var offset: int = max(0, _client.inspection_offset(request_id))
+	var limit: int = _client.inspection_limit(request_id)
+	if limit <= 0:
+		limit = 200
+	var end: int = min(all.size(), offset + limit)
+	var objects := []
+	for index in range(offset, end):
+		objects.append(_inspect_summary(all[index]))
+	return {
+		"engine": "godot",
+		"offset": offset,
+		"limit": limit,
+		"total": all.size(),
+		"next_offset": end if end < all.size() else null,
+		"objects": objects,
+	}
 
 func _inspect_game() -> Dictionary:
 	_inspect_budget = 8000
@@ -297,8 +323,12 @@ func _quat_array(value: Quaternion) -> Array:
 func _inspect_search(request_id: int) -> Dictionary:
 	var include := _inspection_queries(request_id, true)
 	var exclude := _inspection_queries(request_id, false)
+	var match_limit: int = _client.inspection_limit(request_id)
+	if match_limit <= 0:
+		match_limit = 200
 	var matches := []
 	var seen := {}
+	var truncated := false
 	for query in include:
 		for node in _candidates(query):
 			if not _node_matches(node, query) or _node_excluded(node, exclude):
@@ -325,7 +355,12 @@ func _inspect_search(request_id: int) -> Dictionary:
 				entry["child_path_resolved"] = child_path_resolved
 				entry["child_path_missing"] = child_path_missing
 			matches.append(entry)
-	return {"engine": "godot", "matches": matches, "limitations": []}
+			if matches.size() >= match_limit:
+				truncated = true
+				break
+		if truncated:
+			break
+	return {"engine": "godot", "matches": matches, "truncated": truncated, "limitations": []}
 
 func _inspection_queries(request_id: int, include: bool) -> Array:
 	var result := []

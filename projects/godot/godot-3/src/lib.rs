@@ -811,8 +811,10 @@ const METHOD_SUBMIT_SCENE_DUMP: usize = 16;
 const METHOD_INSPECTION_QUERY_COUNT: usize = 17;
 const METHOD_INSPECTION_QUERY: usize = 18;
 const METHOD_SUBMIT_INSPECTION_RESULT: usize = 19;
+const METHOD_INSPECTION_OFFSET: usize = 20;
+const METHOD_INSPECTION_LIMIT: usize = 21;
 
-const METHODS: [&str; 20] = [
+const METHODS: [&str; 22] = [
     "start",
     "stop",
     "set_engine_space",
@@ -833,6 +835,8 @@ const METHODS: [&str; 20] = [
     "inspection_query_count",
     "inspection_query",
     "submit_inspection_result",
+    "inspection_offset",
+    "inspection_limit",
 ];
 
 extern "C" fn create_instance(_instance: *mut c_void, _method_data: *mut c_void) -> *mut c_void {
@@ -1011,6 +1015,16 @@ unsafe extern "C" fn method_invoke(
                     read_int(arg(0)) as i32,
                     &read_string(arg(1)),
                 );
+            }
+            METHOD_INSPECTION_OFFSET => {
+                ret = make_int(i64::from(everyone_library::inspection_offset(
+                    read_int(arg(0)) as i32,
+                )));
+            }
+            METHOD_INSPECTION_LIMIT => {
+                ret = make_int(i64::from(everyone_library::inspection_limit(
+                    read_int(arg(0)) as i32,
+                )));
             }
             METHOD_UNITS_PER_METER => {
                 if let Some(client) = &instance.client {

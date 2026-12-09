@@ -14,6 +14,7 @@ namespace EveryoneClient.Native
         public const int KindSettingsReloaded = 8;
         public const int KindInspect = 9;
         public const int KindSearchObjects = 10;
+        public const int KindListObjects = 11;
 
         public const int SearchLocalPlayer = 0;
         public const int SearchMainCamera = 1;
@@ -118,6 +119,7 @@ namespace EveryoneClient.Native
         private delegate int ObjectSearchQueryDelegate(int kind, int include, int index, IntPtr outQuery);
         private delegate int InspectionQueryCountDelegate(int id, int include);
         private delegate int InspectionQueryDelegate(int id, int include, int index, IntPtr outQuery);
+        private delegate int InspectionPageDelegate(int id);
         private delegate void SubmitInspectionResultDelegate(int id, IntPtr json);
         private delegate int RenderingSettingsDelegate(IntPtr outSettings);
         private delegate float UnitsPerMeterDelegate();
@@ -160,6 +162,8 @@ namespace EveryoneClient.Native
         private static ObjectSearchQueryDelegate _objectSearchQuery;
         private static InspectionQueryCountDelegate _inspectionQueryCount;
         private static InspectionQueryDelegate _inspectionQuery;
+        private static InspectionPageDelegate _inspectionOffset;
+        private static InspectionPageDelegate _inspectionLimit;
         private static SubmitInspectionResultDelegate _submitInspectionResult;
         private static RenderingSettingsDelegate _renderingSettings;
         private static UnitsPerMeterDelegate _unitsPerMeter;
@@ -200,6 +204,8 @@ namespace EveryoneClient.Native
             _objectSearchQuery = GetExport<ObjectSearchQueryDelegate>("everyone_library_object_search_query");
             _inspectionQueryCount = GetExport<InspectionQueryCountDelegate>("everyone_library_inspection_query_count");
             _inspectionQuery = GetExport<InspectionQueryDelegate>("everyone_library_inspection_query");
+            _inspectionOffset = GetExport<InspectionPageDelegate>("everyone_library_inspection_offset");
+            _inspectionLimit = GetExport<InspectionPageDelegate>("everyone_library_inspection_limit");
             _submitInspectionResult = GetExport<SubmitInspectionResultDelegate>("everyone_library_submit_inspection_result");
             _renderingSettings = GetExport<RenderingSettingsDelegate>("everyone_library_rendering_settings");
             _unitsPerMeter = GetExport<UnitsPerMeterDelegate>("everyone_library_units_per_meter");
@@ -523,6 +529,16 @@ namespace EveryoneClient.Native
             }
 
             return result;
+        }
+
+        public static int GetInspectionOffset(int id)
+        {
+            return _inspectionOffset?.Invoke(id) ?? 0;
+        }
+
+        public static int GetInspectionLimit(int id)
+        {
+            return _inspectionLimit?.Invoke(id) ?? 0;
         }
 
         public static void SubmitInspectionResult(int id, string json)

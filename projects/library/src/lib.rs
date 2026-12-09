@@ -28,7 +28,7 @@ pub use client::{Client, OriginTransform, PetRender, Status, SystemMessageKind};
 pub use config::Config;
 pub use events::{
     Event, EventQueue, KIND_COLLECTIBLE_NEARBY, KIND_CONNECTED, KIND_DISCONNECTED, KIND_INSPECT,
-    KIND_NOTE, KIND_PLAYER_JOIN, KIND_PLAYER_UPDATE, KIND_SEARCH_OBJECTS,
+    KIND_LIST_OBJECTS, KIND_NOTE, KIND_PLAYER_JOIN, KIND_PLAYER_UPDATE, KIND_SEARCH_OBJECTS,
 };
 pub use local::{LocalState, origin_id};
 
@@ -53,6 +53,14 @@ pub fn inspection_query(
 
 pub fn submit_inspection_result(id: i32, text: &str) {
     mcp::submit_result(id, text);
+}
+
+pub fn inspection_offset(id: i32) -> i32 {
+    mcp::page_offset(id)
+}
+
+pub fn inspection_limit(id: i32) -> i32 {
+    mcp::page_limit(id)
 }
 
 // Re-exported so engine bindings can build the local-state types without
@@ -465,6 +473,16 @@ pub extern "C" fn everyone_library_object_search_query(
         1
     }))
     .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn everyone_library_inspection_offset(id: i32) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| mcp::page_offset(id))).unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn everyone_library_inspection_limit(id: i32) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| mcp::page_limit(id))).unwrap_or(0)
 }
 
 #[unsafe(no_mangle)]

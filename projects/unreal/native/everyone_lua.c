@@ -25,6 +25,7 @@ typedef int32_t (*ObjectSearchQueryFn)(int32_t, int32_t, int32_t, void *);
 typedef int32_t (*InspectionQueryCountFn)(int32_t, int32_t);
 typedef int32_t (*InspectionQueryFn)(int32_t, int32_t, int32_t, void *);
 typedef void (*SubmitInspectionResultFn)(int32_t, const char *);
+typedef int32_t (*InspectionPageFn)(int32_t);
 typedef int32_t (*PollEventFn)(void *);
 typedef void (*SubmitSceneDumpFn)(const char *, int32_t);
 
@@ -68,6 +69,8 @@ static ObjectSearchQueryFn g_object_search_query;
 static InspectionQueryCountFn g_inspection_query_count;
 static InspectionQueryFn g_inspection_query;
 static SubmitInspectionResultFn g_submit_inspection_result;
+static InspectionPageFn g_inspection_offset;
+static InspectionPageFn g_inspection_limit;
 static PollEventFn g_poll_event;
 static SubmitSceneDumpFn g_submit_scene_dump;
 
@@ -140,6 +143,8 @@ static int l_ping(lua_State *L) {
       "everyone_library_inspection_query_count",
       "everyone_library_inspection_query",
       "everyone_library_submit_inspection_result",
+      "everyone_library_inspection_offset",
+      "everyone_library_inspection_limit",
   };
   for (size_t index = 0;
        index < sizeof(kRequiredExports) / sizeof(kRequiredExports[0]);
@@ -394,6 +399,26 @@ static int l_inspection_query(lua_State *L) {
   return 1;
 }
 
+static int l_inspection_offset(lua_State *L) {
+  if (g_inspection_offset == NULL) {
+    g_inspection_offset =
+        (InspectionPageFn)(void *)resolve(L, "everyone_library_inspection_offset");
+  }
+  lua_pushinteger(
+      L, (lua_Integer)g_inspection_offset((int32_t)luaL_checkinteger(L, 1)));
+  return 1;
+}
+
+static int l_inspection_limit(lua_State *L) {
+  if (g_inspection_limit == NULL) {
+    g_inspection_limit =
+        (InspectionPageFn)(void *)resolve(L, "everyone_library_inspection_limit");
+  }
+  lua_pushinteger(
+      L, (lua_Integer)g_inspection_limit((int32_t)luaL_checkinteger(L, 1)));
+  return 1;
+}
+
 static int l_submit_inspection_result(lua_State *L) {
   if (g_submit_inspection_result == NULL) {
     g_submit_inspection_result = (SubmitInspectionResultFn)(void *)resolve(
@@ -433,6 +458,8 @@ static const luaL_Reg kFunctions[] = {
     {"inspection_query_count", l_inspection_query_count},
     {"inspection_query", l_inspection_query},
     {"submit_inspection_result", l_submit_inspection_result},
+    {"inspection_offset", l_inspection_offset},
+    {"inspection_limit", l_inspection_limit},
     {"poll_event", l_poll_event},
     {"submit_scene_dump", l_submit_scene_dump},
     {NULL, NULL},

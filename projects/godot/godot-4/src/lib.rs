@@ -366,6 +366,16 @@ impl EveryoneClient {
     }
 
     #[func]
+    fn inspection_offset(&self, id: i32) -> i32 {
+        everyone_library::inspection_offset(id)
+    }
+
+    #[func]
+    fn inspection_limit(&self, id: i32) -> i32 {
+        everyone_library::inspection_limit(id)
+    }
+
+    #[func]
     fn submit_inspection_result(&self, id: i32, json: GString) {
         everyone_library::submit_inspection_result(id, &json.to_string());
     }
