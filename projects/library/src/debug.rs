@@ -107,6 +107,7 @@ struct Sample {
     rotation: Quaternion,
     origin: i32,
     scene: i32,
+    base_scale: f32,
     scale_signs: [bool; 3],
 }
 
@@ -261,6 +262,7 @@ pub(crate) fn advance(client: &Client) {
         }
 
         let sample = player.current;
+        let position = rescale_position(client, sample.position, sample.base_scale);
         let was_present = client
             .players
             .lock()
@@ -268,7 +270,7 @@ pub(crate) fn advance(client: &Client) {
             .contains_key(&player.id);
         client.set_player(
             player.id,
-            sample.position,
+            position,
             sample.rotation,
             sample.origin,
             Bool3 {
@@ -284,15 +286,16 @@ pub(crate) fn advance(client: &Client) {
         {
             player.last_origin = sample.origin;
             player.last_scale_signs = sample.scale_signs;
-            push_placement(client, player.id, sample);
+            push_placement(client, player.id, position, sample);
         }
     }
 }
 
 fn spawn(client: &Client, name: &str, id: i32, sample: Sample) {
+    let position = rescale_position(client, sample.position, sample.base_scale);
     client.set_player(
         id,
-        sample.position,
+        position,
         sample.rotation,
         sample.origin,
         Bool3 {
@@ -302,10 +305,10 @@ fn spawn(client: &Client, name: &str, id: i32, sample: Sample) {
         },
     );
     client.set_player_info(id, name.to_string(), 0, Vec::new());
-    push_placement(client, id, sample);
+    push_placement(client, id, position, sample);
 }
 
-fn push_placement(client: &Client, id: i32, sample: Sample) {
+fn push_placement(client: &Client, id: i32, position: Vector3, sample: Sample) {
     client.events.push(Event::player_update(
         id,
         sample.scene,
@@ -316,7 +319,7 @@ fn push_placement(client: &Client, id: i32, sample: Sample) {
             y: sample.scale_signs[1],
             z: sample.scale_signs[2],
         },
-        sample.position,
+        position,
         sample.rotation,
     ));
 }
@@ -328,7 +331,17 @@ fn local_sample(client: &Client) -> Sample {
         rotation: client.local.rotation(),
         origin: client.local.origin(),
         scene: client.local.scene(),
+        base_scale: client.local.base_scale(),
         scale_signs: [signs.x, signs.y, signs.z],
+    }
+}
+
+fn rescale_position(client: &Client, position: Vector3, source_scale: f32) -> Vector3 {
+    let factor = source_scale / client.local.base_scale();
+    Vector3 {
+        x: position.x * factor,
+        y: position.y * factor,
+        z: position.z * factor,
     }
 }
 
