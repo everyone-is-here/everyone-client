@@ -65,6 +65,8 @@ public static class ObjectFinder
 
         foreach (var query in exclude)
         {
+            if (query == null) continue;
+
             if (MatchesTag(gameObject, query.Tag) ||
                 MatchesObjectName(gameObject, query.ObjectName) ||
                 MatchesComponent(gameObject, query.Component))
@@ -78,7 +80,11 @@ public static class ObjectFinder
 
     private static bool MatchesComponent(GameObject gameObject, string componentName)
     {
-        return !componentName.IsNullOrWhiteSpace() && gameObject.GetComponent(componentName) != null;
+        if (componentName.IsNullOrWhiteSpace()) return false;
+
+        // GetComponent(string) is span-marshalled (and broken) on Unity 6.2; use the Type overload.
+        var componentType = ReflectionUtility.GetTypeByName(componentName);
+        return componentType != null && GameObjectLookup.GetComponentOfType(gameObject, componentType) != null;
     }
 
     private static bool MatchesObjectName(GameObject gameObject, string objectName)
@@ -89,27 +95,31 @@ public static class ObjectFinder
 
     private static bool MatchesTag(GameObject gameObject, string tag)
     {
-        return !tag.IsNullOrWhiteSpace() && gameObject.CompareTag(tag);
+        return GameObjectLookup.HasTag(gameObject, tag);
     }
 
     public static IEnumerable<GameObject> FindObjects(GameSettings.SearchQuery query,
         IEnumerable<GameSettings.SearchQuery> excludeQueries)
     {
+        if (query == null) return null;
+
         var byComponent = !query.Component.IsNullOrWhiteSpace();
         var byTag = !query.Tag.IsNullOrWhiteSpace();
         var byObjectName = !query.ObjectName.IsNullOrWhiteSpace();
 
+        // GameObject.Find / FindGameObjectsWithTag are span-marshalled on Unity 6.2 and throw
+        // MissingMethodException in the generated interop wrapper, so use the span-free lookups.
         IEnumerable<GameObject> foundGameObjects;
         if (byComponent) foundGameObjects = FindObjectsByComponent(query.Component);
-        else if (byTag) foundGameObjects = GameObject.FindGameObjectsWithTag(query.Tag);
-        else if (byObjectName) foundGameObjects = new[] { GameObject.Find(query.ObjectName) };
+        else if (byTag) foundGameObjects = GameObjectLookup.FindAllWithTag(query.Tag);
+        else if (byObjectName) foundGameObjects = GameObjectLookup.FindByName(query.ObjectName);
         else return null;
 
         if (foundGameObjects == null) return null;
 
         if (byComponent && byTag)
         {
-            foundGameObjects = foundGameObjects.Where(foundObject => foundObject.CompareTag(query.Tag));
+            foundGameObjects = foundGameObjects.Where(foundObject => MatchesTag(foundObject, query.Tag));
         }
 
         if ((byComponent && byObjectName) || (byTag && byObjectName))
@@ -119,7 +129,8 @@ public static class ObjectFinder
                     foundObject.name.Equals(query.ObjectName, StringComparison.OrdinalIgnoreCase));
         }
 
-        return foundGameObjects.Where(foundObject => !IsObjectExcluded(foundObject, excludeQueries));
+        return foundGameObjects.Where(foundObject =>
+            foundObject != null && !IsObjectExcluded(foundObject, excludeQueries));
     }
 
     private static IEnumerable<GameObject> FindObjectsByComponent(string componentName)
@@ -127,12 +138,13 @@ public static class ObjectFinder
         var componentType = ReflectionUtility.GetTypeByName(componentName);
         if (componentType == null)
         {
-            EveryoneClientCore.Log($"Failed to find component type with name \"finderItem.Component\"");
+            EveryoneClientCore.Log($"Failed to find component type with name \"{componentName}\"");
             return null;
         }
 
         return UnityHelper
             .FindObjectsOfType(componentType)
-            .Select(componentObject => componentObject.As<Component>()?.gameObject);
+            .Select(componentObject => componentObject.As<Component>()?.gameObject)
+            .Where(gameObject => gameObject != null);
     }
 }
