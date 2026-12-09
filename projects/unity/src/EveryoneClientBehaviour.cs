@@ -316,6 +316,14 @@ namespace EveryoneClient
 
       scaleX = rightPoint.x - centerPoint.x;
       scaleY = upPoint.y - centerPoint.y;
+
+      var targetTexture = camera.targetTexture;
+      if (targetTexture != null && targetTexture.width > 0 && targetTexture.height > 0)
+      {
+        scaleX *= (float)Screen.width / targetTexture.width;
+        scaleY *= (float)Screen.height / targetTexture.height;
+      }
+
       if (scaleX <= 0f || scaleY <= 0f)
       {
         scaleX = 0f;
