@@ -75,11 +75,28 @@ impl Default for VoiceSettings {
     }
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct McpSettings {
+    pub enabled: bool,
+    pub port: u16,
+}
+
+impl Default for McpSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: 43961,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct GlobalSettings {
     pub server: ServerSettings,
     pub voice: VoiceSettings,
+    pub mcp: McpSettings,
 }
 
 type SaveItem = (Config, GlobalSettings);

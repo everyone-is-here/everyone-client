@@ -10,22 +10,7 @@ public static class SceneDumper
 {
     public static void Dump()
     {
-        var builder = new StringBuilder();
-
-        try
-        {
-            var scene = SceneManager.GetActiveScene();
-            foreach (var root in scene.GetRootGameObjects())
-            {
-                AppendTransform(builder, root.transform, 0);
-            }
-        }
-        catch (Exception exception)
-        {
-            builder.Append("Failed to dump scene: ").AppendLine(exception.ToString());
-        }
-
-        var text = builder.ToString();
+        var text = Inspector.DumpSceneText();
         var copied = false;
 
         try

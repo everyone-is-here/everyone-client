@@ -92,7 +92,7 @@ public static class ObjectFinder
         return !tag.IsNullOrWhiteSpace() && gameObject.CompareTag(tag);
     }
 
-    private static IEnumerable<GameObject> FindObjects(GameSettings.SearchQuery query,
+    public static IEnumerable<GameObject> FindObjects(GameSettings.SearchQuery query,
         IEnumerable<GameSettings.SearchQuery> excludeQueries)
     {
         var byComponent = !query.Component.IsNullOrWhiteSpace();

@@ -89,6 +89,16 @@ const CHAT_KIND_PLAYER: i32 = 0;
 const CHAT_KIND_INFO: i32 = 1;
 const CHAT_KIND_ERROR: i32 = 2;
 const CHAT_KIND_SUCCESS: i32 = 3;
+const MCP_TEXT_CAPACITY: usize = 128;
+
+#[repr(C)]
+struct OverlayMcp {
+    enabled: c_int,
+    running: c_int,
+    port: c_int,
+    url: [u8; MCP_TEXT_CAPACITY],
+    error: [u8; MCP_TEXT_CAPACITY],
+}
 
 #[repr(C)]
 struct OverlayGlobalSettings {
@@ -118,6 +128,7 @@ type GlobalSettingsFn =
 type UseConfigFn = unsafe extern "C" fn(id: *const c_char, user: *mut c_void);
 type CopyConfigFn = unsafe extern "C" fn(id: *const c_char, user: *mut c_void);
 type SimpleConfigFn = unsafe extern "C" fn(user: *mut c_void);
+type McpToggleFn = unsafe extern "C" fn(enabled: c_int, user: *mut c_void);
 
 #[repr(C)]
 struct OverlayCallbacks {
@@ -132,6 +143,7 @@ struct OverlayCallbacks {
     on_keyboard_capture_failed: Option<unsafe extern "C" fn(user: *mut c_void)>,
     log_path: *const c_char,
     user: *mut c_void,
+    on_mcp_enabled: Option<McpToggleFn>,
 }
 
 unsafe extern "C" {
@@ -142,6 +154,7 @@ unsafe extern "C" {
     fn everyone_overlay_set_features(features: c_int);
     fn everyone_overlay_set_configs(configs: *const OverlayConfig, count: c_int);
     fn everyone_overlay_set_upload_pending(pending: c_int);
+    fn everyone_overlay_set_mcp(mcp: *const OverlayMcp);
 }
 
 fn copy_text(destination: &mut [u8], value: &str) {
@@ -209,12 +222,14 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
         on_keyboard_capture_failed: Some(on_keyboard_capture_failed),
         log_path,
         user,
+        on_mcp_enabled: Some(on_mcp_enabled),
     };
 
     let started = unsafe { everyone_overlay_start(&callbacks) == 0 };
     set_connected(connected);
     if started {
         refresh_configs();
+        refresh_mcp();
     }
     started
 }
@@ -229,6 +244,20 @@ pub(crate) fn set_features(features: i32) {
 
 pub(crate) fn set_upload_pending(pending: bool) {
     unsafe { everyone_overlay_set_upload_pending(c_int::from(pending)) };
+}
+
+pub(crate) fn refresh_mcp() {
+    let status = crate::mcp::status();
+    let mut mcp = OverlayMcp {
+        enabled: c_int::from(status.enabled),
+        running: c_int::from(status.running),
+        port: c_int::from(status.port),
+        url: [0; MCP_TEXT_CAPACITY],
+        error: [0; MCP_TEXT_CAPACITY],
+    };
+    copy_text(&mut mcp.url, &status.url());
+    copy_text(&mut mcp.error, &status.error);
+    unsafe { everyone_overlay_set_mcp(&mcp) };
 }
 
 pub(crate) fn refresh_configs() {
@@ -392,6 +421,13 @@ unsafe extern "C" fn on_keyboard_capture_failed(user: *mut c_void) {
         "Epic overlay detected. Everyone mod might malfunction somewhat.",
         SystemMessageKind::Error,
     );
+}
+
+unsafe extern "C" fn on_mcp_enabled(enabled: c_int, _user: *mut c_void) {
+    let Some(client) = CLIENT.get().cloned() else {
+        return;
+    };
+    crate::mcp::set_enabled(&client, enabled != 0);
 }
 
 unsafe extern "C" fn on_submit(text: *const c_char, user: *mut c_void) {

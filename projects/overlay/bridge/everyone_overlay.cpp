@@ -24,6 +24,7 @@ typedef void (*everyone_overlay_delete_config_fn)(const char *id, void *user);
 typedef void (*everyone_overlay_simple_config_fn)(void *user);
 typedef void (*everyone_overlay_global_settings_fn)(const struct everyone_overlay_global_settings *settings, void *user);
 typedef void (*everyone_overlay_keyboard_capture_failed_fn)(void *user);
+typedef void (*everyone_overlay_mcp_toggle_fn)(int enabled, void *user);
 
 constexpr int kSettingsTextCapacity = 128;
 
@@ -71,6 +72,14 @@ typedef int (*everyone_overlay_frame_fn)(
     char *own_chat_texts, int max_own_chat_lines, int *out_own_chat_count,
     int *draw_shapes, void *user);
 
+struct everyone_overlay_mcp {
+  int enabled;
+  int running;
+  int port;
+  char url[kSettingsTextCapacity];
+  char error[kSettingsTextCapacity];
+};
+
 struct everyone_overlay_callbacks {
   everyone_overlay_submit_fn on_submit;
   everyone_overlay_use_config_fn on_use_config;
@@ -83,6 +92,7 @@ struct everyone_overlay_callbacks {
   everyone_overlay_keyboard_capture_failed_fn on_keyboard_capture_failed;
   const char *log_path;
   void *user;
+  everyone_overlay_mcp_toggle_fn on_mcp_enabled;
 };
 
 namespace {
@@ -160,6 +170,17 @@ everyone_overlay_simple_config_fn g_upload_config = nullptr;
 everyone_overlay_simple_config_fn g_refresh_configs = nullptr;
 void *g_config_user = nullptr;
 everyone_overlay_keyboard_capture_failed_fn g_keyboard_capture_failed = nullptr;
+everyone_overlay_mcp_toggle_fn g_mcp_enabled_callback = nullptr;
+
+struct OverlayMcp {
+  bool enabled = false;
+  bool running = false;
+  int port = 43961;
+  std::string url = "http://127.0.0.1:43961/mcp";
+  std::string error;
+};
+
+OverlayMcp g_mcp;
 
 everyone_overlay_global_settings_fn g_global_settings_callback = nullptr;
 
@@ -1123,6 +1144,8 @@ void OverlayDraw() {
   std::string delete_config_id;
   everyone_overlay_global_settings_fn global_fn = nullptr;
   everyone_overlay_global_settings global_value{};
+  bool mcp_changed = false;
+  bool mcp_enabled = false;
   char submitted[sizeof(g_input)] = {0};
 
   {
@@ -1540,6 +1563,67 @@ void OverlayDraw() {
           }
           ImGui::SameLine();
           ImGui::TextDisabled("(Opens in your browser)");
+
+          ImGui::Separator();
+          ImGui::Spacing();
+          bool mcp_enabled_value = g_mcp.enabled;
+          if (ImGui::Checkbox("Enable AI assistance (MCP)",
+                              &mcp_enabled_value)) {
+            g_mcp.enabled = mcp_enabled_value;
+            mcp_changed = true;
+            mcp_enabled = mcp_enabled_value;
+          }
+
+          ImGui::TextDisabled("MCP URL");
+          ImGui::SameLine();
+          ImGui::TextUnformatted(g_mcp.url.c_str());
+
+          if (ImGui::Button("Copy MCP URL"))
+            ImGui::SetClipboardText(g_mcp.url.c_str());
+          ImGui::SetItemTooltip("Copy the local MCP endpoint URL");
+
+          ImGui::SameLine();
+          if (ImGui::Button("Copy MCP commands"))
+            ImGui::OpenPopup("##mcp_commands");
+          ImGui::SetItemTooltip("Show commands for supported AI clients");
+
+          if (ImGui::BeginPopup("##mcp_commands")) {
+            ImGui::TextUnformatted("Add the MCP server to your client");
+            ImGui::Separator();
+            struct McpCommand {
+              const char *label;
+              const char *prefix;
+              const char *suffix;
+            };
+            const McpCommand commands[] = {
+                {"Claude Code", "claude mcp add --transport http everyone ",
+                 ""},
+                {"Codex", "codex mcp add everyone --url ", ""},
+                {"OpenCode", "opencode mcp add everyone --url ", " --global"},
+                {"Pi", "pi mcp add everyone --url ", " --exposure direct"},
+            };
+            for (const McpCommand &command : commands) {
+              const std::string line = std::string(command.prefix) +
+                                       g_mcp.url + command.suffix;
+              ImGui::TextUnformatted(command.label);
+              ImGui::SameLine();
+              ImGui::PushID(command.label);
+              if (ImGui::SmallButton("Copy"))
+                ImGui::SetClipboardText(line.c_str());
+              ImGui::PopID();
+              ImGui::TextDisabled("%s", line.c_str());
+            }
+            ImGui::EndPopup();
+          }
+
+          if (g_mcp.enabled && !g_mcp.running) {
+            if (!g_mcp.error.empty())
+              ImGui::TextWrapped("%s", g_mcp.error.c_str());
+            else
+              ImGui::TextDisabled("Starting MCP server...");
+          } else if (g_mcp.running) {
+            ImGui::TextDisabled("Listening on localhost only");
+          }
         }
 
         ImGui::EndTabItem();
@@ -1601,6 +1685,9 @@ void OverlayDraw() {
 
   if (global_fn != nullptr)
     global_fn(&global_value, g_submit_user);
+
+  if (mcp_changed && g_mcp_enabled_callback != nullptr)
+    g_mcp_enabled_callback(mcp_enabled ? 1 : 0, g_submit_user);
 }
 
 void OverlayHookReady(InGameOverlay::OverlayHookState state) {
@@ -1705,6 +1792,7 @@ everyone_overlay_start(const everyone_overlay_callbacks *callbacks) {
     g_global_settings_callback = callbacks->on_global_settings;
     g_get_frame = callbacks->get_frame;
     g_keyboard_capture_failed = callbacks->on_keyboard_capture_failed;
+    g_mcp_enabled_callback = callbacks->on_mcp_enabled;
     g_submit_user = callbacks->user;
   }
 
@@ -1767,6 +1855,18 @@ extern "C" void everyone_overlay_set_configs(
         config.can_edit != 0,
     });
   }
+}
+
+extern "C" void everyone_overlay_set_mcp(const everyone_overlay_mcp *mcp) {
+  if (mcp == nullptr)
+    return;
+
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_mcp.enabled = mcp->enabled != 0;
+  g_mcp.running = mcp->running != 0;
+  g_mcp.port = mcp->port;
+  g_mcp.url = mcp->url;
+  g_mcp.error = mcp->error;
 }
 
 extern "C" void everyone_overlay_set_connected(int connected) {

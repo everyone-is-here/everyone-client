@@ -22,6 +22,9 @@ typedef void (*SetOriginTransformFn)(int32_t, float, float, float, float, float,
 typedef void (*ClearOriginsFn)(void);
 typedef int32_t (*ObjectSearchCountFn)(int32_t, int32_t);
 typedef int32_t (*ObjectSearchQueryFn)(int32_t, int32_t, int32_t, void *);
+typedef int32_t (*InspectionQueryCountFn)(int32_t, int32_t);
+typedef int32_t (*InspectionQueryFn)(int32_t, int32_t, int32_t, void *);
+typedef void (*SubmitInspectionResultFn)(int32_t, const char *);
 typedef int32_t (*PollEventFn)(void *);
 typedef void (*SubmitSceneDumpFn)(const char *, int32_t);
 
@@ -46,6 +49,7 @@ typedef struct {
   float position[3];
   float rotation[4];
   int32_t collectible_id;
+  int32_t request_id;
 } EveryoneClientEvent;
 
 static HMODULE g_library;
@@ -61,6 +65,9 @@ static SetOriginTransformFn g_set_origin_transform;
 static ClearOriginsFn g_clear_origins;
 static ObjectSearchCountFn g_object_search_count;
 static ObjectSearchQueryFn g_object_search_query;
+static InspectionQueryCountFn g_inspection_query_count;
+static InspectionQueryFn g_inspection_query;
+static SubmitInspectionResultFn g_submit_inspection_result;
 static PollEventFn g_poll_event;
 static SubmitSceneDumpFn g_submit_scene_dump;
 
@@ -130,6 +137,9 @@ static int l_ping(lua_State *L) {
       "everyone_library_set_overlay_rendering",
       "everyone_library_poll_event",
       "everyone_library_submit_scene_dump",
+      "everyone_library_inspection_query_count",
+      "everyone_library_inspection_query",
+      "everyone_library_submit_inspection_result",
   };
   for (size_t index = 0;
        index < sizeof(kRequiredExports) / sizeof(kRequiredExports[0]);
@@ -344,7 +354,54 @@ static int l_poll_event(lua_State *L) {
     return 1;
   }
   lua_pushinteger(L, (lua_Integer)event.kind);
+  lua_pushinteger(L, (lua_Integer)event.request_id);
+  return 2;
+}
+
+static int l_inspection_query_count(lua_State *L) {
+  if (g_inspection_query_count == NULL) {
+    g_inspection_query_count = (InspectionQueryCountFn)(void *)resolve(
+        L, "everyone_library_inspection_query_count");
+  }
+  lua_pushinteger(L, (lua_Integer)g_inspection_query_count(
+                         (int32_t)luaL_checkinteger(L, 1),
+                         (int32_t)luaL_checkinteger(L, 2)));
   return 1;
+}
+
+static int l_inspection_query(lua_State *L) {
+  if (g_inspection_query == NULL) {
+    g_inspection_query =
+        (InspectionQueryFn)(void *)resolve(L, "everyone_library_inspection_query");
+  }
+  EveryoneSearchQuery query;
+  memset(&query, 0, sizeof(query));
+  if (g_inspection_query((int32_t)luaL_checkinteger(L, 1),
+                         (int32_t)luaL_checkinteger(L, 2),
+                         (int32_t)luaL_checkinteger(L, 3), &query) != 1) {
+    lua_pushnil(L);
+    return 1;
+  }
+  lua_createtable(L, 0, 4);
+  lua_pushlstring(L, query.component, (size_t)query.component_len);
+  lua_setfield(L, -2, "component");
+  lua_pushlstring(L, query.tag, (size_t)query.tag_len);
+  lua_setfield(L, -2, "tag");
+  lua_pushlstring(L, query.object_name, (size_t)query.object_name_len);
+  lua_setfield(L, -2, "object_name");
+  lua_pushlstring(L, query.child_path, (size_t)query.child_path_len);
+  lua_setfield(L, -2, "child_path");
+  return 1;
+}
+
+static int l_submit_inspection_result(lua_State *L) {
+  if (g_submit_inspection_result == NULL) {
+    g_submit_inspection_result = (SubmitInspectionResultFn)(void *)resolve(
+        L, "everyone_library_submit_inspection_result");
+  }
+  g_submit_inspection_result((int32_t)luaL_checkinteger(L, 1),
+                             luaL_checkstring(L, 2));
+  return 0;
 }
 
 static int l_submit_scene_dump(lua_State *L) {
@@ -373,6 +430,9 @@ static const luaL_Reg kFunctions[] = {
     {"clear_origins", l_clear_origins},
     {"object_search_count", l_object_search_count},
     {"object_search_query", l_object_search_query},
+    {"inspection_query_count", l_inspection_query_count},
+    {"inspection_query", l_inspection_query},
+    {"submit_inspection_result", l_submit_inspection_result},
     {"poll_event", l_poll_event},
     {"submit_scene_dump", l_submit_scene_dump},
     {NULL, NULL},

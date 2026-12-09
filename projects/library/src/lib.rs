@@ -8,6 +8,7 @@ mod game_id;
 mod global_settings;
 mod local;
 mod logging;
+mod mcp;
 mod network;
 #[cfg(feature = "overlay")]
 mod overlay;
@@ -26,10 +27,33 @@ use std::sync::{Arc, OnceLock};
 pub use client::{Client, OriginTransform, PetRender, Status, SystemMessageKind};
 pub use config::Config;
 pub use events::{
-    Event, EventQueue, KIND_COLLECTIBLE_NEARBY, KIND_CONNECTED, KIND_DISCONNECTED, KIND_NOTE,
-    KIND_PLAYER_JOIN, KIND_PLAYER_UPDATE,
+    Event, EventQueue, KIND_COLLECTIBLE_NEARBY, KIND_CONNECTED, KIND_DISCONNECTED, KIND_INSPECT,
+    KIND_NOTE, KIND_PLAYER_JOIN, KIND_PLAYER_UPDATE, KIND_SEARCH_OBJECTS,
 };
 pub use local::{LocalState, origin_id};
+
+pub fn inspection_query_count(id: i32, include: bool) -> i32 {
+    mcp::query_count(id, if include { 1 } else { 0 })
+}
+
+pub fn inspection_query(
+    id: i32,
+    include: bool,
+    index: i32,
+) -> Option<(String, String, String, String)> {
+    mcp::query(id, if include { 1 } else { 0 }, index).map(|query| {
+        (
+            query.component,
+            query.tag,
+            query.object_name,
+            query.child_path,
+        )
+    })
+}
+
+pub fn submit_inspection_result(id: i32, text: &str) {
+    mcp::submit_result(id, text);
+}
 
 // Re-exported so engine bindings can build the local-state types without
 // depending on `everyone-protocol` directly.
@@ -95,6 +119,7 @@ pub struct EveryoneClientEvent {
     pub position: [f32; 3],
     pub rotation: [f32; 4],
     pub collectible_id: i32,
+    pub request_id: i32,
 }
 
 static CLIENT: OnceLock<Arc<Client>> = OnceLock::new();
@@ -442,6 +467,48 @@ pub extern "C" fn everyone_library_object_search_query(
     .unwrap_or(0)
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn everyone_library_inspection_query_count(id: i32, include: i32) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| mcp::query_count(id, include))).unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn everyone_library_inspection_query(
+    id: i32,
+    include: i32,
+    index: i32,
+    out: *mut EveryoneSearchQuery,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if out.is_null() || index < 0 {
+            return 0;
+        }
+        let Some(query) = mcp::query(id, include, index) else {
+            return 0;
+        };
+
+        let mut result: EveryoneSearchQuery = unsafe { std::mem::zeroed() };
+        result.component_len = copy_string(&query.component, result.component.as_mut_slice());
+        result.tag_len = copy_string(&query.tag, result.tag.as_mut_slice());
+        result.object_name_len = copy_string(&query.object_name, result.object_name.as_mut_slice());
+        result.child_path_len = copy_string(&query.child_path, result.child_path.as_mut_slice());
+        unsafe { std::ptr::write(out, result) };
+        1
+    }))
+    .unwrap_or(0)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn everyone_library_submit_inspection_result(id: i32, text: *const c_char) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let Some(text) = c_string(text) else {
+            return;
+        };
+        mcp::submit_result(id, &text);
+    }));
+}
+
 #[repr(C)]
 pub struct EveryoneRenderingSettings {
     pub shader_name_len: i32,
@@ -635,6 +702,7 @@ pub extern "C" fn everyone_library_poll_event(out: *mut EveryoneClientEvent) -> 
         ];
         c_event.rotation = rotation;
         c_event.collectible_id = event.collectible_id;
+        c_event.request_id = event.request_id;
 
         unsafe { std::ptr::write(out, c_event) };
         1

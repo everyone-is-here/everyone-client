@@ -26,6 +26,8 @@ enum EventKind {
 	CONNECTED = 5,
 	DISCONNECTED = 6,
 	SCENE_DUMP = 7,
+	INSPECT = 9,
+	SEARCH_OBJECTS = 10,
 }
 
 var _client = null
@@ -44,6 +46,7 @@ var _secondary_material: SpatialMaterial
 var _origin_manager: OriginManager
 var _origin_check_time := ORIGIN_CHECK_INTERVAL
 var _last_scene := 0
+var _inspect_budget := 0
 
 func _ready() -> void:
 	process_priority = 1000
@@ -177,8 +180,163 @@ func _handle_event(event: Dictionary) -> void:
 			_handle_note_event(event)
 		EventKind.SCENE_DUMP:
 			_handle_scene_dump()
+		EventKind.INSPECT:
+			_handle_inspect(int(event.get("request_id", 0)))
+		EventKind.SEARCH_OBJECTS:
+			_handle_inspection_search(int(event.get("request_id", 0)))
 		_:
 			pass
+
+func _handle_inspect(request_id: int) -> void:
+	_client.submit_inspection_result(request_id, JSON.print(_inspect_game()))
+
+func _handle_inspection_search(request_id: int) -> void:
+	_client.submit_inspection_result(request_id, JSON.print(_inspect_search(request_id)))
+
+func _inspect_game() -> Dictionary:
+	_inspect_budget = 8000
+	var player = _get_local_player()
+	var camera = _get_camera_node()
+	var version := ""
+	if Engine.has_method("get_version_info"):
+		version = String(Engine.get_version_info().get("string", ""))
+	return {
+		"engine": "godot",
+		"godot_version": version,
+		"capabilities": {
+			"scenes": true,
+			"root_tree": true,
+			"autoloads": true,
+			"groups": true,
+			"scripts": true,
+			"transforms": true,
+			"child_paths": true,
+			"component_hierarchy": false,
+		},
+		"current_scene": "" if get_tree().current_scene == null else String(get_tree().current_scene.get_path()),
+		"root": _inspect_summary(get_tree().get_root()),
+		"root_children": _inspect_child_names(get_tree().get_root()),
+		"player": null if player == null else _inspect_summary(player),
+		"camera": null if camera == null else _inspect_summary(camera),
+		"player_search": _inspect_queries(SEARCH_LOCAL_PLAYER),
+		"camera_search": _inspect_queries(SEARCH_MAIN_CAMERA),
+	}
+
+func _inspect_queries(kind: int) -> Dictionary:
+	return {"include": _search_queries(kind, true), "exclude": _search_queries(kind, false)}
+
+func _inspect_child_names(node: Node) -> Array:
+	var result := []
+	for child in node.get_children():
+		result.append({"name": String(child.name), "path": String(child.get_path()), "class": child.get_class()})
+	return result
+
+func _inspect_node(node: Node) -> Dictionary:
+	if _inspect_budget <= 0:
+		return {"name": String(node.name), "path": String(node.get_path()), "truncated": true}
+	_inspect_budget -= 1
+	var data := _inspect_summary(node)
+	var children := []
+	for child in node.get_children():
+		children.append(_inspect_node(child))
+	data["children"] = children
+	return data
+
+func _inspect_summary(node: Node) -> Dictionary:
+	var groups := []
+	for group in node.get_groups():
+		groups.append(String(group))
+	var script_path := ""
+	var script = node.get_script()
+	if script != null:
+		script_path = String(script.resource_path)
+	var components := [node.get_class()]
+	if script_path != "":
+		components.append(script_path.get_file().get_basename())
+	var data := {
+		"name": String(node.name),
+		"path": String(node.get_path()),
+		"class": node.get_class(),
+		"groups": groups,
+		"script": script_path,
+		"components": components,
+		"transform": _inspect_transform(node),
+	}
+	if node is CanvasItem:
+		data["visible"] = (node as CanvasItem).is_visible_in_tree()
+	return data
+
+func _inspect_transform(node: Node) -> Dictionary:
+	if node is Spatial:
+		var spatial := node as Spatial
+		var basis := spatial.global_transform.basis
+		return {
+			"kind": "3d",
+			"position": [spatial.translation.x, spatial.translation.y, spatial.translation.z],
+			"rotation_euler": [spatial.rotation.x, spatial.rotation.y, spatial.rotation.z],
+			"scale": [spatial.scale.x, spatial.scale.y, spatial.scale.z],
+			"global_position": [spatial.global_transform.origin.x, spatial.global_transform.origin.y, spatial.global_transform.origin.z],
+			"global_rotation_euler": [basis.get_euler().x, basis.get_euler().y, basis.get_euler().z],
+			"global_scale": [basis.get_scale().x, basis.get_scale().y, basis.get_scale().z],
+		}
+	if node is Node2D:
+		var node_2d := node as Node2D
+		return {
+			"kind": "2d",
+			"position": [node_2d.position.x, node_2d.position.y, 0.0],
+			"rotation_euler": [0.0, 0.0, node_2d.rotation],
+			"scale": [node_2d.scale.x, node_2d.scale.y, 1.0],
+			"global_position": [node_2d.global_position.x, node_2d.global_position.y, 0.0],
+			"global_scale": [node_2d.global_scale.x, node_2d.global_scale.y, 1.0],
+		}
+	if node is Control:
+		var control := node as Control
+		return {
+			"kind": "control",
+			"position": [control.rect_position.x, control.rect_position.y, 0.0],
+			"size": [control.rect_size.x, control.rect_size.y, 0.0],
+		}
+	return {}
+
+func _inspect_search(request_id: int) -> Dictionary:
+	var include := _inspection_queries(request_id, true)
+	var exclude := _inspection_queries(request_id, false)
+	var matches := []
+	var seen := {}
+	for query in include:
+		for node in _candidates(query):
+			if not _node_matches(node, query) or _node_excluded(node, exclude):
+				continue
+			var resolved := node
+			var child_path: String = query["child_path"]
+			var child_path_resolved := false
+			var child_path_missing := child_path != ""
+			if child_path != "":
+				var child = node.get_node_or_null(child_path)
+				if child != null:
+					resolved = child
+					child_path_resolved = true
+					child_path_missing = false
+			var instance_id := resolved.get_instance_id()
+			if seen.has(instance_id):
+				continue
+			seen[instance_id] = true
+			var entry := _inspect_summary(resolved)
+			if resolved != node:
+				entry["matched_path"] = String(node.get_path())
+			if child_path != "":
+				entry["child_path"] = child_path
+				entry["child_path_resolved"] = child_path_resolved
+				entry["child_path_missing"] = child_path_missing
+			matches.append(entry)
+	return {"engine": "godot", "matches": matches, "limitations": []}
+
+func _inspection_queries(request_id: int, include: bool) -> Array:
+	var result := []
+	var count: int = _client.inspection_query_count(request_id, include)
+	for index in count:
+		result.append(_client.inspection_query(request_id, include, index))
+	return result
 
 func _handle_scene_dump() -> void:
 	var lines := PoolStringArray()
@@ -201,6 +359,14 @@ func _append_scene_dump(node: Node, depth: int, lines: PoolStringArray) -> void:
 		var script_path: String = script.resource_path
 		if script_path != "":
 			line += " script=" + script_path.get_file().get_basename()
+	if node is Spatial:
+		var position_3d := (node as Spatial).global_transform.origin
+		line += " pos=(%.3f,%.3f,%.3f)" % [position_3d.x, position_3d.y, position_3d.z]
+	elif node is Node2D:
+		var position_2d := (node as Node2D).global_position
+		line += " pos=(%.3f,%.3f)" % [position_2d.x, position_2d.y]
+	if node is CanvasItem and not (node as CanvasItem).is_visible_in_tree():
+		line += " hidden"
 	lines.append(line)
 	for child in node.get_children():
 		_append_scene_dump(child, depth + 1, lines)

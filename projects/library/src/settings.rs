@@ -432,6 +432,12 @@ fn read_my_config() -> Result<Settings> {
     }
 }
 
+pub(crate) fn write_my_config_json(text: &str) -> Result<Settings> {
+    let settings: Settings = serde_json::from_str(text).context("invalid config JSON")?;
+    write_my_config(&settings)?;
+    Ok(settings)
+}
+
 fn write_my_config(settings: &Settings) -> Result<()> {
     let path = local_config_path()?;
     if let Some(parent) = path

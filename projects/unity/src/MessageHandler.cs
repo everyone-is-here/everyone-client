@@ -23,6 +23,12 @@ public static class MessageHandler
       case EveryoneNative.KindSceneDump:
         SceneDumper.Dump();
         break;
+      case EveryoneNative.KindInspect:
+        EveryoneNative.SubmitInspectionResult(nativeEvent.RequestId, Inspector.Inspect());
+        break;
+      case EveryoneNative.KindSearchObjects:
+        EveryoneNative.SubmitInspectionResult(nativeEvent.RequestId, Inspector.Search(nativeEvent.RequestId));
+        break;
       case EveryoneNative.KindSettingsReloaded:
         GameSettingsManager.Load();
         break;

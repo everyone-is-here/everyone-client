@@ -11,6 +11,8 @@ pub const KIND_CONNECTED: i32 = 5;
 pub const KIND_DISCONNECTED: i32 = 6;
 pub const KIND_SCENE_DUMP: i32 = 7;
 pub const KIND_SETTINGS_RELOADED: i32 = 8;
+pub const KIND_INSPECT: i32 = 9;
+pub const KIND_SEARCH_OBJECTS: i32 = 10;
 
 #[derive(Clone, Debug, Default)]
 pub struct Event {
@@ -23,6 +25,7 @@ pub struct Event {
     pub position: Vector3,
     pub rotation: Quaternion,
     pub collectible_id: i32,
+    pub request_id: i32,
 }
 
 impl Event {
@@ -100,6 +103,14 @@ impl Event {
     pub fn settings_reloaded() -> Self {
         Self {
             kind: KIND_SETTINGS_RELOADED,
+            ..Self::default()
+        }
+    }
+
+    pub fn inspection(kind: i32, request_id: i32) -> Self {
+        Self {
+            kind,
+            request_id,
             ..Self::default()
         }
     }

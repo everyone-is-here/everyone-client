@@ -12,6 +12,8 @@ namespace EveryoneClient.Native
         public const int KindNote = 2;
         public const int KindSceneDump = 7;
         public const int KindSettingsReloaded = 8;
+        public const int KindInspect = 9;
+        public const int KindSearchObjects = 10;
 
         public const int SearchLocalPlayer = 0;
         public const int SearchMainCamera = 1;
@@ -29,6 +31,7 @@ namespace EveryoneClient.Native
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] Position;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] Rotation;
             public int CollectibleId;
+            public int RequestId;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -113,6 +116,9 @@ namespace EveryoneClient.Native
         private delegate void SubmitSceneDumpDelegate(IntPtr text, int copied);
         private delegate int ObjectSearchCountDelegate(int kind, int include);
         private delegate int ObjectSearchQueryDelegate(int kind, int include, int index, IntPtr outQuery);
+        private delegate int InspectionQueryCountDelegate(int id, int include);
+        private delegate int InspectionQueryDelegate(int id, int include, int index, IntPtr outQuery);
+        private delegate void SubmitInspectionResultDelegate(int id, IntPtr json);
         private delegate int RenderingSettingsDelegate(IntPtr outSettings);
         private delegate float UnitsPerMeterDelegate();
         private delegate int OriginIdDelegate(IntPtr path);
@@ -152,6 +158,9 @@ namespace EveryoneClient.Native
         private static SubmitSceneDumpDelegate _submitSceneDump;
         private static ObjectSearchCountDelegate _objectSearchCount;
         private static ObjectSearchQueryDelegate _objectSearchQuery;
+        private static InspectionQueryCountDelegate _inspectionQueryCount;
+        private static InspectionQueryDelegate _inspectionQuery;
+        private static SubmitInspectionResultDelegate _submitInspectionResult;
         private static RenderingSettingsDelegate _renderingSettings;
         private static UnitsPerMeterDelegate _unitsPerMeter;
         private static OriginIdDelegate _originId;
@@ -189,6 +198,9 @@ namespace EveryoneClient.Native
             _submitSceneDump = GetExport<SubmitSceneDumpDelegate>("everyone_library_submit_scene_dump");
             _objectSearchCount = GetExport<ObjectSearchCountDelegate>("everyone_library_object_search_count");
             _objectSearchQuery = GetExport<ObjectSearchQueryDelegate>("everyone_library_object_search_query");
+            _inspectionQueryCount = GetExport<InspectionQueryCountDelegate>("everyone_library_inspection_query_count");
+            _inspectionQuery = GetExport<InspectionQueryDelegate>("everyone_library_inspection_query");
+            _submitInspectionResult = GetExport<SubmitInspectionResultDelegate>("everyone_library_submit_inspection_result");
             _renderingSettings = GetExport<RenderingSettingsDelegate>("everyone_library_rendering_settings");
             _unitsPerMeter = GetExport<UnitsPerMeterDelegate>("everyone_library_units_per_meter");
             _originId = GetExport<OriginIdDelegate>("everyone_library_origin_id");
@@ -468,14 +480,7 @@ namespace EveryoneClient.Native
                         continue;
                     }
 
-                    var query = (SearchQueryNative)Marshal.PtrToStructure(buffer, typeof(SearchQueryNative));
-                    result[i] = new GameSettings.SearchQuery
-                    {
-                        Component = query.ComponentText,
-                        Tag = query.TagText,
-                        ObjectName = query.ObjectNameText,
-                        ChildPath = query.ChildPathText,
-                    };
+                    result[i] = ReadSearchQuery(buffer);
                 }
                 finally
                 {
@@ -484,6 +489,65 @@ namespace EveryoneClient.Native
             }
 
             return result;
+        }
+
+        public static GameSettings.SearchQuery[] GetInspectionQueries(int id, bool include)
+        {
+            if (_inspectionQueryCount == null || _inspectionQuery == null)
+            {
+                return new GameSettings.SearchQuery[0];
+            }
+
+            int includeFlag = include ? 1 : 0;
+            int count = _inspectionQueryCount(id, includeFlag);
+            var result = new GameSettings.SearchQuery[count];
+            int size = Marshal.SizeOf(typeof(SearchQueryNative));
+
+            for (int i = 0; i < count; i++)
+            {
+                IntPtr buffer = Marshal.AllocHGlobal(size);
+                try
+                {
+                    if (_inspectionQuery(id, includeFlag, i, buffer) != 1)
+                    {
+                        result[i] = new GameSettings.SearchQuery();
+                        continue;
+                    }
+
+                    result[i] = ReadSearchQuery(buffer);
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(buffer);
+                }
+            }
+
+            return result;
+        }
+
+        public static void SubmitInspectionResult(int id, string json)
+        {
+            if (_submitInspectionResult == null)
+            {
+                return;
+            }
+
+            using (var jsonPtr = new Utf8String(json))
+            {
+                _submitInspectionResult(id, jsonPtr.Pointer);
+            }
+        }
+
+        private static GameSettings.SearchQuery ReadSearchQuery(IntPtr buffer)
+        {
+            var query = (SearchQueryNative)Marshal.PtrToStructure(buffer, typeof(SearchQueryNative));
+            return new GameSettings.SearchQuery
+            {
+                Component = query.ComponentText,
+                Tag = query.TagText,
+                ObjectName = query.ObjectNameText,
+                ChildPath = query.ChildPathText,
+            };
         }
 
         public static GameSettings.RenderingSettings GetRenderingSettings()

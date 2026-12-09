@@ -22,6 +22,8 @@ public static class GameSettingsManager
     private static Action<GameSettings> _onSettings;
     private static bool _isLoaded;
 
+    public static GameSettings Current => _settings;
+
     public static void Load()
     {
         var settings = new GameSettings

@@ -346,6 +346,31 @@ impl EveryoneClient {
     }
 
     #[func]
+    fn inspection_query_count(&self, id: i32, include: bool) -> i32 {
+        everyone_library::inspection_query_count(id, include)
+    }
+
+    #[func]
+    fn inspection_query(&self, id: i32, include: bool, index: i32) -> VarDictionary {
+        let mut dict = VarDictionary::new();
+        let Some((component, tag, object_name, child_path)) =
+            everyone_library::inspection_query(id, include, index)
+        else {
+            return dict;
+        };
+        dict.set("component", component);
+        dict.set("tag", tag);
+        dict.set("object_name", object_name);
+        dict.set("child_path", child_path);
+        dict
+    }
+
+    #[func]
+    fn submit_inspection_result(&self, id: i32, json: GString) {
+        everyone_library::submit_inspection_result(id, &json.to_string());
+    }
+
+    #[func]
     fn shape_box_count(&self, shape: i32) -> i32 {
         everyone_library::shapes::boxes(shape).len() as i32
     }

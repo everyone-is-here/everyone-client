@@ -258,6 +258,8 @@ impl Client {
             crate::overlay::start(Arc::clone(&client));
         }
 
+        crate::mcp::init(Arc::clone(&client));
+
         #[cfg(feature = "audio")]
         client.set_voice_enabled(global_settings.voice.enabled);
 
@@ -292,6 +294,26 @@ impl Client {
             crate::overlay::refresh_configs();
         }
         Ok(())
+    }
+
+    pub fn write_my_config_json(&self, text: &str) -> Result<Settings> {
+        let settings = crate::settings::write_my_config_json(text)?;
+        let shared_text = serde_json::to_string_pretty(&settings)?;
+        if let Err(error) = crate::rai_pal::write_shared_file(
+            &self.config,
+            crate::global_settings::MOD_ID,
+            "my-config.json",
+            &shared_text,
+        ) {
+            log::warn!("Failed to write my-config.json through Rai Pal: {error:#}");
+        }
+        if crate::settings::selected_config_id().as_deref() == Some(crate::settings::MY_CONFIG_ID) {
+            self.apply_settings(settings.clone());
+        } else {
+            #[cfg(feature = "overlay")]
+            crate::overlay::refresh_configs();
+        }
+        Ok(settings)
     }
 
     pub fn delete_config(&self, id: &str) -> Result<()> {
