@@ -110,7 +110,7 @@ pub fn start_client(rai_pal_host: Option<&str>, log_path: Option<&str>) -> Arc<C
     let config = Config::new(rai_pal_host);
     global_settings::load(&config);
 
-    match settings::load_remote(&config.game_name) {
+    match settings::load_remote(&config) {
         Ok(loaded) => settings::set(loaded),
         Err(error) => {
             log::warn!("Failed to download game config: {error:#}. Using defaults.");

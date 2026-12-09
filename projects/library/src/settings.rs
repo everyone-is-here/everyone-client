@@ -128,6 +128,8 @@ struct RemoteConfig {
     #[serde(default)]
     created_at: i64,
     #[serde(default)]
+    can_edit: bool,
+    #[serde(default)]
     uploader: Option<Uploader>,
 }
 
@@ -146,10 +148,10 @@ struct ConfigList {
 pub struct ConfigEntry {
     pub id: String,
     pub label: String,
-    pub uploader_name: Option<String>,
-    pub download_count: u32,
+    pub tooltip: String,
     pub can_upload: bool,
     pub can_copy: bool,
+    pub can_edit: bool,
 }
 
 static SETTINGS: Mutex<Option<Settings>> = Mutex::new(None);
@@ -193,10 +195,10 @@ pub fn selected_config_id() -> Option<String> {
         .clone()
 }
 
-pub fn load_remote(game: &str) -> Result<Settings> {
+pub fn load_remote(config: &crate::config::Config) -> Result<Settings> {
     ensure_local_config()?;
 
-    let remote = match fetch_config_list(game) {
+    let remote = match fetch_config_list(config) {
         Ok(configs) => configs,
         Err(error) => {
             log::warn!("Failed to fetch config list: {error:#}");
@@ -223,13 +225,13 @@ pub fn load_remote(game: &str) -> Result<Settings> {
     Ok(settings)
 }
 
-pub fn reload_remote(game: &str) -> Result<Settings> {
+pub fn reload_remote(config: &crate::config::Config) -> Result<Settings> {
     let selected = selected_config_id().unwrap_or_else(|| NO_CONFIG_ID.to_string());
     match load_selected(&selected) {
         Ok(settings) => Ok(settings),
         Err(error) => {
             log::warn!("Failed to reload config {selected}: {error:#}. Refetching configs.");
-            load_remote(game)
+            load_remote(config)
         }
     }
 }
@@ -257,10 +259,40 @@ pub fn copy_to_my_config(id: &str) -> Result<Settings> {
     Ok(settings)
 }
 
-pub fn refresh_remote_list(game: &str) -> Result<()> {
+pub fn refresh(config: &crate::config::Config) -> Result<Option<Settings>> {
     ensure_local_config()?;
-    let remote = fetch_config_list(game)?;
+    let remote = fetch_config_list(config)?;
+    let selected = selected_config_id();
+    let selected_exists = selected.as_deref().is_some_and(|id| {
+        id == MY_CONFIG_ID || id == NO_CONFIG_ID || remote.iter().any(|config| config.id == id)
+    });
+    let fallback = remote
+        .first()
+        .map_or_else(|| NO_CONFIG_ID.to_string(), |config| config.id.clone());
     set_config_list(remote);
+
+    if selected.as_deref() == Some(MY_CONFIG_ID) {
+        return Ok(Some(read_my_config()?));
+    }
+    if selected_exists {
+        return Ok(None);
+    }
+
+    let settings = load_selected(&fallback)?;
+    *SELECTED_CONFIG_ID
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(fallback);
+    Ok(Some(settings))
+}
+
+pub fn delete_config(config: &crate::config::Config, id: &str) -> Result<()> {
+    let token = crate::rai_pal::fetch_token(config)?;
+    let url = format!("{AUTH_BASE_URL}/everyone-configs/{id}");
+    agent()
+        .delete(&url)
+        .set("Authorization", &format!("Bearer {token}"))
+        .call()
+        .map_err(|error| anyhow!("delete failed: {error}"))?;
     Ok(())
 }
 
@@ -281,13 +313,11 @@ pub fn upload_my_config(config: &crate::config::Config) -> Result<()> {
         .set("Content-Type", "application/json")
         .send_string(&body)
         .map_err(|error| anyhow!("upload failed: {error}"))?;
-    let upload: RemoteConfig = serde_json::from_str(&response.into_string()?)
-        .with_context(|| format!("invalid upload response from {url}"))?;
+    response
+        .into_string()
+        .with_context(|| format!("failed to read upload response from {url}"))?;
 
-    let mut remote = fetch_config_list(&config.game_name).unwrap_or_default();
-    if !remote.iter().any(|config| config.id == upload.id) {
-        remote.push(upload);
-    }
+    let remote = fetch_config_list(config)?;
     set_config_list(remote);
     Ok(())
 }
@@ -312,28 +342,32 @@ fn set_config_list(mut remote: Vec<RemoteConfig>) {
     entries.push(ConfigEntry {
         id: MY_CONFIG_ID.to_string(),
         label: "my config".to_string(),
-        uploader_name: None,
-        download_count: 0,
+        tooltip: format!("Edit {MY_CONFIG_FILE_NAME} by clicking this mod on Rai Pal"),
         can_upload: true,
         can_copy: false,
+        can_edit: false,
     });
     for config in remote {
+        let label = config.uploader.as_ref().map_or_else(
+            || "unknown user's config".to_string(),
+            |uploader| format!("{}'s config", uploader.name),
+        );
         entries.push(ConfigEntry {
             id: config.id.clone(),
-            label: format!("config {}", short_config_id(&config.id)),
-            uploader_name: config.uploader.map(|uploader| uploader.name),
-            download_count: config.download_count,
+            label,
+            tooltip: format!("{} downloads", config.download_count),
             can_upload: false,
             can_copy: true,
+            can_edit: config.can_edit,
         });
     }
     entries.push(ConfigEntry {
         id: NO_CONFIG_ID.to_string(),
         label: "no config".to_string(),
-        uploader_name: None,
-        download_count: 0,
+        tooltip: "Use defaults without a custom config.".to_string(),
         can_upload: false,
         can_copy: true,
+        can_edit: false,
     });
 
     *CONFIGS
@@ -341,9 +375,10 @@ fn set_config_list(mut remote: Vec<RemoteConfig>) {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = entries;
 }
 
-fn fetch_config_list(game: &str) -> Result<Vec<RemoteConfig>> {
-    let url = format!("{AUTH_BASE_URL}/everyone-configs?game={game}");
-    let text = fetch_text(&url)?;
+fn fetch_config_list(config: &crate::config::Config) -> Result<Vec<RemoteConfig>> {
+    let url = format!("{AUTH_BASE_URL}/everyone-configs?game={}", config.game_name);
+    let token = crate::rai_pal::fetch_token(config)?;
+    let text = fetch_text(&url, Some(&token))?;
     let list: ConfigList =
         serde_json::from_str(&text).with_context(|| format!("invalid config list from {url}"))?;
     Ok(list.configs)
@@ -351,13 +386,16 @@ fn fetch_config_list(game: &str) -> Result<Vec<RemoteConfig>> {
 
 fn download_config(id: &str) -> Result<Settings> {
     let url = format!("{AUTH_BASE_URL}/everyone-configs/{id}");
-    let text = fetch_text(&url)?;
+    let text = fetch_text(&url, None)?;
     serde_json::from_str(&text).with_context(|| format!("invalid config from {url}"))
 }
 
-fn fetch_text(url: &str) -> Result<String> {
-    let response = agent()
-        .get(url)
+fn fetch_text(url: &str, token: Option<&str>) -> Result<String> {
+    let mut request = agent().get(url);
+    if let Some(token) = token {
+        request = request.set("Authorization", &format!("Bearer {token}"));
+    }
+    let response = request
         .call()
         .map_err(|error| anyhow!("request failed: {error}"))?;
     response
@@ -492,10 +530,6 @@ fn module_path() -> Result<PathBuf> {
 #[cfg(not(any(unix, windows)))]
 fn module_path() -> Result<PathBuf> {
     std::env::current_exe().map_err(Into::into)
-}
-
-fn short_config_id(id: &str) -> &str {
-    id.get(..id.len().min(8)).unwrap_or(id)
 }
 
 fn deserialize_vec3<'de, D>(deserializer: D) -> Result<[f32; 3], D::Error>

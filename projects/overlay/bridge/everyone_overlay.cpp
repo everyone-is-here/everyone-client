@@ -20,6 +20,7 @@
 typedef void (*everyone_overlay_submit_fn)(const char *text, void *user);
 typedef void (*everyone_overlay_use_config_fn)(const char *id, void *user);
 typedef void (*everyone_overlay_copy_config_fn)(const char *id, void *user);
+typedef void (*everyone_overlay_delete_config_fn)(const char *id, void *user);
 typedef void (*everyone_overlay_simple_config_fn)(void *user);
 typedef void (*everyone_overlay_global_settings_fn)(const struct everyone_overlay_global_settings *settings, void *user);
 typedef void (*everyone_overlay_keyboard_capture_failed_fn)(void *user);
@@ -38,16 +39,16 @@ struct everyone_overlay_global_settings {
 
 constexpr int kConfigIdCapacity = 65;
 constexpr int kConfigLabelCapacity = 64;
-constexpr int kConfigUploaderCapacity = 64;
+constexpr int kConfigTooltipCapacity = 128;
 
 struct everyone_overlay_config {
   char id[kConfigIdCapacity];
   char label[kConfigLabelCapacity];
-  char uploader[kConfigUploaderCapacity];
-  int download_count;
+  char tooltip[kConfigTooltipCapacity];
   int selected;
   int can_upload;
   int can_copy;
+  int can_edit;
 };
 
 // Fills the camera basis, remote players, pets, notes, chat and own chat for
@@ -74,6 +75,7 @@ struct everyone_overlay_callbacks {
   everyone_overlay_submit_fn on_submit;
   everyone_overlay_use_config_fn on_use_config;
   everyone_overlay_copy_config_fn on_copy_config;
+  everyone_overlay_delete_config_fn on_delete_config;
   everyone_overlay_simple_config_fn on_upload_config;
   everyone_overlay_simple_config_fn on_refresh_configs;
   everyone_overlay_global_settings_fn on_global_settings;
@@ -131,6 +133,11 @@ struct OverlayShortcuts {
   ImGuiKey listener = ImGuiKey_L;
   ImGuiKey reset_settings = ImGuiKey_R;
   ImGuiKey reload_config = ImGuiKey_C;
+  ImGuiKey refresh_configs = ImGuiKey_R;
+  ImGuiKey next_config = ImGuiKey_N;
+  ImGuiKey upload_config = ImGuiKey_U;
+  ImGuiKey copy_config = ImGuiKey_C;
+  ImGuiKey delete_config = ImGuiKey_D;
   ImGuiKey discord = ImGuiKey_D;
 };
 
@@ -148,6 +155,7 @@ everyone_overlay_submit_fn g_submit = nullptr;
 void *g_submit_user = nullptr;
 everyone_overlay_use_config_fn g_use_config = nullptr;
 everyone_overlay_copy_config_fn g_copy_config = nullptr;
+everyone_overlay_delete_config_fn g_delete_config = nullptr;
 everyone_overlay_simple_config_fn g_upload_config = nullptr;
 everyone_overlay_simple_config_fn g_refresh_configs = nullptr;
 void *g_config_user = nullptr;
@@ -175,15 +183,15 @@ int g_mic_index = 0;
 struct OverlayConfigEntry {
   std::string id;
   std::string label;
-  std::string uploader;
-  int download_count;
+  std::string tooltip;
   bool selected;
   bool can_upload;
   bool can_copy;
+  bool can_edit;
 };
 
 std::vector<OverlayConfigEntry> g_configs;
-std::string g_config_summary;
+bool g_upload_pending = false;
 
 everyone_overlay_frame_fn g_get_frame = nullptr;
 int g_listener_source = 0;
@@ -1106,11 +1114,13 @@ void OverlayDraw() {
   void *submit_user = nullptr;
   everyone_overlay_use_config_fn use_config = nullptr;
   everyone_overlay_copy_config_fn copy_config = nullptr;
+  everyone_overlay_delete_config_fn delete_config = nullptr;
   everyone_overlay_simple_config_fn upload_config = nullptr;
   everyone_overlay_simple_config_fn refresh_configs = nullptr;
   void *config_user = nullptr;
   std::string use_config_id;
   std::string copy_config_id;
+  std::string delete_config_id;
   everyone_overlay_global_settings_fn global_fn = nullptr;
   everyone_overlay_global_settings global_value{};
   char submitted[sizeof(g_input)] = {0};
@@ -1139,13 +1149,17 @@ void OverlayDraw() {
     if (!g_open)
       return;
 
-    ImGui::SetNextWindowPos(ImVec2{16.0f * kTextScale, 16.0f * kTextScale});
+    const float margin = 16.0f * kTextScale;
+    const ImVec2 display_size = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2{margin, margin});
+    ImGui::SetNextWindowSize(
+        ImVec2{std::max(1.0f, display_size.x - margin * 2.0f), 0.0f},
+        ImGuiCond_Always);
     ImGui::SetNextWindowBgAlpha(0.8f);
     ImGui::Begin("Everyone", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
-                     ImGuiWindowFlags_NoBringToFrontOnFocus |
-                     ImGuiWindowFlags_AlwaysAutoResize);
+                     ImGuiWindowFlags_NoBringToFrontOnFocus);
 
     ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * kTextScale);
 
@@ -1327,55 +1341,177 @@ void OverlayDraw() {
           }
         } else if (i == kTabConfigs) {
           ImGui::Spacing();
-          ImGui::TextWrapped("%s", g_config_summary.c_str());
-          if (ImGui::SmallButton("Refresh")) {
+          const bool refresh_shortcut =
+              ImGui::IsKeyPressed(kShortcuts.refresh_configs, false);
+          ShortcutPrompt(kShortcuts.refresh_configs);
+          if (ImGui::SmallButton("Refresh") || refresh_shortcut) {
             refresh_configs = g_refresh_configs;
             config_user = g_config_user;
           }
-          ImGui::Separator();
+          ImGui::SameLine();
+          ShortcutPrompt(kShortcuts.next_config);
+          ImGui::TextDisabled("Next config");
 
-          for (const OverlayConfigEntry &config : g_configs) {
-            ImGui::PushID(config.id.c_str());
-            ImGui::Text("%s", config.label.c_str());
-            ImGui::SetItemTooltip("%s", config.id.c_str());
-
-            if (!config.uploader.empty()) {
-              ImGui::SameLine();
-              ImGui::TextDisabled("by %s", config.uploader.c_str());
+          const OverlayConfigEntry *selected_config = nullptr;
+          int selected_index = -1;
+          for (int index = 0; index < static_cast<int>(g_configs.size());
+               ++index) {
+            if (g_configs[index].selected) {
+              selected_config = &g_configs[index];
+              selected_index = index;
+              break;
             }
+          }
 
-            if (config.download_count > 0) {
-              ImGui::SameLine();
-              ImGui::TextDisabled("%d downloads", config.download_count);
-            }
+          if (ImGui::IsKeyPressed(kShortcuts.next_config, false) &&
+              !g_configs.empty()) {
+            const int next_index =
+                selected_index < 0
+                    ? 0
+                    : (selected_index + 1) %
+                          static_cast<int>(g_configs.size());
+            use_config_id = g_configs[next_index].id;
+            use_config = g_use_config;
+            config_user = g_config_user;
+          }
 
-            ImGui::SameLine();
-            if (config.selected) {
-              ImGui::TextColored(ImVec4(0.5f, 0.85f, 0.5f, 1.0f), "In use");
-            } else if (ImGui::SmallButton("Use config")) {
-              use_config_id = config.id;
-              use_config = g_use_config;
+          if (selected_config != nullptr) {
+            if (selected_config->can_upload && !g_upload_pending &&
+                ImGui::IsKeyPressed(kShortcuts.upload_config, false)) {
+              upload_config = g_upload_config;
               config_user = g_config_user;
             }
+            if (selected_config->can_copy &&
+                ImGui::IsKeyPressed(kShortcuts.copy_config, false)) {
+              copy_config_id = selected_config->id;
+              copy_config = g_copy_config;
+              config_user = g_config_user;
+            }
+            if (selected_config->can_edit &&
+                ImGui::IsKeyPressed(kShortcuts.delete_config, false)) {
+              delete_config_id = selected_config->id;
+              delete_config = g_delete_config;
+              config_user = g_config_user;
+            }
+          }
 
-            if (config.can_upload) {
-              ImGui::SameLine();
-              if (ImGui::SmallButton("Upload")) {
-                upload_config = g_upload_config;
+          ImGui::Separator();
+
+          const float shortcut_width =
+              ImGui::CalcTextSize("[C]").x + ImGui::GetStyle().ItemSpacing.x;
+          const float upload_width =
+              ImGui::CalcTextSize("Upload").x +
+              ImGui::GetStyle().FramePadding.x * 2.0f;
+          const float copy_width =
+              ImGui::CalcTextSize("Copy").x +
+              ImGui::GetStyle().FramePadding.x * 2.0f;
+          const float delete_width =
+              ImGui::CalcTextSize("Delete").x +
+              ImGui::GetStyle().FramePadding.x * 2.0f;
+          const float delete_copy_width =
+              shortcut_width + delete_width + ImGui::GetStyle().ItemSpacing.x +
+              shortcut_width + copy_width;
+          const float upload_prompt_width = shortcut_width + upload_width;
+          const float copy_prompt_width = shortcut_width + copy_width;
+          const float action_width =
+              std::max({upload_prompt_width, delete_copy_width,
+                        copy_prompt_width}) +
+              ImGui::GetStyle().CellPadding.x * 2.0f;
+
+          if (ImGui::BeginTable("##configs", 3,
+                                ImGuiTableFlags_NoSavedSettings)) {
+            ImGui::TableSetupColumn("##selected",
+                                    ImGuiTableColumnFlags_WidthFixed,
+                                    ImGui::GetFrameHeight());
+            ImGui::TableSetupColumn("##name",
+                                    ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("##actions",
+                                    ImGuiTableColumnFlags_WidthFixed,
+                                    action_width);
+
+            for (const OverlayConfigEntry &config : g_configs) {
+              ImGui::PushID(config.id.c_str());
+              ImGui::TableNextRow();
+
+              ImGui::TableSetColumnIndex(0);
+              const bool radio_clicked =
+                  ImGui::RadioButton("##select", config.selected);
+
+              ImGui::TableSetColumnIndex(1);
+              const bool name_clicked = ImGui::Selectable(
+                  config.label.c_str(), config.selected, 0,
+                  ImVec2(ImGui::GetContentRegionAvail().x, 0));
+              ImGui::SetItemTooltip("%s", config.tooltip.c_str());
+
+              if (!config.selected && (radio_clicked || name_clicked)) {
+                use_config_id = config.id;
+                use_config = g_use_config;
                 config_user = g_config_user;
               }
-            }
 
-            if (config.can_copy) {
-              ImGui::SameLine();
-              if (ImGui::SmallButton("Copy to my config")) {
-                copy_config_id = config.id;
-                copy_config = g_copy_config;
-                config_user = g_config_user;
+              ImGui::TableSetColumnIndex(2);
+              float buttons_width = 0.0f;
+              if (config.can_upload) {
+                buttons_width =
+                    (config.selected ? shortcut_width : 0.0f) + upload_width;
+              } else {
+                if (config.can_edit) {
+                  buttons_width +=
+                      (config.selected ? shortcut_width : 0.0f) + delete_width;
+                }
+                if (config.can_copy) {
+                  if (buttons_width > 0.0f)
+                    buttons_width += ImGui::GetStyle().ItemSpacing.x;
+                  buttons_width +=
+                      (config.selected ? shortcut_width : 0.0f) + copy_width;
+                }
               }
-            }
 
-            ImGui::PopID();
+              ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
+                                   ImGui::GetContentRegionAvail().x -
+                                   buttons_width);
+
+              if (config.can_upload) {
+                if (config.selected)
+                  ShortcutPrompt(kShortcuts.upload_config);
+                ImGui::BeginDisabled(g_upload_pending);
+                if (ImGui::SmallButton("Upload")) {
+                  g_upload_pending = true;
+                  upload_config = g_upload_config;
+                  config_user = g_config_user;
+                }
+                ImGui::EndDisabled();
+                ImGui::SetItemTooltip(
+                    "Upload this config so others can download it");
+              }
+
+              if (config.can_edit) {
+                if (config.selected)
+                  ShortcutPrompt(kShortcuts.delete_config);
+                if (ImGui::SmallButton("Delete")) {
+                  delete_config_id = config.id;
+                  delete_config = g_delete_config;
+                  config_user = g_config_user;
+                }
+              }
+
+              if (config.can_copy) {
+                if (config.can_edit)
+                  ImGui::SameLine();
+                if (config.selected)
+                  ShortcutPrompt(kShortcuts.copy_config);
+                if (ImGui::SmallButton("Copy")) {
+                  copy_config_id = config.id;
+                  copy_config = g_copy_config;
+                  config_user = g_config_user;
+                }
+                ImGui::SetItemTooltip(
+                    "Overwrite my config with a copy of this config");
+              }
+
+              ImGui::PopID();
+            }
+            ImGui::EndTable();
           }
         } else if (i == kTabTools) {
           ImGui::Spacing();
@@ -1453,6 +1589,9 @@ void OverlayDraw() {
 
   if (copy_config != nullptr && !copy_config_id.empty())
     copy_config(copy_config_id.c_str(), config_user);
+
+  if (delete_config != nullptr && !delete_config_id.empty())
+    delete_config(delete_config_id.c_str(), config_user);
 
   if (upload_config != nullptr)
     upload_config(config_user);
@@ -1559,6 +1698,7 @@ everyone_overlay_start(const everyone_overlay_callbacks *callbacks) {
     g_submit = callbacks->on_submit;
     g_use_config = callbacks->on_use_config;
     g_copy_config = callbacks->on_copy_config;
+    g_delete_config = callbacks->on_delete_config;
     g_upload_config = callbacks->on_upload_config;
     g_refresh_configs = callbacks->on_refresh_configs;
     g_config_user = callbacks->user;
@@ -1593,8 +1733,13 @@ extern "C" void everyone_overlay_set_features(int features) {
   g_features = static_cast<uint32_t>(features);
 }
 
+extern "C" void everyone_overlay_set_upload_pending(int pending) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_upload_pending = pending != 0;
+}
+
 extern "C" void everyone_overlay_set_configs(
-    const everyone_overlay_config *configs, int count, const char *summary) {
+    const everyone_overlay_config *configs, int count) {
   std::lock_guard<std::mutex> lock(g_mutex);
 
   g_configs.clear();
@@ -1608,22 +1753,20 @@ extern "C" void everyone_overlay_set_configs(
     size_t label_length = 0;
     while (label_length < kConfigLabelCapacity && config.label[label_length] != '\0')
       ++label_length;
-    size_t uploader_length = 0;
-    while (uploader_length < kConfigUploaderCapacity &&
-           config.uploader[uploader_length] != '\0')
-      ++uploader_length;
+    size_t tooltip_length = 0;
+    while (tooltip_length < kConfigTooltipCapacity &&
+           config.tooltip[tooltip_length] != '\0')
+      ++tooltip_length;
     g_configs.push_back(OverlayConfigEntry{
         std::string(config.id, id_length),
         std::string(config.label, label_length),
-        std::string(config.uploader, uploader_length),
-        config.download_count,
+        std::string(config.tooltip, tooltip_length),
         config.selected != 0,
         config.can_upload != 0,
         config.can_copy != 0,
+        config.can_edit != 0,
     });
   }
-
-  g_config_summary = summary != nullptr ? summary : "";
 }
 
 extern "C" void everyone_overlay_set_connected(int connected) {

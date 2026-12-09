@@ -81,7 +81,7 @@ type FrameFn = unsafe extern "C" fn(
 const NAME_CAPACITY: usize = 128;
 const CONFIG_ID_CAPACITY: usize = 65;
 const CONFIG_LABEL_CAPACITY: usize = 64;
-const CONFIG_UPLOADER_CAPACITY: usize = 64;
+const CONFIG_TOOLTIP_CAPACITY: usize = 128;
 const SETTINGS_TEXT_CAPACITY: usize = 128;
 const NOTE_TEXT_CAPACITY: usize = 256;
 const CHAT_TEXT_CAPACITY: usize = 256;
@@ -105,11 +105,11 @@ struct OverlayGlobalSettings {
 struct OverlayConfig {
     id: [u8; CONFIG_ID_CAPACITY],
     label: [u8; CONFIG_LABEL_CAPACITY],
-    uploader: [u8; CONFIG_UPLOADER_CAPACITY],
-    download_count: c_int,
+    tooltip: [u8; CONFIG_TOOLTIP_CAPACITY],
     selected: c_int,
     can_upload: c_int,
     can_copy: c_int,
+    can_edit: c_int,
 }
 
 type GlobalSettingsFn =
@@ -124,6 +124,7 @@ struct OverlayCallbacks {
     on_submit: Option<unsafe extern "C" fn(text: *const c_char, user: *mut c_void)>,
     on_use_config: Option<UseConfigFn>,
     on_copy_config: Option<CopyConfigFn>,
+    on_delete_config: Option<CopyConfigFn>,
     on_upload_config: Option<SimpleConfigFn>,
     on_refresh_configs: Option<SimpleConfigFn>,
     on_global_settings: Option<GlobalSettingsFn>,
@@ -139,11 +140,8 @@ unsafe extern "C" {
     fn everyone_overlay_set_mic_devices(names: *const *const c_char, count: c_int, selected: c_int);
     fn everyone_overlay_set_global_settings(settings: *const OverlayGlobalSettings);
     fn everyone_overlay_set_features(features: c_int);
-    fn everyone_overlay_set_configs(
-        configs: *const OverlayConfig,
-        count: c_int,
-        summary: *const c_char,
-    );
+    fn everyone_overlay_set_configs(configs: *const OverlayConfig, count: c_int);
+    fn everyone_overlay_set_upload_pending(pending: c_int);
 }
 
 fn copy_text(destination: &mut [u8], value: &str) {
@@ -195,7 +193,6 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
         everyone_overlay_set_features(client.features().bits() as c_int);
     }
 
-    let config_client = Arc::clone(&client);
     let user = Arc::into_raw(client) as *mut c_void;
     let log_path = LOG_PATH
         .get()
@@ -204,6 +201,7 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
         on_submit: Some(on_submit),
         on_use_config: Some(on_use_config),
         on_copy_config: Some(on_copy_config),
+        on_delete_config: Some(on_delete_config),
         on_upload_config: Some(on_upload_config),
         on_refresh_configs: Some(on_refresh_configs),
         on_global_settings: Some(on_global_settings),
@@ -216,7 +214,7 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
     let started = unsafe { everyone_overlay_start(&callbacks) == 0 };
     set_connected(connected);
     if started {
-        refresh_configs(&config_client);
+        refresh_configs();
     }
     started
 }
@@ -229,25 +227,13 @@ pub(crate) fn set_features(features: i32) {
     unsafe { everyone_overlay_set_features(features) };
 }
 
-pub(crate) fn refresh_configs(client: &Client) {
+pub(crate) fn set_upload_pending(pending: bool) {
+    unsafe { everyone_overlay_set_upload_pending(c_int::from(pending)) };
+}
+
+pub(crate) fn refresh_configs() {
     let configs = crate::settings::configs();
     let selected_id = crate::settings::selected_config_id();
-    let selected = selected_id
-        .as_deref()
-        .and_then(|id| configs.iter().find(|config| config.id == id));
-
-    let summary = match selected {
-        Some(config) => format!(
-            "Current config for {}: {} ({} downloads)",
-            client.config.game_name,
-            short_config_id(&config.id),
-            config.download_count
-        ),
-        None => format!("Current config for {}: default", client.config.game_name),
-    };
-    let Ok(summary) = CString::new(summary) else {
-        return;
-    };
 
     let overlay_configs: Vec<OverlayConfig> = configs
         .iter()
@@ -256,29 +242,22 @@ pub(crate) fn refresh_configs(client: &Client) {
             copy_text(&mut id, &config.id);
             let mut label = [0u8; CONFIG_LABEL_CAPACITY];
             copy_text(&mut label, &config.label);
-            let mut uploader = [0u8; CONFIG_UPLOADER_CAPACITY];
-            copy_text(
-                &mut uploader,
-                config.uploader_name.as_deref().unwrap_or_default(),
-            );
+            let mut tooltip = [0u8; CONFIG_TOOLTIP_CAPACITY];
+            copy_text(&mut tooltip, &config.tooltip);
             OverlayConfig {
                 id,
                 label,
-                uploader,
-                download_count: config.download_count.min(c_int::MAX as u32) as c_int,
+                tooltip,
                 selected: c_int::from(selected_id.as_deref() == Some(config.id.as_str())),
                 can_upload: c_int::from(config.can_upload),
                 can_copy: c_int::from(config.can_copy),
+                can_edit: c_int::from(config.can_edit),
             }
         })
         .collect();
 
     unsafe {
-        everyone_overlay_set_configs(
-            overlay_configs.as_ptr(),
-            overlay_configs.len() as c_int,
-            summary.as_ptr(),
-        )
+        everyone_overlay_set_configs(overlay_configs.as_ptr(), overlay_configs.len() as c_int)
     };
 }
 
@@ -351,17 +330,38 @@ unsafe extern "C" fn on_copy_config(id: *const c_char, _user: *mut c_void) {
     });
 }
 
-unsafe extern "C" fn on_upload_config(_user: *mut c_void) {
+unsafe extern "C" fn on_delete_config(id: *const c_char, _user: *mut c_void) {
+    let Some(id) = config_id_from_ptr(id) else {
+        return;
+    };
     let Some(client) = CLIENT.get().cloned() else {
         return;
     };
 
-    std::thread::spawn(move || match client.upload_config() {
-        Ok(()) => client.add_system_chat("Uploaded my config.", SystemMessageKind::Success),
+    std::thread::spawn(move || match client.delete_config(&id) {
+        Ok(()) => client.add_system_chat("Deleted config.", SystemMessageKind::Success),
         Err(error) => client.add_system_chat(
-            &format!("Failed to upload config: {error}"),
+            &format!("Failed to delete config: {error}"),
             SystemMessageKind::Error,
         ),
+    });
+}
+
+unsafe extern "C" fn on_upload_config(_user: *mut c_void) {
+    let Some(client) = CLIENT.get().cloned() else {
+        set_upload_pending(false);
+        return;
+    };
+
+    std::thread::spawn(move || {
+        match client.upload_config() {
+            Ok(()) => client.add_system_chat("Uploaded my config.", SystemMessageKind::Success),
+            Err(error) => client.add_system_chat(
+                &format!("Failed to upload config: {error}"),
+                SystemMessageKind::Error,
+            ),
+        }
+        set_upload_pending(false);
     });
 }
 

@@ -272,7 +272,7 @@ impl Client {
     }
 
     pub fn reload_settings(&self) -> Result<()> {
-        let settings = crate::settings::reload_remote(&self.config.game_name)?;
+        let settings = crate::settings::reload_remote(&self.config)?;
         self.apply_settings(settings);
         Ok(())
     }
@@ -289,22 +289,30 @@ impl Client {
             self.apply_settings(settings);
         } else {
             #[cfg(feature = "overlay")]
-            crate::overlay::refresh_configs(self);
+            crate::overlay::refresh_configs();
         }
         Ok(())
+    }
+
+    pub fn delete_config(&self, id: &str) -> Result<()> {
+        crate::settings::delete_config(&self.config, id)?;
+        self.refresh_configs()
     }
 
     pub fn upload_config(&self) -> Result<()> {
         crate::settings::upload_my_config(&self.config)?;
         #[cfg(feature = "overlay")]
-        crate::overlay::refresh_configs(self);
+        crate::overlay::refresh_configs();
         Ok(())
     }
 
     pub fn refresh_configs(&self) -> Result<()> {
-        crate::settings::refresh_remote_list(&self.config.game_name)?;
-        #[cfg(feature = "overlay")]
-        crate::overlay::refresh_configs(self);
+        if let Some(settings) = crate::settings::refresh(&self.config)? {
+            self.apply_settings(settings);
+        } else {
+            #[cfg(feature = "overlay")]
+            crate::overlay::refresh_configs();
+        }
         Ok(())
     }
 
@@ -316,7 +324,7 @@ impl Client {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = settings;
         self.events.push(Event::settings_reloaded());
         #[cfg(feature = "overlay")]
-        crate::overlay::refresh_configs(self);
+        crate::overlay::refresh_configs();
     }
 
     pub fn is_shutdown(&self) -> bool {
