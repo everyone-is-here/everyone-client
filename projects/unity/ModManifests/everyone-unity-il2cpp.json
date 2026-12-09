@@ -27,7 +27,7 @@
       "type": "Folder"
     },
     {
-      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-il2cpp/native/my-everyone-config.json",
+      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-il2cpp/EveryoneClient.BepInEx.Unity.IL2CPP.CoreCLR/native/my-config.json",
       "type": "File"
     },
     {

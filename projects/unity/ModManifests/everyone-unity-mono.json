@@ -27,7 +27,7 @@
       "type": "Folder"
     },
     {
-      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-mono/native/my-everyone-config.json",
+      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-mono/EveryoneClient.BepInEx5.Mono/native/my-config.json",
       "type": "File"
     },
     {

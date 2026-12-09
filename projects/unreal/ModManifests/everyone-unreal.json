@@ -28,7 +28,7 @@
   },
   "paths": [
     {
-      "path": "{{GameInstalledModsPath}}/ue4ss/Mods/everyone-ue/scripts/native/my-everyone-config.json",
+      "path": "{{GameInstalledModsPath}}/ue4ss/Mods/everyone-ue/scripts/native/my-config.json",
       "type": "File"
     },
     {

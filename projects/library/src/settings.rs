@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 
 const AUTH_BASE_URL: &str = "https://auth.raicuparta.com";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(3);
-const MY_CONFIG_FILE_NAME: &str = "my-everyone-config.json";
+const MY_CONFIG_FILE_NAME: &str = "my-config.json";
 pub const MY_CONFIG_ID: &str = "my";
 const NO_CONFIG_ID: &str = "none";
 const SCHEMA_URL: &str = "https://raw.githubusercontent.com/everyone-is-here/everyone-client/refs/heads/main/projects/library/schema/everyone-config-schema.json";

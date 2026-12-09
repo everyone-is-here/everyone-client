@@ -42,7 +42,7 @@
   },
   "paths": [
     {
-      "path": "{{GameInstalledModsPath}}/godot-loader-3/mods/everyone/native/my-everyone-config.json",
+      "path": "{{GameInstalledModsPath}}/godot-loader-3/mods/everyone/native/my-config.json",
       "type": "File"
     },
     {
