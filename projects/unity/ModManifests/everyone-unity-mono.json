@@ -33,6 +33,10 @@
     {
       "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/LogOutput.log",
       "type": "File"
+    },
+    {
+      "path": "{{SharedModsPath}}/everyone/global-settings.json",
+      "type": "File"
     }
   ],
   "hash": "{{HASH}}"

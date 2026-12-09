@@ -48,6 +48,10 @@
     {
       "path": "{{GameInstalledModsPath}}/godot-loader-3/mods/everyone",
       "type": "Folder"
+    },
+    {
+      "path": "{{SharedModsPath}}/everyone/global-settings.json",
+      "type": "File"
     }
   ],
   "hash": "{{HASH}}"
