@@ -49,13 +49,42 @@ var _origin_manager: OriginManager
 var _origin_check_time := ORIGIN_CHECK_INTERVAL
 var _last_scene := 0
 var _inspect_budget := 0
+var _log_file: FileAccess = null
+var _log_path := ""
+var _process_count := 0
 
 func _ready() -> void:
 	process_priority = 1000
-	print("EveryoneClient: ready")
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_log_path = OS.get_user_data_dir().path_join("everyone-godot.log")
+	_open_log()
+	_log("EveryoneClient: _ready start")
 	if not _load_extension():
+		_log("EveryoneClient: extension load failed")
 		return
 	_start_client()
+	_log("EveryoneClient: _ready complete")
+
+func _open_log() -> void:
+	if _log_path == "":
+		return
+	if FileAccess.file_exists(_log_path):
+		_log_file = FileAccess.open(_log_path, FileAccess.READ_WRITE)
+	else:
+		_log_file = FileAccess.open(_log_path, FileAccess.WRITE)
+	if _log_file != null:
+		_log_file.seek_end()
+
+func _log(message) -> void:
+	var line := "%s %s" % [Time.get_datetime_string_from_system(true), str(message)]
+	print(line)
+	if _log_file != null:
+		_log_file.store_line(line)
+		_log_file.flush()
+
+func _log_error(message) -> void:
+	_log("ERROR: " + str(message))
+	push_error(str(message))
 
 func _exit_tree() -> void:
 	if _client:
@@ -67,29 +96,32 @@ func _extension_path() -> String:
 
 func _load_extension() -> bool:
 	var extension_path := _extension_path()
+	_log("EveryoneClient: extension path=" + extension_path)
 	if not GDExtensionManager.is_extension_loaded(extension_path):
 		var status := GDExtensionManager.load_extension(extension_path)
-		print("EveryoneClient: extension load status: ", status)
+		_log("EveryoneClient: extension load status=" + str(status))
 		if status != OK:
-			push_error("EveryoneClient: failed to load " + extension_path)
+			_log_error("EveryoneClient: failed to load " + extension_path)
 			return false
 	if not ClassDB.class_exists(NATIVE_CLASS):
-		push_error("EveryoneClient: native class " + NATIVE_CLASS + " not registered")
+		_log_error("EveryoneClient: native class " + NATIVE_CLASS + " not registered")
 		return false
 	return true
 
 func _start_client() -> void:
+	_log("EveryoneClient: _start_client")
 	var instance = ClassDB.instantiate(NATIVE_CLASS)
 	if instance == null:
-		push_error("EveryoneClient: failed to instantiate " + NATIVE_CLASS)
+		_log_error("EveryoneClient: failed to instantiate " + NATIVE_CLASS)
 		return
 	_client = instance
 
 	var log_path := OS.get_user_data_dir().path_join("everyone-library.log")
 	_client.start(RAI_PAL_HOST, log_path)
+	_log("EveryoneClient: native start returned, log=" + log_path)
 	_client.set_engine_space(1.0, ENGINE_RIGHT, ENGINE_FORWARD, ENGINE_UP)
 	_units_per_meter = _client.units_per_meter()
-	print("EveryoneClient: native client started, log=", log_path)
+	_log("EveryoneClient: units_per_meter=" + str(_units_per_meter))
 
 	_primary_material = StandardMaterial3D.new()
 	_primary_material.albedo_color = Color.WHITE
@@ -102,10 +134,15 @@ func _start_client() -> void:
 	_secondary_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 
 	_origin_manager = OriginManager.new(self, _client)
+	_log("EveryoneClient: _start_client complete")
 
 func _process(delta: float) -> void:
 	if _client == null:
 		return
+
+	_process_count += 1
+	if _process_count == 1 or _process_count % 300 == 0:
+		_log("EveryoneClient: process frame " + str(_process_count))
 
 	_update_local_state()
 
@@ -167,6 +204,7 @@ func _scale_signs(node: Node) -> Vector3:
 	return Vector3(1.0 if scale.x >= 0.0 else -1.0, 1.0 if scale.y >= 0.0 else -1.0, 1.0 if scale.z >= 0.0 else -1.0)
 
 func _handle_event(event: Dictionary) -> void:
+	_log("EveryoneClient: event kind=" + str(event.get("kind", -1)) + " request=" + str(event.get("request_id", 0)))
 	match event["kind"]:
 		EventKind.PLAYER_JOIN, EventKind.PLAYER_UPDATE:
 			_handle_player_event(event)
@@ -184,13 +222,23 @@ func _handle_event(event: Dictionary) -> void:
 			pass
 
 func _handle_inspect(request_id: int) -> void:
-	_client.submit_inspection_result(request_id, JSON.stringify(_inspect_game()))
+	_log("EveryoneClient: inspect start request=" + str(request_id))
+	var result := _inspect_game()
+	_log("EveryoneClient: inspect built request=" + str(request_id))
+	_client.submit_inspection_result(request_id, JSON.stringify(result))
+	_log("EveryoneClient: inspect submitted request=" + str(request_id))
 
 func _handle_inspection_search(request_id: int) -> void:
-	_client.submit_inspection_result(request_id, JSON.stringify(_inspect_search(request_id)))
+	_log("EveryoneClient: search start request=" + str(request_id))
+	var result := _inspect_search(request_id)
+	_client.submit_inspection_result(request_id, JSON.stringify(result))
+	_log("EveryoneClient: search submitted request=" + str(request_id))
 
 func _handle_inspection_list(request_id: int) -> void:
-	_client.submit_inspection_result(request_id, JSON.stringify(_inspect_list(request_id)))
+	_log("EveryoneClient: list start request=" + str(request_id))
+	var result := _inspect_list(request_id)
+	_client.submit_inspection_result(request_id, JSON.stringify(result))
+	_log("EveryoneClient: list submitted request=" + str(request_id))
 
 func _inspect_list(request_id: int) -> Dictionary:
 	var all := []
@@ -308,14 +356,17 @@ func _inspect_transform(node: Node) -> Dictionary:
 		var control := node as Control
 		return {
 			"kind": "control",
-			"position": _vector_array(control.position),
-			"size": _vector_array(control.size),
-			"global_position": _vector_array(control.global_position),
+			"position": _vector2_array(control.position),
+			"size": _vector2_array(control.size),
+			"global_position": _vector2_array(control.global_position),
 		}
 	return {}
 
 func _vector_array(value: Vector3) -> Array:
 	return [value.x, value.y, value.z]
+
+func _vector2_array(value: Vector2) -> Array:
+	return [value.x, value.y]
 
 func _quat_array(value: Quaternion) -> Array:
 	return [value.x, value.y, value.z, value.w]
@@ -333,17 +384,17 @@ func _inspect_search(request_id: int) -> Dictionary:
 		for node in _candidates(query):
 			if not _node_matches(node, query) or _node_excluded(node, exclude):
 				continue
-			var resolved := node
+			var resolved: Node = node
 			var child_path: String = query["child_path"]
 			var child_path_resolved := false
 			var child_path_missing := child_path != ""
 			if child_path != "":
-				var child := node.get_node_or_null(child_path)
+				var child: Node = node.get_node_or_null(child_path)
 				if child != null:
 					resolved = child
 					child_path_resolved = true
 					child_path_missing = false
-			var instance_id := resolved.get_instance_id()
+			var instance_id: int = resolved.get_instance_id()
 			if seen.has(instance_id):
 				continue
 			seen[instance_id] = true

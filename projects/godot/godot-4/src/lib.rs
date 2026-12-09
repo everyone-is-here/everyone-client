@@ -294,6 +294,7 @@ impl EveryoneClient {
             ),
         );
         dict.set("collectible_id", i64::from(event.collectible_id));
+        dict.set("request_id", i64::from(event.request_id));
         dict
     }
 

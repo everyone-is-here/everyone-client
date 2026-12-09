@@ -48,17 +48,25 @@ var _origin_manager: OriginManager
 var _origin_check_time := ORIGIN_CHECK_INTERVAL
 var _last_scene := 0
 var _inspect_budget := 0
+var _log_file = null
+var _log_path := ""
+var _process_count := 0
 
 func _ready() -> void:
 	process_priority = 1000
-	print("EveryoneClient: ready")
+	pause_mode = Node.PAUSE_MODE_PROCESS
+	_log_path = OS.get_user_data_dir().plus_file("everyone-godot.log")
+	_open_log()
+	_log("EveryoneClient: _ready start")
 	if not _load_client():
+		_log("EveryoneClient: native load failed")
 		return
 	var log_path = OS.get_user_data_dir().plus_file("everyone-library.log")
 	_client.start(RAI_PAL_HOST, log_path)
+	_log("EveryoneClient: native start returned, log=" + log_path)
 	_client.set_engine_space(1.0, ENGINE_RIGHT, ENGINE_FORWARD, ENGINE_UP)
 	_units_per_meter = _client.units_per_meter()
-	print("EveryoneClient: native client started, log=", log_path)
+	_log("EveryoneClient: units_per_meter=" + str(_units_per_meter))
 
 	_primary_material = SpatialMaterial.new()
 	_primary_material.albedo_color = Color(1.0, 1.0, 1.0)
@@ -71,6 +79,29 @@ func _ready() -> void:
 	_secondary_material.params_cull_mode = SpatialMaterial.CULL_DISABLED
 
 	_origin_manager = OriginManager.new(self, _client)
+	_log("EveryoneClient: _ready complete")
+
+func _open_log() -> void:
+	if _log_path == "":
+		return
+	var file = File.new()
+	var error = file.open(_log_path, File.READ_WRITE)
+	if error != OK:
+		error = file.open(_log_path, File.WRITE)
+	if error == OK:
+		file.seek_end()
+		_log_file = file
+
+func _log(message) -> void:
+	var line = "[%d] %s" % [OS.get_ticks_msec(), str(message)]
+	print(line)
+	if _log_file != null:
+		_log_file.store_line(line)
+		_log_file.flush()
+
+func _log_error(message) -> void:
+	_log("ERROR: " + str(message))
+	push_error(str(message))
 
 func _exit_tree() -> void:
 	if _client:
@@ -113,6 +144,10 @@ func _load_client() -> bool:
 func _process(delta: float) -> void:
 	if _client == null:
 		return
+
+	_process_count += 1
+	if _process_count == 1 or _process_count % 300 == 0:
+		_log("EveryoneClient: process frame " + str(_process_count))
 
 	_update_local_state()
 
@@ -174,6 +209,7 @@ func _scale_signs(node: Node) -> Vector3:
 	return Vector3(1.0 if scale.x >= 0.0 else -1.0, 1.0 if scale.y >= 0.0 else -1.0, 1.0 if scale.z >= 0.0 else -1.0)
 
 func _handle_event(event: Dictionary) -> void:
+	_log("EveryoneClient: event kind=" + str(event.get("kind", -1)) + " request=" + str(event.get("request_id", 0)))
 	match event["kind"]:
 		EventKind.PLAYER_JOIN, EventKind.PLAYER_UPDATE:
 			_handle_player_event(event)
@@ -191,13 +227,23 @@ func _handle_event(event: Dictionary) -> void:
 			pass
 
 func _handle_inspect(request_id: int) -> void:
-	_client.submit_inspection_result(request_id, JSON.print(_inspect_game()))
+	_log("EveryoneClient: inspect start request=" + str(request_id))
+	var result = _inspect_game()
+	_log("EveryoneClient: inspect built request=" + str(request_id))
+	_client.submit_inspection_result(request_id, JSON.print(result))
+	_log("EveryoneClient: inspect submitted request=" + str(request_id))
 
 func _handle_inspection_search(request_id: int) -> void:
-	_client.submit_inspection_result(request_id, JSON.print(_inspect_search(request_id)))
+	_log("EveryoneClient: search start request=" + str(request_id))
+	var result = _inspect_search(request_id)
+	_client.submit_inspection_result(request_id, JSON.print(result))
+	_log("EveryoneClient: search submitted request=" + str(request_id))
 
 func _handle_inspection_list(request_id: int) -> void:
-	_client.submit_inspection_result(request_id, JSON.print(_inspect_list(request_id)))
+	_log("EveryoneClient: list start request=" + str(request_id))
+	var result = _inspect_list(request_id)
+	_client.submit_inspection_result(request_id, JSON.print(result))
+	_log("EveryoneClient: list submitted request=" + str(request_id))
 
 func _inspect_list(request_id: int) -> Dictionary:
 	var all := []
