@@ -1621,11 +1621,6 @@ void OverlayDraw() {
             auto_find_action = 0;
           ImGui::SetItemTooltip(
               "Search for a likely player and bone, then update LocalPlayer only");
-          ImGui::SameLine();
-          if (ImGui::Button("Try auto-find camera"))
-            auto_find_action = 1;
-          ImGui::SetItemTooltip(
-              "Search for a non-default camera, then update MainCamera only");
         }
 
         ImGui::EndTabItem();

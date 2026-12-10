@@ -426,17 +426,13 @@ unsafe extern "C" fn on_keyboard_capture_failed(user: *mut c_void) {
     );
 }
 
-unsafe extern "C" fn on_auto_find(action: c_int, _user: *mut c_void) {
+unsafe extern "C" fn on_auto_find(_action: c_int, _user: *mut c_void) {
     let Some(client) = CLIENT.get().cloned() else {
         return;
     };
 
     std::thread::spawn(move || {
-        let result = if action == 0 {
-            crate::mcp::auto_find_player(&client)
-        } else {
-            crate::mcp::auto_find_camera(&client)
-        };
+        let result = crate::mcp::auto_find_player(&client);
         match result {
             Ok(_) => {
                 client.add_system_chat("Auto config preset applied.", SystemMessageKind::Success)
