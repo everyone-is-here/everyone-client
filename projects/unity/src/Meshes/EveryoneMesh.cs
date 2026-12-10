@@ -63,6 +63,14 @@ public class EveryoneMesh : MonoBehaviour
   private void OnSettings(GameSettings settings)
   {
     _renderer.material = _materialVariant == MaterialVariant.Primary ? ShaderHelper.GetPrimaryMaterial(settings) : ShaderHelper.GetSecondaryMaterial(settings);
+    gameObject.layer = Mathf.Clamp(settings.Rendering.Layer, 0, 31);
+    try
+    {
+      _renderer.sortingOrder = Mathf.Clamp(settings.Rendering.SortOrder, short.MinValue, short.MaxValue);
+    }
+    catch (Exception)
+    {
+    }
   }
 
   public static Mesh MakeMesh(string meshName, Vector3[] vertices, int[] triangles, Vector2[] uvs = null)

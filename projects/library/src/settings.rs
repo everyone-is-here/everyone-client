@@ -167,6 +167,8 @@ impl WorldTextScale {
 pub struct RenderingSettings {
     pub shader_name: String,
     pub render_queue: i32,
+    pub layer: i32,
+    pub sort_order: i32,
     pub world_text_scale: WorldTextScale,
 }
 
@@ -175,6 +177,8 @@ impl Default for RenderingSettings {
         Self {
             shader_name: String::new(),
             render_queue: 4000,
+            layer: 0,
+            sort_order: 0,
             world_text_scale: WorldTextScale::default(),
         }
     }
@@ -740,6 +744,8 @@ mod tests {
         let settings: Settings = serde_json::from_str(r#"{"BaseScale": 2.5}"#).unwrap();
         assert_eq!(settings.base_scale, 2.5);
         assert_eq!(settings.rendering.render_queue, 4000);
+        assert_eq!(settings.rendering.layer, 0);
+        assert_eq!(settings.rendering.sort_order, 0);
     }
 
     #[test]

@@ -33,6 +33,8 @@ public class GameSettings
   {
     public string ShaderName = "";
     public int RenderQueue = 4000;
+    public int Layer;
+    public int SortOrder;
   }
 
   public float UnitsPerMeter = 1;

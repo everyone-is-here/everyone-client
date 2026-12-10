@@ -549,6 +549,8 @@ pub extern "C" fn everyone_library_submit_inspection_result(id: i32, text: *cons
 pub struct EveryoneRenderingSettings {
     pub shader_name_len: i32,
     pub render_queue: i32,
+    pub layer: i32,
+    pub sort_order: i32,
     pub shader_name: [u8; NAME_CAPACITY],
 }
 
@@ -566,6 +568,8 @@ pub extern "C" fn everyone_library_rendering_settings(out: *mut EveryoneRenderin
         let mut result: EveryoneRenderingSettings = unsafe { std::mem::zeroed() };
         let settings = client.settings();
         result.render_queue = settings.rendering.render_queue;
+        result.layer = settings.rendering.layer;
+        result.sort_order = settings.rendering.sort_order;
         result.shader_name_len = copy_string(
             &settings.rendering.shader_name,
             result.shader_name.as_mut_slice(),

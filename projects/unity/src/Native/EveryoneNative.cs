@@ -107,6 +107,8 @@ namespace EveryoneClient.Native
         {
             public int ShaderNameLength;
             public int RenderQueue;
+            public int Layer;
+            public int SortOrder;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)] public byte[] ShaderName;
 
             public string ShaderNameText => Encoding.UTF8.GetString(ShaderName, 0, ShaderNameLength);
@@ -595,6 +597,8 @@ namespace EveryoneClient.Native
                 var native = (RenderingSettingsNative)Marshal.PtrToStructure(buffer, typeof(RenderingSettingsNative));
                 result.ShaderName = native.ShaderNameText;
                 result.RenderQueue = native.RenderQueue;
+                result.Layer = native.Layer;
+                result.SortOrder = native.SortOrder;
             }
             finally
             {

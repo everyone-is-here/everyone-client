@@ -75,6 +75,20 @@
                     "maximum": 5000,
                     "default": 4000
                 },
+                "Layer": {
+                    "type": "number",
+                    "description": "Layer to use for Everyone's rendered objects. Only applies to engines that support layers.",
+                    "minimum": 0,
+                    "maximum": 31,
+                    "default": 0
+                },
+                "SortOrder": {
+                    "type": "number",
+                    "description": "Sorting order for Everyone's renderers within their sorting layer. Higher values render on top of lower ones. Only applies to engines that support renderer sorting order.",
+                    "minimum": -32768,
+                    "maximum": 32767,
+                    "default": 0
+                },
                 "WorldTextScale": {
                     "type": "string",
                     "description": "How world text scales with distance. Auto uses Distance for most games, but Static when LocalPlayer is configured.",
