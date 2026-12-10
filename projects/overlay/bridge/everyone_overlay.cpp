@@ -113,6 +113,8 @@ InGameOverlay::RendererHook_t *g_renderer = nullptr;
 bool g_open = false;
 // One-shot: focus the message field on the frame after opening.
 bool g_focus = false;
+// One-shot: select the chat tab on the frame after opening.
+bool g_open_chat_tab = false;
 // When false the message field is disabled; nothing can be sent.
 bool g_connected = false;
 char g_input[256] = {0};
@@ -211,6 +213,15 @@ struct OverlayConfigEntry {
 
 std::vector<OverlayConfigEntry> g_configs;
 bool g_upload_pending = false;
+std::string g_delete_confirm_id;
+std::string g_delete_confirm_label;
+bool g_delete_confirm_requested = false;
+
+void RequestDeleteConfig(const OverlayConfigEntry &config) {
+  g_delete_confirm_id = config.id;
+  g_delete_confirm_label = config.label;
+  g_delete_confirm_requested = true;
+}
 
 everyone_overlay_frame_fn g_get_frame = nullptr;
 int g_listener_source = 0;
@@ -438,8 +449,10 @@ void ApplyInputCaptureLocked() {
 // Caller must hold g_mutex.
 void SetOpenLocked(bool open) {
   g_open = open;
-  if (open)
+  if (open) {
     g_focus = true;
+    g_open_chat_tab = true;
+  }
   ApplyInputCaptureLocked();
 }
 
@@ -1179,6 +1192,10 @@ void OverlayDraw() {
     int requested_tab = -1;
     if (ImGui::IsKeyPressed(ImGuiKey_Tab, false))
       requested_tab = (g_active_tab + 1) % kTabCount;
+    if (g_open_chat_tab) {
+      requested_tab = kTabChat;
+      g_open_chat_tab = false;
+    }
 
     auto notify_global_changed = [&]() {
       global_fn = g_global_settings_callback;
@@ -1403,9 +1420,7 @@ void OverlayDraw() {
             }
             if (selected_config->can_edit &&
                 ImGui::IsKeyPressed(kShortcuts.delete_config, false)) {
-              delete_config_id = selected_config->id;
-              delete_config = g_delete_config;
-              config_user = g_config_user;
+              RequestDeleteConfig(*selected_config);
             }
           }
 
@@ -1506,9 +1521,7 @@ void OverlayDraw() {
                 if (config.selected)
                   ShortcutPrompt(kShortcuts.delete_config);
                 if (ImGui::SmallButton("Delete")) {
-                  delete_config_id = config.id;
-                  delete_config = g_delete_config;
-                  config_user = g_config_user;
+                  RequestDeleteConfig(config);
                 }
               }
 
@@ -1617,6 +1630,31 @@ void OverlayDraw() {
         ImGui::EndTabItem();
       }
       ImGui::EndTabBar();
+    }
+
+    if (g_delete_confirm_requested) {
+      ImGui::OpenPopup("Delete config?");
+      g_delete_confirm_requested = false;
+    }
+    if (ImGui::BeginPopupModal("Delete config?", nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize)) {
+      ImGui::Text("Delete \"%s\" from the server?",
+                  g_delete_confirm_label.c_str());
+      if (ImGui::Button("Delete")) {
+        delete_config_id = g_delete_confirm_id;
+        delete_config = g_delete_config;
+        config_user = g_config_user;
+        g_delete_confirm_id.clear();
+        g_delete_confirm_label.clear();
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::SameLine();
+      if (ImGui::Button("Cancel")) {
+        g_delete_confirm_id.clear();
+        g_delete_confirm_label.clear();
+        ImGui::CloseCurrentPopup();
+      }
+      ImGui::EndPopup();
     }
 
     // Right-align the shortcut prompt and exit button on the same row as the
