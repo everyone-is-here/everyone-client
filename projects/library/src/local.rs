@@ -34,6 +34,8 @@ pub struct LocalState {
     camera_scale_x: AtomicU32,
     camera_scale_y: AtomicU32,
     camera_fov: AtomicU32,
+    camera_viewport: [AtomicU32; 6],
+    has_camera_viewport: AtomicBool,
     has_camera: AtomicBool,
     overlay_rendering: AtomicBool,
 
@@ -56,6 +58,17 @@ fn load3(slots: &[AtomicU32; 3]) -> [f32; 3] {
         f32::from_bits(slots[0].load(Ordering::Relaxed)),
         f32::from_bits(slots[1].load(Ordering::Relaxed)),
         f32::from_bits(slots[2].load(Ordering::Relaxed)),
+    ]
+}
+
+fn load6(slots: &[AtomicU32; 6]) -> [f32; 6] {
+    [
+        f32::from_bits(slots[0].load(Ordering::Relaxed)),
+        f32::from_bits(slots[1].load(Ordering::Relaxed)),
+        f32::from_bits(slots[2].load(Ordering::Relaxed)),
+        f32::from_bits(slots[3].load(Ordering::Relaxed)),
+        f32::from_bits(slots[4].load(Ordering::Relaxed)),
+        f32::from_bits(slots[5].load(Ordering::Relaxed)),
     ]
 }
 
@@ -87,6 +100,8 @@ impl LocalState {
             camera_scale_x: AtomicU32::new(0),
             camera_scale_y: AtomicU32::new(0),
             camera_fov: AtomicU32::new(0),
+            camera_viewport: [const { AtomicU32::new(0) }; 6],
+            has_camera_viewport: AtomicBool::new(false),
             has_camera: AtomicBool::new(false),
             overlay_rendering: AtomicBool::new(false),
             listener_source: AtomicI32::new(LISTENER_PLAYER),
@@ -184,6 +199,34 @@ impl LocalState {
             .store((scale_y * scale_units).to_bits(), Ordering::Relaxed);
         self.camera_fov.store(fov.to_bits(), Ordering::Relaxed);
         self.has_camera.store(true, Ordering::Release);
+    }
+
+    pub fn set_camera_viewport(
+        &self,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        screen_width: f32,
+        screen_height: f32,
+    ) {
+        for (slot, value) in self
+            .camera_viewport
+            .iter()
+            .zip([x, y, width, height, screen_width, screen_height])
+        {
+            slot.store(value.to_bits(), Ordering::Relaxed);
+        }
+        self.has_camera_viewport.store(
+            width > 0.0 && height > 0.0 && screen_width > 0.0 && screen_height > 0.0,
+            Ordering::Release,
+        );
+    }
+
+    pub fn camera_viewport(&self) -> Option<[f32; 6]> {
+        self.has_camera_viewport
+            .load(Ordering::Acquire)
+            .then(|| load6(&self.camera_viewport))
     }
 
     pub fn set_overlay_rendering(&self, enabled: bool) {

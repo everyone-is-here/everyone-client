@@ -59,7 +59,8 @@ struct everyone_overlay_config {
 typedef int (*everyone_overlay_frame_fn)(
     float dt, float *camera_position, float *camera_forward,
     float *camera_right, float *camera_up, float *camera_scale_x,
-    float *camera_scale_y, float *camera_fov, float *engine_right,
+    float *camera_scale_y, float *camera_fov, float *camera_viewport,
+    float *engine_right,
     float *engine_up, float *engine_forward, float *player_positions,
     float *player_rotations, int *player_scale_signs, char *player_names,
     float *pet_positions, float *pet_rotations, int *pet_counts,
@@ -535,6 +536,7 @@ void DrawCommandSuggestions() {
 }
 
 struct Projection {
+  ImVec2 origin;
   ImVec2 size;
   bool use_scale;
   bool orthographic;
@@ -550,8 +552,10 @@ auto project_point(const Projection &projection, float cam_x, float cam_y,
                    float cam_z, float &out_x, float &out_y,
                    float &pixels_per_unit) -> bool {
   if (projection.use_scale && projection.orthographic) {
-    out_x = projection.size.x * 0.5f + cam_x * projection.scale_x;
-    out_y = projection.size.y * 0.5f - cam_y * projection.scale_y;
+    out_x = projection.origin.x + projection.size.x * 0.5f +
+            cam_x * projection.scale_x;
+    out_y = projection.origin.y + projection.size.y * 0.5f -
+            cam_y * projection.scale_y;
     pixels_per_unit = projection.scale_x;
     return true;
   }
@@ -560,14 +564,18 @@ auto project_point(const Projection &projection, float cam_x, float cam_y,
     return false;
 
   if (projection.use_scale) {
-    out_x = projection.size.x * 0.5f + (cam_x / cam_z) * projection.scale_x;
-    out_y = projection.size.y * 0.5f - (cam_y / cam_z) * projection.scale_y;
+    out_x = projection.origin.x + projection.size.x * 0.5f +
+            (cam_x / cam_z) * projection.scale_x;
+    out_y = projection.origin.y + projection.size.y * 0.5f -
+            (cam_y / cam_z) * projection.scale_y;
     pixels_per_unit = projection.scale_x / cam_z;
   } else {
     const float ndc_x = cam_x / (cam_z * projection.tan_half_x);
     const float ndc_y = cam_y / (cam_z * projection.tan_half_y);
-    out_x = (ndc_x * 0.5f + 0.5f) * projection.size.x;
-    out_y = (0.5f - ndc_y * 0.5f) * projection.size.y;
+    out_x = projection.origin.x +
+            (ndc_x * 0.5f + 0.5f) * projection.size.x;
+    out_y = projection.origin.y +
+            (0.5f - ndc_y * 0.5f) * projection.size.y;
     pixels_per_unit =
         0.5f * projection.size.x / (cam_z * projection.tan_half_x);
   }
@@ -789,8 +797,7 @@ struct ShapeInstance {
 
 void DrawScreenTexts(const char *texts, const int *revealed, int count,
                      const char *own_chat_texts, int own_chat_count,
-                     const char *startup_message,
-                     const Projection &projection) {
+                     const char *startup_message) {
   if (count <= 0 && own_chat_count <= 0 && startup_message == nullptr)
     return;
 
@@ -813,13 +820,14 @@ void DrawScreenTexts(const char *texts, const int *revealed, int count,
 
   const float note_font_size = font_size * kWorldTextScale;
   const float line_height = note_font_size * 1.2f;
-  float y = projection.size.y * 0.75f -
+  const ImVec2 size = ImGui::GetIO().DisplaySize;
+  float y = size.y * 0.75f -
             line_height * static_cast<float>(nearby.size()) * 0.5f;
   for (const char *text : nearby) {
     const ImVec2 text_size =
         font->CalcTextSizeA(note_font_size, FLT_MAX, 0.0f, text);
     DrawBackdropText(draw, font, note_font_size,
-                     ImVec2((projection.size.x - text_size.x) * 0.5f, y),
+                     ImVec2((size.x - text_size.x) * 0.5f, y),
                      IM_COL32(255, 255, 255, 255), text);
     y += line_height;
   }
@@ -851,6 +859,7 @@ void DrawWorldMarkers() {
   float camera_scale_x = 0.0f;
   float camera_scale_y = 0.0f;
   float camera_fov = 1.5707963f;
+  float camera_viewport[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
   float engine_right[3] = {1.0f, 0.0f, 0.0f};
   float engine_up[3] = {0.0f, 1.0f, 0.0f};
   float engine_forward[3] = {0.0f, 0.0f, 1.0f};
@@ -880,7 +889,8 @@ void DrawWorldMarkers() {
 
   const int count = get_frame(
       ImGui::GetIO().DeltaTime, camera_position, camera_forward, camera_right,
-      camera_up, &camera_scale_x, &camera_scale_y, &camera_fov, engine_right,
+      camera_up, &camera_scale_x, &camera_scale_y, &camera_fov, camera_viewport,
+      engine_right,
       engine_up, engine_forward, players, player_rotations, player_scale_signs,
       names, pet_positions, pet_rotations, pet_counts, local_pet_positions,
       local_pet_rotations, &local_pet_count, kMaxPlayers, note_positions,
@@ -897,19 +907,57 @@ void DrawWorldMarkers() {
           {chat_texts + i * kChatTextCapacity, chat_kinds[i]});
   }
 
-  const ImVec2 size = ImGui::GetIO().DisplaySize;
-  if (size.x <= 0.0f || size.y <= 0.0f)
+  const ImVec2 display_size = ImGui::GetIO().DisplaySize;
+  if (display_size.x <= 0.0f || display_size.y <= 0.0f)
     return;
 
+  ImVec2 viewport_origin(0.0f, 0.0f);
+  ImVec2 viewport_size = display_size;
+  if (camera_viewport[2] > 0.0f && camera_viewport[3] > 0.0f) {
+    viewport_origin = ImVec2(camera_viewport[0], camera_viewport[1]);
+    viewport_size = ImVec2(camera_viewport[2], camera_viewport[3]);
+
+    const float screen_width = camera_viewport[4];
+    const float screen_height = camera_viewport[5];
+    if (screen_width > 0.0f && screen_height > 0.0f &&
+        (screen_width != display_size.x || screen_height != display_size.y)) {
+      const float scale = std::min(display_size.x / screen_width,
+                                   display_size.y / screen_height);
+      const float offset_x = (display_size.x - screen_width * scale) * 0.5f;
+      const float offset_y = (display_size.y - screen_height * scale) * 0.5f;
+      viewport_origin = ImVec2(offset_x + viewport_origin.x * scale,
+                               offset_y + viewport_origin.y * scale);
+      viewport_size = ImVec2(viewport_size.x * scale, viewport_size.y * scale);
+    }
+  }
+
+  static ImVec2 logged_display(-1.0f, -1.0f);
+  static ImVec2 logged_viewport(-1.0f, -1.0f);
+  static ImVec2 logged_viewport_size(-1.0f, -1.0f);
+  if (display_size.x != logged_display.x || display_size.y != logged_display.y ||
+      viewport_origin.x != logged_viewport.x ||
+      viewport_origin.y != logged_viewport.y ||
+      viewport_size.x != logged_viewport_size.x ||
+      viewport_size.y != logged_viewport_size.y) {
+    DebugLog("[everyone-overlay] display %.0fx%.0f screen %.0fx%.0f viewport "
+             "%.0f,%.0f %.0fx%.0f",
+             display_size.x, display_size.y, camera_viewport[4],
+             camera_viewport[5], viewport_origin.x, viewport_origin.y,
+             viewport_size.x, viewport_size.y);
+    logged_display = display_size;
+    logged_viewport = viewport_origin;
+    logged_viewport_size = viewport_size;
+  }
+
   const float tan_half_x = std::tan(camera_fov * 0.5f);
-  const float tan_half_y = tan_half_x / (size.x / size.y);
+  const float tan_half_y = tan_half_x / (viewport_size.x / viewport_size.y);
   const bool use_scale = camera_scale_x > 0.0f && camera_scale_y > 0.0f;
   // A non-positive FOV marks an orthographic camera: scale is then pixels per
   // world unit rather than pixels per unit of depth.
   const bool orthographic = use_scale && camera_fov <= 0.0f;
-  const Projection projection{size,           use_scale,      orthographic,
-                              camera_scale_x, camera_scale_y, tan_half_x,
-                              tan_half_y};
+  const Projection projection{viewport_origin, viewport_size, use_scale,
+                              orthographic,    camera_scale_x, camera_scale_y,
+                              tan_half_x,      tan_half_y};
 
   ImDrawList *draw = ImGui::GetBackgroundDrawList();
   ImFont *font = ImGui::GetFont();
@@ -1082,7 +1130,7 @@ void DrawWorldMarkers() {
 
   DrawScreenTexts(
       note_texts, note_revealed, note_count, own_chat_texts, own_chat_count,
-      startup_message.empty() ? nullptr : startup_message.c_str(), projection);
+      startup_message.empty() ? nullptr : startup_message.c_str());
 }
 
 ImU32 ChatLineColor(int kind) {

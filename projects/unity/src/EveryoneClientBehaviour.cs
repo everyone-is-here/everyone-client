@@ -42,6 +42,15 @@ namespace EveryoneClient
     private static Camera _fallbackCamera;
     private static int _lastScene = int.MinValue;
     private static bool _nativeStarted;
+    private static Renderer _viewportRenderer;
+    private static Camera _viewportDisplayCamera;
+    private static RenderTexture _viewportTexture;
+    private static int _viewportScreenWidth;
+    private static int _viewportScreenHeight;
+    private static int _loggedViewportScreenWidth;
+    private static int _loggedViewportScreenHeight;
+    private static bool _loggedViewportFullScreen;
+    private static RenderTexture _loggedViewportTexture;
 
     public static Camera MainCamera { get; private set; }
 
@@ -303,10 +312,35 @@ namespace EveryoneClient
     private static void UpdateCameraPose()
     {
       var originManager = OriginManager.Instance;
-      if (MainCamera == null || originManager.IsNullOrDestroyed()) return;
+      if (MainCamera == null || originManager.IsNullOrDestroyed())
+      {
+        EveryoneNative.SetCameraViewport(0f, 0f, 0f, 0f, 0f, 0f);
+        return;
+      }
 
       var cameraTransform = MainCamera.transform;
+      var targetTexture = MainCamera.targetTexture;
       GetCameraProjection(MainCamera, out var scaleX, out var scaleY, out var fov);
+
+      if (TryGetCameraViewport(MainCamera, targetTexture, out var viewport))
+      {
+        if (targetTexture != null && targetTexture.width > 0 && targetTexture.height > 0)
+        {
+          scaleX *= viewport.width / targetTexture.width;
+          scaleY *= viewport.height / targetTexture.height;
+        }
+        EveryoneNative.SetCameraViewport(viewport.x, viewport.y, viewport.width, viewport.height, Screen.width, Screen.height);
+      }
+      else
+      {
+        if (targetTexture != null && targetTexture.width > 0 && targetTexture.height > 0)
+        {
+          scaleX *= (float)Screen.width / targetTexture.width;
+          scaleY *= (float)Screen.height / targetTexture.height;
+        }
+        EveryoneNative.SetCameraViewport(0f, 0f, 0f, 0f, 0f, 0f);
+      }
+
       EveryoneNative.SetCameraPose(
         originManager.GetLocalPosition(cameraTransform.position),
         originManager.GetLocalRotation(cameraTransform.rotation),
@@ -333,13 +367,6 @@ namespace EveryoneClient
       scaleX = rightPoint.x - centerPoint.x;
       scaleY = upPoint.y - centerPoint.y;
 
-      var targetTexture = camera.targetTexture;
-      if (targetTexture != null && targetTexture.width > 0 && targetTexture.height > 0)
-      {
-        scaleX *= (float)Screen.width / targetTexture.width;
-        scaleY *= (float)Screen.height / targetTexture.height;
-      }
-
       if (scaleX <= 0f || scaleY <= 0f)
       {
         scaleX = 0f;
@@ -355,6 +382,152 @@ namespace EveryoneClient
         var verticalRadians = camera.fieldOfView * Mathf.Deg2Rad;
         fov = 2f * Mathf.Atan(Mathf.Tan(verticalRadians * 0.5f) * camera.aspect);
       }
+    }
+
+    private static bool TryGetCameraViewport(Camera camera, RenderTexture targetTexture, out Rect viewport)
+    {
+      viewport = default;
+      if (camera == null) return false;
+
+      LogViewportState(camera, targetTexture);
+
+      if (targetTexture == null)
+      {
+        var pixelRect = camera.pixelRect;
+        if (pixelRect.width <= 0f || pixelRect.height <= 0f) return false;
+
+        viewport = new Rect(
+          pixelRect.x,
+          Screen.height - pixelRect.y - pixelRect.height,
+          pixelRect.width,
+          pixelRect.height);
+        return true;
+      }
+
+      if (_viewportTexture != targetTexture ||
+          _viewportScreenWidth != Screen.width ||
+          _viewportScreenHeight != Screen.height)
+      {
+        RefreshViewportSource(targetTexture);
+      }
+
+      if (_viewportRenderer == null || _viewportDisplayCamera == null) return false;
+      return TryProjectViewport(_viewportDisplayCamera, _viewportRenderer, out viewport);
+    }
+
+    private static void LogViewportState(Camera camera, RenderTexture targetTexture)
+    {
+      if (Screen.width == _loggedViewportScreenWidth &&
+          Screen.height == _loggedViewportScreenHeight &&
+          Screen.fullScreen == _loggedViewportFullScreen &&
+          targetTexture == _loggedViewportTexture)
+      {
+        return;
+      }
+
+      _loggedViewportScreenWidth = Screen.width;
+      _loggedViewportScreenHeight = Screen.height;
+      _loggedViewportFullScreen = Screen.fullScreen;
+      _loggedViewportTexture = targetTexture;
+
+      var pixelRect = camera.pixelRect;
+      EveryoneClientCore.Log(
+        $"Viewport: screen={Screen.width}x{Screen.height} display={Display.main.systemWidth}x{Display.main.systemHeight} fullscreen={Screen.fullScreen} camera={camera.name} pixelRect={pixelRect.x},{pixelRect.y} {pixelRect.width}x{pixelRect.height} target={(targetTexture == null ? "none" : targetTexture.width + "x" + targetTexture.height)}");
+    }
+
+    private static void RefreshViewportSource(RenderTexture targetTexture)
+    {
+      _viewportTexture = targetTexture;
+      _viewportRenderer = null;
+      _viewportDisplayCamera = null;
+      _viewportScreenWidth = Screen.width;
+      _viewportScreenHeight = Screen.height;
+
+      var displayCameras = new List<Camera>();
+      foreach (var cameraObject in UnityHelper.FindObjectsOfType(typeof(Camera)))
+      {
+        var camera = cameraObject.As<Camera>();
+        if (camera != null && camera.isActiveAndEnabled && camera.targetTexture == null)
+        {
+          displayCameras.Add(camera);
+        }
+      }
+
+      if (displayCameras.Count == 0) return;
+
+      foreach (var rendererObject in UnityHelper.FindObjectsOfType(typeof(Renderer)))
+      {
+        var renderer = rendererObject.As<Renderer>();
+        if (renderer == null || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+        if (!RendererUsesTexture(renderer, targetTexture)) continue;
+
+        foreach (var displayCamera in displayCameras)
+        {
+          if ((displayCamera.cullingMask & (1 << renderer.gameObject.layer)) == 0) continue;
+          if (!TryProjectViewport(displayCamera, renderer, out var viewport)) continue;
+
+          _viewportRenderer = renderer;
+          _viewportDisplayCamera = displayCamera;
+          EveryoneClientCore.Log(
+            $"Viewport source: {renderer.name} via {displayCamera.name} rect={viewport.x},{viewport.y} {viewport.width}x{viewport.height} cameraPixelRect={displayCamera.pixelRect.x},{displayCamera.pixelRect.y} {displayCamera.pixelRect.width}x{displayCamera.pixelRect.height} cameraRect={displayCamera.rect.x},{displayCamera.rect.y} {displayCamera.rect.width}x{displayCamera.rect.height} aspect={displayCamera.aspect}");
+          return;
+        }
+      }
+
+      EveryoneClientCore.Log("Viewport source not found.");
+    }
+
+    private static bool RendererUsesTexture(Renderer renderer, RenderTexture targetTexture)
+    {
+      var material = renderer.sharedMaterial;
+      if (MaterialUsesTexture(material, targetTexture)) return true;
+
+      var materials = renderer.sharedMaterials;
+      for (var i = 0; i < materials.Length; i++)
+      {
+        if (MaterialUsesTexture(materials[i], targetTexture)) return true;
+      }
+
+      return false;
+    }
+
+    private static bool MaterialUsesTexture(Material material, RenderTexture targetTexture)
+    {
+      return material != null && material.HasProperty("_MainTex") && material.mainTexture == targetTexture;
+    }
+
+    private static bool TryProjectViewport(Camera camera, Renderer renderer, out Rect viewport)
+    {
+      viewport = default;
+      var bounds = renderer.bounds;
+      var center = bounds.center;
+      var extents = bounds.extents;
+      var minX = float.PositiveInfinity;
+      var minY = float.PositiveInfinity;
+      var maxX = float.NegativeInfinity;
+      var maxY = float.NegativeInfinity;
+
+      for (var i = 0; i < 8; i++)
+      {
+        var corner = center + new Vector3(
+          (i & 1) == 0 ? -extents.x : extents.x,
+          (i & 2) == 0 ? -extents.y : extents.y,
+          (i & 4) == 0 ? -extents.z : extents.z);
+        var point = camera.WorldToScreenPoint(corner);
+        if (point.z <= 0f) return false;
+
+        minX = Mathf.Min(minX, point.x);
+        minY = Mathf.Min(minY, point.y);
+        maxX = Mathf.Max(maxX, point.x);
+        maxY = Mathf.Max(maxY, point.y);
+      }
+
+      var width = maxX - minX;
+      var height = maxY - minY;
+      if (width <= 0f || height <= 0f) return false;
+
+      viewport = new Rect(minX, Screen.height - maxY, width, height);
+      return true;
     }
 
     internal void LateUpdate()

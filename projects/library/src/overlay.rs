@@ -44,6 +44,7 @@ type FrameFn = unsafe extern "C" fn(
     camera_scale_x: *mut f32,
     camera_scale_y: *mut f32,
     camera_fov: *mut f32,
+    camera_viewport: *mut f32,
     engine_right: *mut f32,
     engine_up: *mut f32,
     engine_forward: *mut f32,
@@ -493,6 +494,7 @@ unsafe extern "C" fn get_frame(
     camera_scale_x: *mut f32,
     camera_scale_y: *mut f32,
     camera_fov: *mut f32,
+    camera_viewport: *mut f32,
     engine_right: *mut f32,
     engine_up: *mut f32,
     engine_forward: *mut f32,
@@ -534,6 +536,7 @@ unsafe extern "C" fn get_frame(
         || camera_scale_x.is_null()
         || camera_scale_y.is_null()
         || camera_fov.is_null()
+        || camera_viewport.is_null()
         || engine_right.is_null()
         || engine_up.is_null()
         || engine_forward.is_null()
@@ -558,6 +561,9 @@ unsafe extern "C" fn get_frame(
     let write4 = |out: *mut f32, value: [f32; 4]| unsafe {
         std::ptr::copy_nonoverlapping(value.as_ptr(), out, 4);
     };
+    let write6 = |out: *mut f32, value: [f32; 6]| unsafe {
+        std::ptr::copy_nonoverlapping(value.as_ptr(), out, 6);
+    };
 
     if let Some((camera, projection)) = &frame.camera {
         let (forward, right, up) = crate::spatial::camera_basis(*camera);
@@ -568,6 +574,7 @@ unsafe extern "C" fn get_frame(
         unsafe { *camera_scale_x = projection[0] };
         unsafe { *camera_scale_y = projection[1] };
         unsafe { *camera_fov = projection[2] };
+        write6(camera_viewport, frame.viewport.unwrap_or([0.0; 6]));
     } else {
         write3(camera_position, [0.0; 3]);
         write3(camera_forward, [0.0, 0.0, 1.0]);
@@ -576,6 +583,7 @@ unsafe extern "C" fn get_frame(
         unsafe { *camera_scale_x = 0.0 };
         unsafe { *camera_scale_y = 0.0 };
         unsafe { *camera_fov = 0.0 };
+        write6(camera_viewport, [0.0; 6]);
     }
 
     let (engine_right_axis, engine_up_axis, engine_forward_axis) = client.local.engine_axes();

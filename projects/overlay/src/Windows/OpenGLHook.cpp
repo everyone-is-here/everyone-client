@@ -26,6 +26,8 @@
 
 #include <glad/gl.h>
 
+#include "../../bridge/debug_log.h"
+
 namespace InGameOverlay {
 
 #define TRY_HOOK_FUNCTION_OR_FAIL(NAME) do { if (!HookFunc(std::make_pair<void**, void*>(&(void*&)_##NAME, (void*)&OpenGLHook_t::_My##NAME))) { \
@@ -113,6 +115,20 @@ void OpenGLHook_t::_ResetRenderState(OverlayHookState state)
 void OpenGLHook_t::_PrepareForOverlay(HDC hDC)
 {
     HWND hWnd = WindowFromDC(hDC);
+
+    static int logged_viewport[4] = {-1, -1, -1, -1};
+    int viewport[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    if (viewport[0] != logged_viewport[0] || viewport[1] != logged_viewport[1] ||
+        viewport[2] != logged_viewport[2] || viewport[3] != logged_viewport[3])
+    {
+        DebugLog("[everyone-overlay][gl] viewport %d,%d %dx%d", viewport[0],
+                 viewport[1], viewport[2], viewport[3]);
+        logged_viewport[0] = viewport[0];
+        logged_viewport[1] = viewport[1];
+        logged_viewport[2] = viewport[2];
+        logged_viewport[3] = viewport[3];
+    }
 
     if (hWnd != _LastWindow)
         _ResetRenderState(OverlayHookState::Removing);

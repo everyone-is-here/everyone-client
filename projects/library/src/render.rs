@@ -46,6 +46,7 @@ pub struct FrameChat {
 
 pub struct Frame {
     pub camera: Option<(Transform, [f32; 3])>,
+    pub viewport: Option<[f32; 6]>,
     pub players: Vec<FramePlayer>,
     pub local_pets: Vec<PetRender>,
     pub notes: Vec<FrameNote>,
@@ -244,6 +245,9 @@ pub fn frame(client: &Client) -> Frame {
             projection,
         )
     });
+    let viewport = camera
+        .as_ref()
+        .and_then(|_| client.local.camera_viewport());
 
     let players = client.players();
     let chat = client.chat();
@@ -391,6 +395,7 @@ pub fn frame(client: &Client) -> Frame {
 
     Frame {
         camera,
+        viewport,
         players: frame_players,
         local_pets,
         notes,

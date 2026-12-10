@@ -314,6 +314,24 @@ pub extern "C" fn everyone_library_set_camera(
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn everyone_library_set_camera_viewport(
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    screen_width: f32,
+    screen_height: f32,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if let Some(client) = CLIENT.get() {
+            client
+                .local
+                .set_camera_viewport(x, y, width, height, screen_width, screen_height);
+        }
+    }));
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn everyone_library_set_local_scene(
     scene: i32,
     origin: i32,

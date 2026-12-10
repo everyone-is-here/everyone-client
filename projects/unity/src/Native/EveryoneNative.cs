@@ -144,6 +144,8 @@ namespace EveryoneClient.Native
             float positionX, float positionY, float positionZ,
             float rotationX, float rotationY, float rotationZ, float rotationW,
             float scaleX, float scaleY, float fov);
+        private delegate void SetCameraViewportDelegate(
+            float x, float y, float width, float height, float screenWidth, float screenHeight);
         private delegate void SetSceneDelegate(int scene, int origin, int signX, int signY, int signZ);
         private delegate int ShapeBoxCountDelegate(int shape);
         private delegate int ShapeBoxDelegate(int shape, int index, IntPtr outBox);
@@ -177,6 +179,7 @@ namespace EveryoneClient.Native
         private static SetEngineSpaceDelegate _setEngineSpace;
         private static SetPlayerPoseDelegate _setPlayerPose;
         private static SetCameraDelegate _setCamera;
+        private static SetCameraViewportDelegate _setCameraViewport;
         private static SetSceneDelegate _setLocalScene;
         private static ShapeBoxCountDelegate _shapeBoxCount;
         private static ShapeBoxDelegate _shapeBox;
@@ -220,6 +223,7 @@ namespace EveryoneClient.Native
             _setEngineSpace = GetExport<SetEngineSpaceDelegate>("everyone_library_set_engine_space");
             _setPlayerPose = GetExport<SetPlayerPoseDelegate>("everyone_library_set_player_pose");
             _setCamera = GetExport<SetCameraDelegate>("everyone_library_set_camera");
+            _setCameraViewport = GetExport<SetCameraViewportDelegate>("everyone_library_set_camera_viewport");
             _setLocalScene = GetExport<SetSceneDelegate>("everyone_library_set_local_scene");
             _shapeBoxCount = GetExport<ShapeBoxCountDelegate>("everyone_library_shape_box_count");
             _shapeBox = GetExport<ShapeBoxDelegate>("everyone_library_shape_box");
@@ -309,6 +313,16 @@ namespace EveryoneClient.Native
                 position.x, position.y, position.z,
                 rotation.x, rotation.y, rotation.z, rotation.w,
                 scaleX, scaleY, fov);
+        }
+
+        public static void SetCameraViewport(float x, float y, float width, float height, float screenWidth, float screenHeight)
+        {
+            if (_setCameraViewport == null)
+            {
+                return;
+            }
+
+            _setCameraViewport(x, y, width, height, screenWidth, screenHeight);
         }
 
         public static void SetLocalScene(int scene, int origin, bool signX, bool signY, bool signZ)
