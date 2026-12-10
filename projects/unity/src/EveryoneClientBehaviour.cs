@@ -148,8 +148,8 @@ namespace EveryoneClient
     {
       if (!UnityHelper.TypeExists("UnityEngine.AudioListener", true)) return null;
 
-      if (_audioListenerObject != null && _audioListenerObject.activeInHierarchy &&
-          _audioListenerObject.GetComponentSafe<AudioListener>() != null)
+      var cachedAudioListener = _audioListenerObject == null ? null : _audioListenerObject.GetComponentSafe<AudioListener>();
+      if (cachedAudioListener != null && cachedAudioListener.enabled && _audioListenerObject.activeInHierarchy)
       {
         return _audioListenerObject;
       }
@@ -174,7 +174,7 @@ namespace EveryoneClient
 
       if (Camera.current != null) return Camera.current;
 
-      if (_fallbackCamera != null && _fallbackCamera.gameObject.activeInHierarchy)
+      if (_fallbackCamera != null && _fallbackCamera.enabled && _fallbackCamera.gameObject.activeInHierarchy)
         return _fallbackCamera;
 
       _fallbackCamera = UnityHelper.FindObjectOfType<Camera>();
