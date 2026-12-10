@@ -144,7 +144,6 @@ struct OverlayShortcuts {
   ImGuiKey mic_device = ImGuiKey_D;
   ImGuiKey listener = ImGuiKey_L;
   ImGuiKey reset_settings = ImGuiKey_R;
-  ImGuiKey reload_config = ImGuiKey_C;
   ImGuiKey refresh_configs = ImGuiKey_R;
   ImGuiKey next_config = ImGuiKey_N;
   ImGuiKey upload_config = ImGuiKey_U;
@@ -1541,20 +1540,6 @@ void OverlayDraw() {
             ImGui::EndTable();
           }
         } else if (i == kTabTools) {
-          ImGui::Spacing();
-          const bool reload_config_shortcut =
-              ImGui::IsKeyPressed(kShortcuts.reload_config, false);
-          ShortcutPrompt(kShortcuts.reload_config);
-          const bool reload_config_clicked =
-              ImGui::Button("Reload current config");
-          ImGui::SetItemTooltip(
-              "Re-download the config currently in use");
-          if (reload_config_clicked || reload_config_shortcut) {
-            std::strncpy(submitted, "/reloadsettings", sizeof(submitted) - 1);
-            submit = g_submit;
-            submit_user = g_submit_user;
-          }
-
           ImGui::Spacing();
           const bool discord_shortcut =
               ImGui::IsKeyPressed(kShortcuts.discord, false);
