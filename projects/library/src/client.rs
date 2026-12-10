@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use everyone_protocol::codec::OutgoingMessage;
@@ -168,6 +168,7 @@ pub struct Client {
     pub players: Mutex<HashMap<i32, PlayerRender>>,
     pub pets: Mutex<HashMap<i32, Vec<PetRender>>>,
     pub self_player_id: AtomicI32,
+    pub self_name: Mutex<String>,
     pub local_pet_count: AtomicU32,
     pub local_features: AtomicU32,
     pub local_collected: Mutex<HashSet<i32>>,
@@ -176,6 +177,7 @@ pub struct Client {
     pub origins: Mutex<HashMap<i32, OriginTransform>>,
     pub chat: Mutex<VecDeque<ChatRender>>,
     pub render_clock: Mutex<Instant>,
+    my_config_poll: Mutex<Instant>,
     pub(crate) debug: Mutex<DebugState>,
     #[cfg(feature = "audio")]
     pub remote_sources: voice::RemoteSources,
@@ -210,6 +212,7 @@ impl Client {
             players: Mutex::new(HashMap::new()),
             pets: Mutex::new(HashMap::new()),
             self_player_id: AtomicI32::new(-1),
+            self_name: Mutex::new(String::new()),
             local_pet_count: AtomicU32::new(0),
             local_features: AtomicU32::new(0),
             local_collected: Mutex::new(HashSet::new()),
@@ -218,6 +221,7 @@ impl Client {
             origins: Mutex::new(HashMap::new()),
             chat: Mutex::new(VecDeque::new()),
             render_clock: Mutex::new(Instant::now()),
+            my_config_poll: Mutex::new(Instant::now()),
             debug: Mutex::new(DebugState::new()),
             #[cfg(feature = "audio")]
             remote_sources: voice::remote_sources(),
@@ -291,7 +295,10 @@ impl Client {
             self.apply_settings(settings);
         } else {
             #[cfg(feature = "overlay")]
-            crate::overlay::refresh_configs();
+            {
+                crate::overlay::refresh_configs();
+                crate::overlay::refresh_config_values();
+            }
         }
         Ok(())
     }
@@ -311,9 +318,29 @@ impl Client {
             self.apply_settings(settings.clone());
         } else {
             #[cfg(feature = "overlay")]
-            crate::overlay::refresh_configs();
+            crate::overlay::refresh_config_values();
         }
         Ok(settings)
+    }
+
+    pub fn edit_my_config(
+        &self,
+        base_scale: f32,
+        position_offset: [f32; 3],
+        euler_angles_offset: [f32; 3],
+    ) -> Result<()> {
+        let mut settings = crate::settings::my_config()?;
+        settings.base_scale = base_scale;
+        settings.remote_player.position_offset = position_offset;
+        settings.remote_player.euler_angles_offset = euler_angles_offset;
+        let text = serde_json::to_string_pretty(&settings)?;
+        let my_selected =
+            crate::settings::selected_config_id().as_deref() == Some(crate::settings::MY_CONFIG_ID);
+        self.write_my_config_json(&text)?;
+        if !my_selected {
+            self.use_config(crate::settings::MY_CONFIG_ID)?;
+        }
+        Ok(())
     }
 
     pub fn delete_config(&self, id: &str) -> Result<()> {
@@ -345,7 +372,10 @@ impl Client {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = settings;
         self.events.push(Event::settings_reloaded());
         #[cfg(feature = "overlay")]
-        crate::overlay::refresh_configs();
+        {
+            crate::overlay::refresh_configs();
+            crate::overlay::refresh_config_values();
+        }
     }
 
     pub fn is_shutdown(&self) -> bool {
@@ -496,7 +526,29 @@ impl Client {
     }
 
     pub fn advance_render(&self) {
+        self.poll_my_config();
         crate::render::advance(self);
+    }
+
+    fn poll_my_config(&self) {
+        if crate::settings::selected_config_id().as_deref() != Some(crate::settings::MY_CONFIG_ID) {
+            return;
+        }
+        {
+            let mut last = self
+                .my_config_poll
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if last.elapsed() < Duration::from_secs(1) {
+                return;
+            }
+            *last = Instant::now();
+        }
+        match crate::settings::reload_my_config_if_changed() {
+            Ok(Some(settings)) => self.apply_settings(settings),
+            Ok(None) => {}
+            Err(error) => log::warn!("Failed to reload my config: {error:#}"),
+        }
     }
 
     pub fn remove_player(&self, player_id: i32) {
@@ -527,6 +579,20 @@ impl Client {
 
     pub fn set_self_player_id(&self, value: i32) {
         self.self_player_id.store(value, Ordering::Release);
+    }
+
+    pub fn self_name(&self) -> String {
+        self.self_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    pub fn set_self_name(&self, name: String) {
+        *self
+            .self_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = name;
     }
 
     pub fn local_pet_count(&self) -> u32 {

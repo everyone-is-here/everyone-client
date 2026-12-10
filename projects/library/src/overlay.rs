@@ -123,13 +123,21 @@ struct OverlayConfig {
     can_edit: c_int,
 }
 
+#[repr(C)]
+struct OverlayConfigValues {
+    base_scale: f32,
+    position_offset: [f32; 3],
+    euler_angles_offset: [f32; 3],
+}
+
 type GlobalSettingsFn =
     unsafe extern "C" fn(settings: *const OverlayGlobalSettings, user: *mut c_void);
 
 type UseConfigFn = unsafe extern "C" fn(id: *const c_char, user: *mut c_void);
 type CopyConfigFn = unsafe extern "C" fn(id: *const c_char, user: *mut c_void);
 type SimpleConfigFn = unsafe extern "C" fn(user: *mut c_void);
-type McpToggleFn = unsafe extern "C" fn(enabled: c_int, user: *mut c_void);
+type BoolToggleFn = unsafe extern "C" fn(enabled: c_int, user: *mut c_void);
+type ConfigEditFn = unsafe extern "C" fn(values: *const OverlayConfigValues, user: *mut c_void);
 
 #[repr(C)]
 struct OverlayCallbacks {
@@ -144,7 +152,12 @@ struct OverlayCallbacks {
     on_keyboard_capture_failed: Option<unsafe extern "C" fn(user: *mut c_void)>,
     log_path: *const c_char,
     user: *mut c_void,
-    on_mcp_enabled: Option<McpToggleFn>,
+    on_mcp_enabled: Option<BoolToggleFn>,
+    on_spawn_player: Option<SimpleConfigFn>,
+    on_start_recording: Option<SimpleConfigFn>,
+    on_stop_recording: Option<SimpleConfigFn>,
+    on_render_local_player: Option<BoolToggleFn>,
+    on_config_edit: Option<ConfigEditFn>,
 }
 
 unsafe extern "C" {
@@ -156,6 +169,8 @@ unsafe extern "C" {
     fn everyone_overlay_set_configs(configs: *const OverlayConfig, count: c_int);
     fn everyone_overlay_set_upload_pending(pending: c_int);
     fn everyone_overlay_set_mcp(mcp: *const OverlayMcp);
+    fn everyone_overlay_set_debug(recording: c_int, render_local_player: c_int);
+    fn everyone_overlay_set_config_values(values: *const OverlayConfigValues);
 }
 
 fn copy_text(destination: &mut [u8], value: &str) {
@@ -207,7 +222,7 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
         everyone_overlay_set_features(client.features().bits() as c_int);
     }
 
-    let user = Arc::into_raw(client) as *mut c_void;
+    let user = Arc::into_raw(Arc::clone(&client)) as *mut c_void;
     let log_path = LOG_PATH
         .get()
         .map_or(std::ptr::null(), |path| path.as_ptr());
@@ -224,6 +239,11 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
         log_path,
         user,
         on_mcp_enabled: Some(on_mcp_enabled),
+        on_spawn_player: Some(on_spawn_player),
+        on_start_recording: Some(on_start_recording),
+        on_stop_recording: Some(on_stop_recording),
+        on_render_local_player: Some(on_render_local_player),
+        on_config_edit: Some(on_config_edit),
     };
 
     let started = unsafe { everyone_overlay_start(&callbacks) == 0 };
@@ -231,6 +251,8 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
     if started {
         refresh_configs();
         refresh_mcp();
+        refresh_debug(&client);
+        refresh_config_values();
     }
     started
 }
@@ -259,6 +281,31 @@ pub(crate) fn refresh_mcp() {
     copy_text(&mut mcp.url, &status.url());
     copy_text(&mut mcp.error, &status.error);
     unsafe { everyone_overlay_set_mcp(&mcp) };
+}
+
+pub(crate) fn refresh_debug(client: &Client) {
+    let (recording, render_local) = {
+        let debug = client
+            .debug
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (debug.recording(), debug.render_local())
+    };
+    unsafe {
+        everyone_overlay_set_debug(c_int::from(recording), c_int::from(render_local));
+    };
+}
+
+pub(crate) fn refresh_config_values() {
+    let Ok(settings) = crate::settings::my_config() else {
+        return;
+    };
+    let values = OverlayConfigValues {
+        base_scale: settings.base_scale,
+        position_offset: settings.remote_player.position_offset,
+        euler_angles_offset: settings.remote_player.euler_angles_offset,
+    };
+    unsafe { everyone_overlay_set_config_values(&values) };
 }
 
 pub(crate) fn refresh_configs() {
@@ -433,6 +480,54 @@ unsafe extern "C" fn on_mcp_enabled(enabled: c_int, _user: *mut c_void) {
         return;
     };
     crate::mcp::set_enabled(&client, enabled != 0);
+}
+
+unsafe extern "C" fn on_spawn_player(_user: *mut c_void) {
+    let Some(client) = CLIENT.get().cloned() else {
+        return;
+    };
+    client.debug_spawn_player();
+}
+
+unsafe extern "C" fn on_start_recording(_user: *mut c_void) {
+    let Some(client) = CLIENT.get().cloned() else {
+        return;
+    };
+    client.debug_start_record();
+}
+
+unsafe extern "C" fn on_stop_recording(_user: *mut c_void) {
+    let Some(client) = CLIENT.get().cloned() else {
+        return;
+    };
+    client.debug_stop_record();
+}
+
+unsafe extern "C" fn on_render_local_player(enabled: c_int, _user: *mut c_void) {
+    let Some(client) = CLIENT.get().cloned() else {
+        return;
+    };
+    client.set_render_local_player(enabled != 0);
+}
+
+unsafe extern "C" fn on_config_edit(values: *const OverlayConfigValues, _user: *mut c_void) {
+    if values.is_null() {
+        return;
+    }
+    let Some(client) = CLIENT.get().cloned() else {
+        return;
+    };
+    let values = unsafe { &*values };
+    if let Err(error) = client.edit_my_config(
+        values.base_scale,
+        values.position_offset,
+        values.euler_angles_offset,
+    ) {
+        client.add_system_chat(
+            &format!("Failed to edit my config: {error}"),
+            SystemMessageKind::Error,
+        );
+    }
 }
 
 unsafe extern "C" fn on_submit(text: *const c_char, user: *mut c_void) {
@@ -848,8 +943,6 @@ fn parse_command(text: &str) -> Option<(EveryoneCommand, &str)> {
     let argument = rest[name_end..].trim();
 
     let command = match name.to_ascii_lowercase().as_str() {
-        "spawnplayer" => EveryoneCommand::SpawnPlayer,
-        "record" => EveryoneCommand::Record,
         "collectiblecreate" => EveryoneCommand::CollectibleCreate,
         "twin" => EveryoneCommand::Twin,
         "note" => EveryoneCommand::Note,

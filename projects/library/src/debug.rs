@@ -125,6 +125,8 @@ struct DebugPlayer {
 
 pub struct DebugState {
     players: Vec<DebugPlayer>,
+    live: Option<DebugPlayer>,
+    render_local: bool,
     names: Vec<&'static str>,
     next_name: usize,
     next_id: i32,
@@ -146,9 +148,33 @@ impl DebugState {
         }
         Self {
             players: Vec::new(),
+            live: None,
+            render_local: false,
             names,
             next_name: 0,
             next_id: FIRST_DEBUG_PLAYER_ID,
+        }
+    }
+
+    pub(crate) fn recording(&self) -> bool {
+        self.players.iter().any(|player| player.recording)
+    }
+
+    pub(crate) fn render_local(&self) -> bool {
+        self.render_local
+    }
+
+    fn new_player(&mut self, recording: bool, sample: Sample) -> DebugPlayer {
+        DebugPlayer {
+            id: self.take_id(),
+            name: self.take_name(),
+            recording,
+            samples: Vec::new(),
+            playback_index: 0,
+            last_sample: Instant::now(),
+            current: sample,
+            last_origin: sample.origin,
+            last_scale_signs: sample.scale_signs,
         }
     }
 
@@ -195,99 +221,149 @@ impl Client {
         }
         let sample = local_sample(self);
         let mut debug = lock(&self.debug);
-        let id = debug.take_id();
-        let name = debug.take_name();
-        debug.players.push(DebugPlayer {
-            id,
-            name: name.clone(),
-            recording: false,
-            samples: Vec::new(),
-            playback_index: 0,
-            last_sample: Instant::now(),
-            current: sample,
-            last_origin: sample.origin,
-            last_scale_signs: sample.scale_signs,
-        });
+        let player = debug.new_player(false, sample);
+        let (id, name) = (player.id, player.name.clone());
+        debug.players.push(player);
         spawn(self, &name, id, sample);
         log::info!("Spawned debug player {name}");
     }
 
-    pub fn debug_toggle_record(&self) {
-        let mut debug = lock(&self.debug);
-        if let Some(player) = debug.players.last_mut()
-            && player.recording
-        {
-            player.recording = false;
-            player.playback_index = 0;
-            log::info!("Stopped recording {}", player.name);
-            return;
-        }
+    pub fn debug_start_record(&self) {
         if !self.local.has_transform() {
             return;
         }
         let sample = local_sample(self);
-        let id = debug.take_id();
-        let name = debug.take_name();
-        debug.players.push(DebugPlayer {
-            id,
-            name: name.clone(),
-            recording: true,
-            samples: Vec::new(),
-            playback_index: 0,
-            last_sample: Instant::now(),
-            current: sample,
-            last_origin: sample.origin,
-            last_scale_signs: sample.scale_signs,
-        });
-        log::info!("Started recording {}", name);
+        let mut debug = lock(&self.debug);
+        if debug.recording() {
+            return;
+        }
+        let player = debug.new_player(true, sample);
+        let (id, name) = (player.id, player.name.clone());
+        debug.players.push(player);
         spawn(self, &name, id, sample);
+        log::info!("Started recording {name}");
+        drop(debug);
+        refresh_debug_overlay(self);
     }
+
+    pub fn debug_stop_record(&self) {
+        let mut debug = lock(&self.debug);
+        let Some(player) = debug.players.iter_mut().find(|player| player.recording) else {
+            return;
+        };
+        player.recording = false;
+        player.playback_index = 0;
+        log::info!("Stopped recording {}", player.name);
+        drop(debug);
+        refresh_debug_overlay(self);
+    }
+
+    pub fn debug_toggle_record(&self) {
+        if lock(&self.debug).recording() {
+            self.debug_stop_record();
+        } else {
+            self.debug_start_record();
+        }
+    }
+
+    pub fn set_render_local_player(&self, enabled: bool) {
+        let mut debug = lock(&self.debug);
+        if debug.render_local == enabled {
+            return;
+        }
+        debug.render_local = enabled;
+        let removed = if enabled {
+            None
+        } else {
+            debug.live.take().map(|player| player.id)
+        };
+        drop(debug);
+        if let Some(id) = removed {
+            self.remove_player(id);
+        }
+        refresh_debug_overlay(self);
+    }
+}
+
+fn refresh_debug_overlay(client: &Client) {
+    #[cfg(feature = "overlay")]
+    crate::overlay::refresh_debug(client);
 }
 
 pub(crate) fn advance(client: &Client) {
     let mut debug = lock(&client.debug);
     for player in &mut debug.players {
-        if player.recording {
-            if player.last_sample.elapsed() >= SAMPLE_INTERVAL {
-                player.last_sample = Instant::now();
-                player.samples.push(local_sample(client));
-            }
-        } else if !player.samples.is_empty() && player.last_sample.elapsed() >= SAMPLE_INTERVAL {
-            player.last_sample = Instant::now();
-            if player.playback_index >= player.samples.len() {
-                player.playback_index = 0;
-            }
-            player.current = player.samples[player.playback_index];
-            player.playback_index += 1;
-        }
+        advance_player(client, player);
+    }
 
-        let sample = player.current;
-        let position = rescale_position(client, sample.position, sample.base_scale);
-        let was_present = client
-            .players
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .contains_key(&player.id);
-        client.set_player(
-            player.id,
-            position,
-            sample.rotation,
-            sample.origin,
-            Bool3 {
-                x: sample.scale_signs[0],
-                y: sample.scale_signs[1],
-                z: sample.scale_signs[2],
-            },
-        );
-        client.set_player_info(player.id, player.name.clone(), 0, Vec::new());
-        if !was_present
-            || sample.origin != player.last_origin
-            || sample.scale_signs != player.last_scale_signs
-        {
-            player.last_origin = sample.origin;
-            player.last_scale_signs = sample.scale_signs;
-            push_placement(client, player.id, position, sample);
+    if debug.render_local && client.local.has_transform() {
+        let name = live_name(client);
+        if debug.live.is_none() {
+            let sample = local_sample(client);
+            let mut player = debug.new_player(false, sample);
+            player.name.clone_from(&name);
+            let (id, player_name) = (player.id, player.name.clone());
+            debug.live = Some(player);
+            spawn(client, &player_name, id, sample);
         }
+        if let Some(live) = &mut debug.live {
+            live.name = name;
+            live.current = local_sample(client);
+            advance_player(client, live);
+        }
+    }
+}
+
+fn live_name(client: &Client) -> String {
+    let name = client.self_name();
+    if name.is_empty() {
+        "Player".to_string()
+    } else {
+        name
+    }
+}
+
+fn advance_player(client: &Client, player: &mut DebugPlayer) {
+    if player.recording {
+        if player.last_sample.elapsed() >= SAMPLE_INTERVAL {
+            player.last_sample = Instant::now();
+            player.samples.push(local_sample(client));
+        }
+    } else if !player.samples.is_empty() && player.last_sample.elapsed() >= SAMPLE_INTERVAL {
+        player.last_sample = Instant::now();
+        if player.playback_index >= player.samples.len() {
+            player.playback_index = 0;
+        }
+        player.current = player.samples[player.playback_index];
+        player.playback_index += 1;
+    }
+
+    let sample = player.current;
+    let position = rescale_position(client, sample.position, sample.base_scale);
+    let was_present = client
+        .players
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .contains_key(&player.id);
+    client.set_player(
+        player.id,
+        position,
+        sample.rotation,
+        sample.origin,
+        Bool3 {
+            x: sample.scale_signs[0],
+            y: sample.scale_signs[1],
+            z: sample.scale_signs[2],
+        },
+    );
+    client.set_player_info(player.id, player.name.clone(), 0, Vec::new());
+    if !was_present
+        || sample.origin != player.last_origin
+        || sample.scale_signs != player.last_scale_signs
+    {
+        player.last_origin = sample.origin;
+        player.last_scale_signs = sample.scale_signs;
+        push_placement(client, player.id, position, sample);
     }
 }
 

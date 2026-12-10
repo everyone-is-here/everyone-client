@@ -276,6 +276,7 @@ pub struct ConfigEntry {
 static SETTINGS: Mutex<Option<Settings>> = Mutex::new(None);
 static CONFIGS: Mutex<Vec<ConfigEntry>> = Mutex::new(Vec::new());
 static SELECTED_CONFIG_ID: Mutex<Option<String>> = Mutex::new(None);
+static MY_CONFIG_TEXT: Mutex<Option<String>> = Mutex::new(None);
 
 pub fn set(settings: Settings) {
     let mut current = SETTINGS
@@ -491,7 +492,7 @@ fn find_json_id(value: &serde_json::Value) -> Option<&str> {
     }
 }
 
-fn load_selected(id: &str) -> Result<Settings> {
+pub(crate) fn load_selected(id: &str) -> Result<Settings> {
     if let Some(settings) = preset_settings(id) {
         return Ok(settings);
     }
@@ -578,10 +579,17 @@ fn ensure_local_config() -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn my_config() -> Result<Settings> {
+    read_my_config()
+}
+
 fn read_my_config() -> Result<Settings> {
     ensure_local_config()?;
     let path = local_config_path()?;
     let text = std::fs::read_to_string(&path)?;
+    *MY_CONFIG_TEXT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(text.clone());
     match serde_json::from_str::<Settings>(&text) {
         Ok(settings) => Ok(settings),
         Err(error) => {
@@ -596,13 +604,40 @@ fn read_my_config() -> Result<Settings> {
     }
 }
 
+pub(crate) fn reload_my_config_if_changed() -> Result<Option<Settings>> {
+    ensure_local_config()?;
+    let path = local_config_path()?;
+    let text = std::fs::read_to_string(&path)?;
+    {
+        let mut cached = MY_CONFIG_TEXT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cached.as_deref() == Some(text.as_str()) {
+            return Ok(None);
+        }
+        *cached = Some(text.clone());
+    }
+    match serde_json::from_str::<Settings>(&text) {
+        Ok(settings) => Ok(Some(settings)),
+        Err(error) => {
+            log::warn!(
+                "Invalid config at {}: {error}. Resetting to defaults.",
+                path.display()
+            );
+            let settings = Settings::default();
+            write_my_config(&settings)?;
+            Ok(Some(settings))
+        }
+    }
+}
+
 pub(crate) fn write_my_config_json(text: &str) -> Result<Settings> {
     let settings: Settings = serde_json::from_str(text).context("invalid config JSON")?;
     write_my_config(&settings)?;
     Ok(settings)
 }
 
-fn write_my_config(settings: &Settings) -> Result<()> {
+pub(crate) fn write_my_config(settings: &Settings) -> Result<()> {
     let path = local_config_path()?;
     if let Some(parent) = path
         .parent()
@@ -610,7 +645,11 @@ fn write_my_config(settings: &Settings) -> Result<()> {
     {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(settings)?)?;
+    let text = serde_json::to_string_pretty(settings)?;
+    std::fs::write(&path, &text)?;
+    *MY_CONFIG_TEXT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(text);
     Ok(())
 }
 

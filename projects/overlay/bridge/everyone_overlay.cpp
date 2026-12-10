@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cfloat>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -25,7 +26,7 @@ typedef void (*everyone_overlay_simple_config_fn)(void *user);
 typedef void (*everyone_overlay_global_settings_fn)(
     const struct everyone_overlay_global_settings *settings, void *user);
 typedef void (*everyone_overlay_keyboard_capture_failed_fn)(void *user);
-typedef void (*everyone_overlay_mcp_toggle_fn)(int enabled, void *user);
+typedef void (*everyone_overlay_bool_fn)(int enabled, void *user);
 
 constexpr int kSettingsTextCapacity = 128;
 
@@ -53,6 +54,15 @@ struct everyone_overlay_config {
   int can_edit;
 };
 
+struct everyone_overlay_config_values {
+  float base_scale;
+  float position_offset[3];
+  float euler_angles_offset[3];
+};
+
+typedef void (*everyone_overlay_config_edit_fn)(
+    const struct everyone_overlay_config_values *values, void *user);
+
 // Fills the camera basis, remote players, pets, notes, chat and own chat for
 // the current frame. Returns the number of players written; the note, chat and
 // own chat counts are written to the matching output pointers.
@@ -60,11 +70,10 @@ typedef int (*everyone_overlay_frame_fn)(
     float dt, float *camera_position, float *camera_forward,
     float *camera_right, float *camera_up, float *camera_scale_x,
     float *camera_scale_y, float *camera_fov, float *camera_viewport,
-    float *engine_right,
-    float *engine_up, float *engine_forward, float *player_positions,
-    float *player_rotations, int *player_scale_signs, char *player_names,
-    float *pet_positions, float *pet_rotations, int *pet_counts,
-    float *local_pet_positions, float *local_pet_rotations,
+    float *engine_right, float *engine_up, float *engine_forward,
+    float *player_positions, float *player_rotations, int *player_scale_signs,
+    char *player_names, float *pet_positions, float *pet_rotations,
+    int *pet_counts, float *local_pet_positions, float *local_pet_rotations,
     int *local_pet_count, int max_players, float *note_positions,
     float *note_rotations, char *note_texts, int *note_revealed, int max_notes,
     int *out_note_count, float *collectible_positions, int max_collectibles,
@@ -93,7 +102,12 @@ struct everyone_overlay_callbacks {
   everyone_overlay_keyboard_capture_failed_fn on_keyboard_capture_failed;
   const char *log_path;
   void *user;
-  everyone_overlay_mcp_toggle_fn on_mcp_enabled;
+  everyone_overlay_bool_fn on_mcp_enabled;
+  everyone_overlay_simple_config_fn on_spawn_player;
+  everyone_overlay_simple_config_fn on_start_recording;
+  everyone_overlay_simple_config_fn on_stop_recording;
+  everyone_overlay_bool_fn on_render_local_player;
+  everyone_overlay_config_edit_fn on_config_edit;
 };
 
 namespace {
@@ -147,10 +161,15 @@ struct OverlayShortcuts {
   ImGuiKey reset_settings = ImGuiKey_R;
   ImGuiKey refresh_configs = ImGuiKey_R;
   ImGuiKey next_config = ImGuiKey_N;
+  ImGuiKey edit_config = ImGuiKey_E;
   ImGuiKey upload_config = ImGuiKey_S;
   ImGuiKey copy_config = ImGuiKey_C;
   ImGuiKey delete_config = ImGuiKey_D;
   ImGuiKey discord = ImGuiKey_D;
+  ImGuiKey spawn_player = ImGuiKey_P;
+  ImGuiKey start_recording = ImGuiKey_R;
+  ImGuiKey stop_recording = ImGuiKey_T;
+  ImGuiKey render_local_player = ImGuiKey_L;
 };
 
 constexpr OverlayShortcuts kShortcuts{};
@@ -172,7 +191,17 @@ everyone_overlay_copy_config_fn g_upload_config = nullptr;
 everyone_overlay_simple_config_fn g_refresh_configs = nullptr;
 void *g_config_user = nullptr;
 everyone_overlay_keyboard_capture_failed_fn g_keyboard_capture_failed = nullptr;
-everyone_overlay_mcp_toggle_fn g_mcp_enabled_callback = nullptr;
+everyone_overlay_bool_fn g_mcp_enabled_callback = nullptr;
+everyone_overlay_simple_config_fn g_spawn_player_callback = nullptr;
+everyone_overlay_simple_config_fn g_start_recording_callback = nullptr;
+everyone_overlay_simple_config_fn g_stop_recording_callback = nullptr;
+everyone_overlay_bool_fn g_render_local_player_callback = nullptr;
+everyone_overlay_config_edit_fn g_config_edit_callback = nullptr;
+bool g_recording = false;
+bool g_render_local_player = false;
+
+everyone_overlay_config_values g_config_values{
+    1.0f, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
 struct OverlayMcp {
   bool enabled = false;
   bool running = false;
@@ -212,7 +241,11 @@ struct OverlayConfigEntry {
   bool can_edit;
 };
 
+constexpr const char *kMyConfigId = "my";
+
 std::vector<OverlayConfigEntry> g_configs;
+bool g_edit_config_open = false;
+std::string g_last_selected_config_id;
 bool g_upload_pending = false;
 std::string g_delete_confirm_id;
 std::string g_delete_confirm_label;
@@ -464,8 +497,6 @@ struct CommandSuggestion {
 };
 
 constexpr CommandSuggestion kCommandSuggestions[] = {
-    {"/spawnplayer", "/spawnplayer ", 0},
-    {"/record", "/record ", 0},
     {"/scene", "/scene ", 0},
     {"/collectiblecreate", "/collectiblecreate ", kFeatureCollectibleDropper},
     {"/twin", "/twin ", kFeatureTwin},
@@ -572,10 +603,8 @@ auto project_point(const Projection &projection, float cam_x, float cam_y,
   } else {
     const float ndc_x = cam_x / (cam_z * projection.tan_half_x);
     const float ndc_y = cam_y / (cam_z * projection.tan_half_y);
-    out_x = projection.origin.x +
-            (ndc_x * 0.5f + 0.5f) * projection.size.x;
-    out_y = projection.origin.y +
-            (0.5f - ndc_y * 0.5f) * projection.size.y;
+    out_x = projection.origin.x + (ndc_x * 0.5f + 0.5f) * projection.size.x;
+    out_y = projection.origin.y + (0.5f - ndc_y * 0.5f) * projection.size.y;
     pixels_per_unit =
         0.5f * projection.size.x / (cam_z * projection.tan_half_x);
   }
@@ -821,8 +850,8 @@ void DrawScreenTexts(const char *texts, const int *revealed, int count,
   const float note_font_size = font_size * kWorldTextScale;
   const float line_height = note_font_size * 1.2f;
   const ImVec2 size = ImGui::GetIO().DisplaySize;
-  float y = size.y * 0.75f -
-            line_height * static_cast<float>(nearby.size()) * 0.5f;
+  float y =
+      size.y * 0.75f - line_height * static_cast<float>(nearby.size()) * 0.5f;
   for (const char *text : nearby) {
     const ImVec2 text_size =
         font->CalcTextSizeA(note_font_size, FLT_MAX, 0.0f, text);
@@ -890,14 +919,13 @@ void DrawWorldMarkers() {
   const int count = get_frame(
       ImGui::GetIO().DeltaTime, camera_position, camera_forward, camera_right,
       camera_up, &camera_scale_x, &camera_scale_y, &camera_fov, camera_viewport,
-      engine_right,
-      engine_up, engine_forward, players, player_rotations, player_scale_signs,
-      names, pet_positions, pet_rotations, pet_counts, local_pet_positions,
-      local_pet_rotations, &local_pet_count, kMaxPlayers, note_positions,
-      note_rotations, note_texts, note_revealed, kMaxNotes, &note_count,
-      collectible_positions, kMaxCollectibles, &collectible_count, chat_texts,
-      kMaxChatLines, &chat_count, chat_kinds, own_chat_texts, kMaxOwnChatLines,
-      &own_chat_count, &draw_shapes, user);
+      engine_right, engine_up, engine_forward, players, player_rotations,
+      player_scale_signs, names, pet_positions, pet_rotations, pet_counts,
+      local_pet_positions, local_pet_rotations, &local_pet_count, kMaxPlayers,
+      note_positions, note_rotations, note_texts, note_revealed, kMaxNotes,
+      &note_count, collectible_positions, kMaxCollectibles, &collectible_count,
+      chat_texts, kMaxChatLines, &chat_count, chat_kinds, own_chat_texts,
+      kMaxOwnChatLines, &own_chat_count, &draw_shapes, user);
 
   {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -934,7 +962,8 @@ void DrawWorldMarkers() {
   static ImVec2 logged_display(-1.0f, -1.0f);
   static ImVec2 logged_viewport(-1.0f, -1.0f);
   static ImVec2 logged_viewport_size(-1.0f, -1.0f);
-  if (display_size.x != logged_display.x || display_size.y != logged_display.y ||
+  if (display_size.x != logged_display.x ||
+      display_size.y != logged_display.y ||
       viewport_origin.x != logged_viewport.x ||
       viewport_origin.y != logged_viewport.y ||
       viewport_size.x != logged_viewport_size.x ||
@@ -955,7 +984,7 @@ void DrawWorldMarkers() {
   // A non-positive FOV marks an orthographic camera: scale is then pixels per
   // world unit rather than pixels per unit of depth.
   const bool orthographic = use_scale && camera_fov <= 0.0f;
-  const Projection projection{viewport_origin, viewport_size, use_scale,
+  const Projection projection{viewport_origin, viewport_size,  use_scale,
                               orthographic,    camera_scale_x, camera_scale_y,
                               tan_half_x,      tan_half_y};
 
@@ -1128,9 +1157,9 @@ void DrawWorldMarkers() {
         IM_COL32(255, 255, 255, 255), name);
   }
 
-  DrawScreenTexts(
-      note_texts, note_revealed, note_count, own_chat_texts, own_chat_count,
-      startup_message.empty() ? nullptr : startup_message.c_str());
+  DrawScreenTexts(note_texts, note_revealed, note_count, own_chat_texts,
+                  own_chat_count,
+                  startup_message.empty() ? nullptr : startup_message.c_str());
 }
 
 ImU32 ChatLineColor(int kind) {
@@ -1168,6 +1197,42 @@ void DrawChatMessages() {
   }
 }
 
+bool EditConfigValue(const char *label, float &value, float step_small,
+                     float step_large, float minimum, float maximum,
+                     const char *format) {
+  bool changed = false;
+  ImGui::PushID(label);
+  ImGui::TextUnformatted(label);
+  ImGui::SameLine();
+  if (ImGui::Button("--")) {
+    value -= step_large;
+    changed = true;
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("-")) {
+    value -= step_small;
+    changed = true;
+  }
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(140.0f * kTextScale);
+  if (ImGui::InputFloat("##value", &value, 0.0f, 0.0f, format))
+    changed = true;
+  ImGui::SameLine();
+  if (ImGui::Button("+")) {
+    value += step_small;
+    changed = true;
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("++")) {
+    value += step_large;
+    changed = true;
+  }
+  ImGui::PopID();
+  if (changed)
+    value = std::clamp(value, minimum, maximum);
+  return changed;
+}
+
 void OverlayDraw() {
   {
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -1197,6 +1262,12 @@ void OverlayDraw() {
   everyone_overlay_global_settings global_value{};
   bool mcp_changed = false;
   bool mcp_enabled = false;
+  bool config_edited = false;
+  everyone_overlay_config_values edited_config{};
+  bool spawn_requested = false;
+  bool start_recording_requested = false;
+  bool stop_recording_requested = false;
+  bool render_local_changed = false;
   char submitted[sizeof(g_input)] = {0};
 
   {
@@ -1419,6 +1490,15 @@ void OverlayDraw() {
           }
         } else if (i == kTabConfigs) {
           ImGui::Spacing();
+          ImGui::PushStyleColor(
+              ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+          ImGui::TextWrapped(
+              "Configs help Everyone detect details about the game. If you "
+              "find a config or preset that works, click \"Share\" so other "
+              "users can also use it.");
+          ImGui::PopStyleColor();
+          ImGui::Spacing();
+          ImGui::Separator();
           const bool refresh_shortcut =
               ImGui::IsKeyPressed(kShortcuts.refresh_configs, false);
           ShortcutPrompt(kShortcuts.refresh_configs);
@@ -1441,6 +1521,14 @@ void OverlayDraw() {
             }
           }
 
+          const std::string selected_id =
+              selected_config != nullptr ? selected_config->id : std::string();
+          if (selected_id != g_last_selected_config_id) {
+            if (selected_id != kMyConfigId)
+              g_edit_config_open = false;
+            g_last_selected_config_id = selected_id;
+          }
+
           if (ImGui::IsKeyPressed(kShortcuts.next_config, false) &&
               !g_configs.empty()) {
             const int next_index =
@@ -1450,9 +1538,14 @@ void OverlayDraw() {
             use_config_id = g_configs[next_index].id;
             use_config = g_use_config;
             config_user = g_config_user;
+            if (g_configs[next_index].id != kMyConfigId)
+              g_edit_config_open = false;
           }
 
           if (selected_config != nullptr) {
+            if (selected_config->id == kMyConfigId &&
+                ImGui::IsKeyPressed(kShortcuts.edit_config, false))
+              g_edit_config_open = !g_edit_config_open;
             if (selected_config->can_upload && !g_upload_pending &&
                 ImGui::IsKeyPressed(kShortcuts.upload_config, false)) {
               upload_config_id = selected_config->id;
@@ -1472,6 +1565,10 @@ void OverlayDraw() {
             }
           }
 
+          const bool edit_visible = g_edit_config_open &&
+                                    selected_config != nullptr &&
+                                    selected_config->id == kMyConfigId;
+
           ImGui::Separator();
 
           const float shortcut_width =
@@ -1482,6 +1579,8 @@ void OverlayDraw() {
                                    ImGui::GetStyle().FramePadding.x * 2.0f;
           const float delete_width = ImGui::CalcTextSize("Delete").x +
                                      ImGui::GetStyle().FramePadding.x * 2.0f;
+          const float edit_width = ImGui::CalcTextSize("Edit").x +
+                                   ImGui::GetStyle().FramePadding.x * 2.0f;
           const float delete_copy_width = shortcut_width + delete_width +
                                           ImGui::GetStyle().ItemSpacing.x +
                                           shortcut_width + copy_width;
@@ -1490,116 +1589,217 @@ void OverlayDraw() {
           const float share_copy_width = upload_prompt_width +
                                          ImGui::GetStyle().ItemSpacing.x +
                                          copy_prompt_width;
+          const float upload_edit_width = upload_prompt_width +
+                                          ImGui::GetStyle().ItemSpacing.x +
+                                          shortcut_width + edit_width;
           const float action_width =
               std::max({upload_prompt_width, delete_copy_width,
-                        copy_prompt_width, share_copy_width}) +
+                        copy_prompt_width, share_copy_width,
+                        upload_edit_width}) +
               ImGui::GetStyle().CellPadding.x * 2.0f;
 
-          if (ImGui::BeginTable("##configs", 3,
-                                ImGuiTableFlags_NoSavedSettings)) {
-            ImGui::TableSetupColumn("##selected",
-                                    ImGuiTableColumnFlags_WidthFixed,
-                                    ImGui::GetFrameHeight());
-            ImGui::TableSetupColumn("##name",
-                                    ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn(
-                "##actions", ImGuiTableColumnFlags_WidthFixed, action_width);
+          auto draw_config_table =
+              [&](const char *table_id,
+                  const std::vector<const OverlayConfigEntry *> &rows) {
+                if (!ImGui::BeginTable(table_id, 3,
+                                       ImGuiTableFlags_NoSavedSettings))
+                  return;
+                ImGui::TableSetupColumn("##selected",
+                                        ImGuiTableColumnFlags_WidthFixed,
+                                        ImGui::GetFrameHeight());
+                ImGui::TableSetupColumn("##name",
+                                        ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupColumn("##actions",
+                                        ImGuiTableColumnFlags_WidthFixed,
+                                        action_width);
 
-            for (const OverlayConfigEntry &config : g_configs) {
-              ImGui::PushID(config.id.c_str());
-              ImGui::TableNextRow();
+                for (const OverlayConfigEntry *entry : rows) {
+                  const OverlayConfigEntry &config = *entry;
+                  const bool is_my = config.id == kMyConfigId;
+                  ImGui::PushID(config.id.c_str());
+                  ImGui::TableNextRow();
 
-              ImGui::TableSetColumnIndex(0);
-              const bool radio_clicked =
-                  ImGui::RadioButton("##select", config.selected);
+                  ImGui::TableSetColumnIndex(0);
+                  const bool radio_clicked =
+                      ImGui::RadioButton("##select", config.selected);
 
-              ImGui::TableSetColumnIndex(1);
-              const bool name_clicked = ImGui::Selectable(
-                  config.label.c_str(), config.selected, 0,
-                  ImVec2(ImGui::GetContentRegionAvail().x, 0));
-              if (!config.tooltip.empty())
-                ImGui::SetItemTooltip("%s", config.tooltip.c_str());
+                  ImGui::TableSetColumnIndex(1);
+                  const bool name_clicked = ImGui::Selectable(
+                      config.label.c_str(), config.selected, 0,
+                      ImVec2(ImGui::GetContentRegionAvail().x, 0));
+                  if (!is_my && !config.tooltip.empty())
+                    ImGui::SetItemTooltip("%s", config.tooltip.c_str());
 
-              if (!config.selected && (radio_clicked || name_clicked)) {
-                use_config_id = config.id;
-                use_config = g_use_config;
-                config_user = g_config_user;
-              }
+                  if (!config.selected && (radio_clicked || name_clicked)) {
+                    use_config_id = config.id;
+                    use_config = g_use_config;
+                    config_user = g_config_user;
+                    if (config.id != kMyConfigId)
+                      g_edit_config_open = false;
+                  }
 
-              ImGui::TableSetColumnIndex(2);
-              float buttons_width = 0.0f;
-              if (config.can_upload) {
-                buttons_width =
-                    (config.selected ? shortcut_width : 0.0f) + upload_width;
-              }
-              if (config.can_edit) {
-                if (buttons_width > 0.0f)
-                  buttons_width += ImGui::GetStyle().ItemSpacing.x;
-                buttons_width +=
-                    (config.selected ? shortcut_width : 0.0f) + delete_width;
-              }
-              if (config.can_copy) {
-                if (buttons_width > 0.0f)
-                  buttons_width += ImGui::GetStyle().ItemSpacing.x;
-                buttons_width +=
-                    (config.selected ? shortcut_width : 0.0f) + copy_width;
-              }
+                  ImGui::TableSetColumnIndex(2);
+                  float buttons_width = 0.0f;
+                  if (config.can_upload) {
+                    buttons_width = (config.selected ? shortcut_width : 0.0f) +
+                                    upload_width;
+                  }
+                  if (config.can_edit) {
+                    if (buttons_width > 0.0f)
+                      buttons_width += ImGui::GetStyle().ItemSpacing.x;
+                    buttons_width += (config.selected ? shortcut_width : 0.0f) +
+                                     delete_width;
+                  }
+                  if (config.can_copy) {
+                    if (buttons_width > 0.0f)
+                      buttons_width += ImGui::GetStyle().ItemSpacing.x;
+                    buttons_width +=
+                        (config.selected ? shortcut_width : 0.0f) + copy_width;
+                  }
+                  if (is_my) {
+                    if (buttons_width > 0.0f)
+                      buttons_width += ImGui::GetStyle().ItemSpacing.x;
+                    buttons_width +=
+                        (config.selected ? shortcut_width : 0.0f) + edit_width;
+                  }
 
-              ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
-                                   ImGui::GetContentRegionAvail().x -
-                                   buttons_width);
+                  ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
+                                       ImGui::GetContentRegionAvail().x -
+                                       buttons_width);
 
-              if (config.can_upload) {
-                if (config.selected)
-                  ShortcutPrompt(kShortcuts.upload_config);
-                ImGui::BeginDisabled(g_upload_pending);
-                if (ImGui::SmallButton("Share")) {
-                  g_upload_pending = true;
-                  upload_config_id = config.id;
-                  upload_config = g_upload_config;
-                  config_user = g_config_user;
+                  if (config.can_upload) {
+                    if (config.selected)
+                      ShortcutPrompt(kShortcuts.upload_config);
+                    ImGui::BeginDisabled(g_upload_pending);
+                    if (ImGui::SmallButton("Share")) {
+                      g_upload_pending = true;
+                      upload_config_id = config.id;
+                      upload_config = g_upload_config;
+                      config_user = g_config_user;
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::SetItemTooltip(
+                        "Share this config so others can use it");
+                  }
+
+                  if (config.can_edit) {
+                    if (config.can_upload)
+                      ImGui::SameLine();
+                    if (config.selected)
+                      ShortcutPrompt(kShortcuts.delete_config);
+                    if (ImGui::SmallButton("Delete")) {
+                      RequestDeleteConfig(config);
+                    }
+                  }
+
+                  if (config.can_copy) {
+                    if (config.can_upload || config.can_edit)
+                      ImGui::SameLine();
+                    if (config.selected)
+                      ShortcutPrompt(kShortcuts.copy_config);
+                    if (ImGui::SmallButton("Copy")) {
+                      copy_config_id = config.id;
+                      copy_config = g_copy_config;
+                      config_user = g_config_user;
+                    }
+                    ImGui::SetItemTooltip(
+                        "Overwrite my config with a copy of this config");
+                  }
+
+                  if (is_my) {
+                    if (config.can_upload || config.can_edit || config.can_copy)
+                      ImGui::SameLine();
+                    if (config.selected)
+                      ShortcutPrompt(kShortcuts.edit_config);
+                    if (ImGui::SmallButton("Edit")) {
+                      if (config.selected) {
+                        g_edit_config_open = !g_edit_config_open;
+                      } else {
+                        use_config_id = config.id;
+                        use_config = g_use_config;
+                        config_user = g_config_user;
+                        g_edit_config_open = true;
+                      }
+                    }
+                    ImGui::SetItemTooltip("Edit my config");
+                  }
+
+                  ImGui::PopID();
                 }
-                ImGui::EndDisabled();
-                ImGui::SetItemTooltip("Share this config so others can use it");
-              }
+                ImGui::EndTable();
+              };
 
-              if (config.can_edit) {
-                if (config.can_upload)
-                  ImGui::SameLine();
-                if (config.selected)
-                  ShortcutPrompt(kShortcuts.delete_config);
-                if (ImGui::SmallButton("Delete")) {
-                  RequestDeleteConfig(config);
-                }
-              }
+          auto draw_edit_config = [&]() {
+            auto config_changed = [&]() {
+              config_edited = true;
+              edited_config = g_config_values;
+            };
 
-              if (config.can_copy) {
-                if (config.can_upload || config.can_edit)
-                  ImGui::SameLine();
-                if (config.selected)
-                  ShortcutPrompt(kShortcuts.copy_config);
-                if (ImGui::SmallButton("Copy")) {
-                  copy_config_id = config.id;
-                  copy_config = g_copy_config;
-                  config_user = g_config_user;
-                }
-                ImGui::SetItemTooltip(
-                    "Overwrite my config with a copy of this config");
-              }
+            ImGui::PushStyleColor(
+                ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+            ImGui::TextWrapped(
+                "More advance changes can be made by editing my-config.json by "
+                "clicking the Everyone mod in Rai Pal.");
+            ImGui::PopStyleColor();
+            ImGui::Spacing();
 
-              ImGui::PopID();
+            ImGui::TextUnformatted("Player position offset");
+            struct AxisLabel {
+              const char *label;
+              int index;
+            };
+            ImGui::PushID("position_offset");
+            for (const AxisLabel &axis :
+                 {AxisLabel{"X", 0}, AxisLabel{"Y", 1}, AxisLabel{"Z", 2}}) {
+              if (EditConfigValue(axis.label,
+                                  g_config_values.position_offset[axis.index],
+                                  0.1f, 1.0f, -FLT_MAX, FLT_MAX, "%.2f"))
+                config_changed();
             }
-            ImGui::EndTable();
+            ImGui::PopID();
+
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Player euler angle offset");
+            ImGui::PushID("angle_offset");
+            for (const AxisLabel &axis :
+                 {AxisLabel{"X", 0}, AxisLabel{"Y", 1}, AxisLabel{"Z", 2}}) {
+              if (EditConfigValue(
+                      axis.label,
+                      g_config_values.euler_angles_offset[axis.index], 1.0f,
+                      10.0f, -360.0f, 360.0f, "%.1f"))
+                config_changed();
+            }
+            ImGui::PopID();
+
+            ImGui::Spacing();
+            ImGui::TextUnformatted("BaseScale");
+            if (EditConfigValue("S", g_config_values.base_scale, 0.1f, 1.0f,
+                                0.1f, FLT_MAX, "%.2f"))
+              config_changed();
+          };
+
+          std::vector<const OverlayConfigEntry *> all_rows;
+          std::vector<const OverlayConfigEntry *> my_rows;
+          std::vector<const OverlayConfigEntry *> other_rows;
+          for (const OverlayConfigEntry &config : g_configs) {
+            all_rows.push_back(&config);
+            if (config.id == kMyConfigId)
+              my_rows.push_back(&config);
+            else
+              other_rows.push_back(&config);
           }
 
-          ImGui::Spacing();
-          ImGui::PushStyleColor(
-              ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-          ImGui::TextWrapped(
-              "If you find a preset that works, click \"Share\" "
-              "on that preset so other players automatically use it");
-          ImGui::PopStyleColor();
+          if (edit_visible && !my_rows.empty()) {
+            draw_config_table("##configs_my", my_rows);
+            ImGui::Separator();
+            draw_edit_config();
+            ImGui::Separator();
+            draw_config_table("##configs_other", other_rows);
+          } else {
+            draw_config_table("##configs", all_rows);
+          }
         } else if (i == kTabTools) {
+
           ImGui::Spacing();
           const bool discord_shortcut =
               ImGui::IsKeyPressed(kShortcuts.discord, false);
@@ -1673,6 +1873,47 @@ void OverlayDraw() {
           } else if (g_mcp.running) {
             ImGui::TextDisabled("Listening on localhost only");
           }
+
+          ImGui::Separator();
+          ImGui::Spacing();
+          ImGui::TextDisabled(
+              "These might be useful for testing custom game configs");
+
+          const bool spawn_shortcut =
+              ImGui::IsKeyPressed(kShortcuts.spawn_player, false);
+          ShortcutPrompt(kShortcuts.spawn_player);
+          if (ImGui::Button("Spawn Player") || spawn_shortcut)
+            spawn_requested = true;
+
+          const bool start_shortcut =
+              ImGui::IsKeyPressed(kShortcuts.start_recording, false);
+          const bool stop_shortcut =
+              ImGui::IsKeyPressed(kShortcuts.stop_recording, false);
+
+          ShortcutPrompt(kShortcuts.start_recording);
+          ImGui::BeginDisabled(g_recording);
+          if (ImGui::Button("Start Recording") ||
+              (start_shortcut && !g_recording))
+            start_recording_requested = true;
+          ImGui::EndDisabled();
+
+          ImGui::SameLine();
+          ShortcutPrompt(kShortcuts.stop_recording);
+          ImGui::BeginDisabled(!g_recording);
+          if (ImGui::Button("Stop Recording") || (stop_shortcut && g_recording))
+            stop_recording_requested = true;
+          ImGui::EndDisabled();
+
+          bool render_local_value = g_render_local_player;
+          if (CheckboxShortcut(kShortcuts.render_local_player,
+                               "Render Local Player", render_local_value,
+                               true)) {
+            g_render_local_player = render_local_value;
+            render_local_changed = true;
+          }
+          ImGui::SetItemTooltip(
+              "While on, you'll see your own player being rendered like "
+              "others see it. Should not be used in first person games.");
         }
 
         ImGui::EndTabItem();
@@ -1762,6 +2003,22 @@ void OverlayDraw() {
 
   if (mcp_changed && g_mcp_enabled_callback != nullptr)
     g_mcp_enabled_callback(mcp_enabled ? 1 : 0, g_submit_user);
+
+  if (spawn_requested && g_spawn_player_callback != nullptr)
+    g_spawn_player_callback(g_submit_user);
+
+  if (start_recording_requested && g_start_recording_callback != nullptr)
+    g_start_recording_callback(g_submit_user);
+
+  if (stop_recording_requested && g_stop_recording_callback != nullptr)
+    g_stop_recording_callback(g_submit_user);
+
+  if (render_local_changed && g_render_local_player_callback != nullptr)
+    g_render_local_player_callback(g_render_local_player ? 1 : 0,
+                                   g_submit_user);
+
+  if (config_edited && g_config_edit_callback != nullptr)
+    g_config_edit_callback(&edited_config, g_submit_user);
 }
 
 void OverlayHookReady(InGameOverlay::OverlayHookState state) {
@@ -1867,6 +2124,11 @@ everyone_overlay_start(const everyone_overlay_callbacks *callbacks) {
     g_get_frame = callbacks->get_frame;
     g_keyboard_capture_failed = callbacks->on_keyboard_capture_failed;
     g_mcp_enabled_callback = callbacks->on_mcp_enabled;
+    g_spawn_player_callback = callbacks->on_spawn_player;
+    g_start_recording_callback = callbacks->on_start_recording;
+    g_stop_recording_callback = callbacks->on_stop_recording;
+    g_render_local_player_callback = callbacks->on_render_local_player;
+    g_config_edit_callback = callbacks->on_config_edit;
     g_submit_user = callbacks->user;
   }
 
@@ -1898,6 +2160,22 @@ extern "C" void everyone_overlay_set_features(int features) {
 extern "C" void everyone_overlay_set_upload_pending(int pending) {
   std::lock_guard<std::mutex> lock(g_mutex);
   g_upload_pending = pending != 0;
+}
+
+extern "C" void everyone_overlay_set_debug(int recording,
+                                           int render_local_player) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_recording = recording != 0;
+  g_render_local_player = render_local_player != 0;
+}
+
+extern "C" void everyone_overlay_set_config_values(
+    const everyone_overlay_config_values *values) {
+  if (values == nullptr)
+    return;
+
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_config_values = *values;
 }
 
 extern "C" void

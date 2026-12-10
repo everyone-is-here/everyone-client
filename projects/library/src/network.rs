@@ -196,6 +196,7 @@ fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
             if payload.player_id == client.self_player_id() {
                 client.set_features(payload.features);
                 client.set_local_info(payload.pet_count, payload.collected);
+                client.set_self_name(payload.player_name);
                 if !payload.features.allows(PlayerFeature::Voice) {
                     client.set_voice_enabled(false);
                 }
