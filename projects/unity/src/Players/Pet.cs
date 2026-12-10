@@ -44,6 +44,7 @@ public class Pet : MonoBehaviour
         model.transform.parent = transform;
         model.transform.localPosition = Vector3.zero;
         model.transform.localRotation = Quaternion.identity;
+        model.transform.localScale = Vector3.one;
 
         ShapeCatalog.Build(model.transform, ShapeType.Pet);
         _model = model;
