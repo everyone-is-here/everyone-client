@@ -32,6 +32,13 @@ pub use events::{
 };
 pub use local::{LocalState, origin_id};
 
+pub fn set_camera_mode(first_person: Option<bool>) {
+    if settings::set_camera_mode(first_person) {
+        #[cfg(feature = "overlay")]
+        overlay::refresh_configs();
+    }
+}
+
 pub fn inspection_query_count(id: i32, include: bool) -> i32 {
     mcp::query_count(id, if include { 1 } else { 0 })
 }
@@ -203,6 +210,17 @@ pub extern "C" fn everyone_library_shutdown() {
         if let Some(client) = CLIENT.get() {
             client.shutdown();
         }
+    }));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn everyone_library_set_camera_mode(first_person: i32) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        set_camera_mode(match first_person {
+            1 => Some(true),
+            0 => Some(false),
+            _ => None,
+        });
     }));
 }
 

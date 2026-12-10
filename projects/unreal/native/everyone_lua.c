@@ -15,6 +15,7 @@ typedef void (*SetPlayerPoseFn)(float, float, float, float, float, float,
 typedef void (*SetLocalSceneFn)(int32_t, int32_t, int32_t, int32_t, int32_t);
 typedef void (*SetCameraFn)(float, float, float, float, float, float, float,
                             float, float, float);
+typedef void (*SetCameraModeFn)(int32_t);
 typedef void (*SetOverlayRenderingFn)(int32_t);
 typedef int32_t (*OriginIdFn)(const char *);
 typedef void (*SetOriginTransformFn)(int32_t, float, float, float, float, float,
@@ -60,6 +61,7 @@ static SetEngineSpaceFn g_set_engine_space;
 static SetPlayerPoseFn g_set_player_pose;
 static SetLocalSceneFn g_set_local_scene;
 static SetCameraFn g_set_camera;
+static SetCameraModeFn g_set_camera_mode;
 static SetOverlayRenderingFn g_set_overlay_rendering;
 static OriginIdFn g_origin_id;
 static SetOriginTransformFn g_set_origin_transform;
@@ -235,6 +237,15 @@ static int l_set_camera(lua_State *L) {
       (float)luaL_checknumber(L, 5), (float)luaL_checknumber(L, 6),
       (float)luaL_checknumber(L, 7), (float)luaL_checknumber(L, 8),
       (float)luaL_checknumber(L, 9), (float)luaL_checknumber(L, 10));
+  return 0;
+}
+
+static int l_set_camera_mode(lua_State *L) {
+  if (g_set_camera_mode == NULL) {
+    g_set_camera_mode = (SetCameraModeFn)(void *)resolve(
+        L, "everyone_library_set_camera_mode");
+  }
+  g_set_camera_mode((int32_t)luaL_checkinteger(L, 1));
   return 0;
 }
 
@@ -449,6 +460,7 @@ static const luaL_Reg kFunctions[] = {
     {"set_player_pose", l_set_player_pose},
     {"set_local_scene", l_set_local_scene},
     {"set_camera", l_set_camera},
+    {"set_camera_mode", l_set_camera_mode},
     {"set_overlay_rendering", l_set_overlay_rendering},
     {"origin_id", l_origin_id},
     {"set_origin_transform", l_set_origin_transform},

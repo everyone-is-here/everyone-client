@@ -321,10 +321,9 @@ impl Client {
         self.refresh_configs()
     }
 
-    pub fn upload_config(&self) -> Result<()> {
-        crate::settings::upload_my_config(&self.config)?;
-        #[cfg(feature = "overlay")]
-        crate::overlay::refresh_configs();
+    pub fn upload_config(&self, id: &str) -> Result<()> {
+        let settings = crate::settings::upload_config(&self.config, id)?;
+        self.apply_settings(settings);
         Ok(())
     }
 

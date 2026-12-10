@@ -2,6 +2,19 @@ namespace EveryoneClient.Settings;
 
 public class GameSettings
 {
+  /// <summary>
+  /// Reserved component value in a search query. The engines resolve it to the
+  /// object they already use as the main camera for rendering, including the
+  /// MainCamera config, so the player anchor and the rendered camera match.
+  /// </summary>
+  public const string MainCameraQuery = "<MainCamera>";
+
+  /// <summary>
+  /// Reserved component value in a search query. Resolves to the object with the
+  /// <c>Player</c> tag, which is the same object the player preset would find.
+  /// </summary>
+  public const string PlayerQuery = "<Player>";
+
   public class ObjectSearch
   {
     public SearchQuery[] Include;

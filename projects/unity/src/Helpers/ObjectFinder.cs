@@ -103,6 +103,21 @@ public static class ObjectFinder
     {
         if (query == null) return null;
 
+        if (query.Component == GameSettings.MainCameraQuery)
+        {
+            var camera = EveryoneClientBehaviour.MainCamera;
+            if (camera == null) return null;
+            return new[] { camera.gameObject }
+                .Where(foundObject => !IsObjectExcluded(foundObject, excludeQueries));
+        }
+
+        if (query.Component == GameSettings.PlayerQuery)
+        {
+            var players = GameObjectLookup.FindAllWithTag("Player");
+            return players?.Where(foundObject =>
+                foundObject != null && !IsObjectExcluded(foundObject, excludeQueries));
+        }
+
         var byComponent = !query.Component.IsNullOrWhiteSpace();
         var byTag = !query.Tag.IsNullOrWhiteSpace();
         var byObjectName = !query.ObjectName.IsNullOrWhiteSpace();

@@ -90,6 +90,11 @@ impl EveryoneClient {
     }
 
     #[func]
+    fn set_camera_mode(&mut self, first_person: bool) {
+        everyone_library::set_camera_mode(Some(first_person));
+    }
+
+    #[func]
     fn set_player_pose(&mut self, position: Vector3, rotation: Quaternion) {
         let Some(client) = &self.client else {
             return;

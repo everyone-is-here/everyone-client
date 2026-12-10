@@ -95,7 +95,7 @@
             "properties": {
                 "Component": {
                     "type": "string",
-                    "description": "Name of a Component / MonoBehaviour, including the namespace. Most games don't use a namespace for their custom scripts, but many do, so make sure you're using the correct full name. Example: 'UnityEngine.CharacterController'"
+                    "description": "Name of a Component / MonoBehaviour, including the namespace. Most games don't use a namespace for their custom scripts, but many do, so make sure you're using the correct full name. Example: 'UnityEngine.CharacterController'. The reserved value '<MainCamera>' matches whatever object Everyone already uses as the main camera for rendering, including any MainCamera config in this file. The reserved value '<Player>' matches the engine's default local player: the object tagged Player on Unity and Godot, the player pawn on Unreal."
                 },
                 "Tag": {
                     "type": "string",

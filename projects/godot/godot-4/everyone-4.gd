@@ -19,6 +19,12 @@ const SEARCH_LOCAL_PLAYER := 0
 const SEARCH_MAIN_CAMERA := 1
 const SEARCH_ORIGIN := 2
 
+# Reserved component value: resolve to the same camera used for rendering.
+const MAIN_CAMERA_QUERY := "<MainCamera>"
+
+# Reserved component value: the object tagged "Player" (this engine's groups).
+const PLAYER_QUERY := "<Player>"
+
 enum EventKind {
 	PLAYER_JOIN = 0,
 	PLAYER_UPDATE = 1,
@@ -119,6 +125,8 @@ func _start_client() -> void:
 	var log_path := OS.get_user_data_dir().path_join("everyone-library.log")
 	_client.start(RAI_PAL_HOST, log_path)
 	_log("EveryoneClient: native start returned, log=" + log_path)
+	# Godot resolves the auto preset through the active camera (first person).
+	_client.set_camera_mode(true)
 	_client.set_engine_space(1.0, ENGINE_RIGHT, ENGINE_FORWARD, ENGINE_UP)
 	_units_per_meter = _client.units_per_meter()
 	_log("EveryoneClient: units_per_meter=" + str(_units_per_meter))
@@ -690,6 +698,21 @@ func _candidates(query: Dictionary) -> Array:
 	return []
 
 func _find_query(query: Dictionary, exclude: Array) -> Node:
+	if String(query["component"]) == PLAYER_QUERY:
+		var player_query := query.duplicate()
+		player_query["component"] = ""
+		player_query["tag"] = "Player"
+		return _find_query(player_query, exclude)
+	if String(query["component"]) == MAIN_CAMERA_QUERY:
+		var camera := _get_camera_node()
+		if camera == null or _node_excluded(camera, exclude):
+			return null
+		var camera_child_path: String = query["child_path"]
+		if camera_child_path != "":
+			var camera_child: Node = camera.get_node_or_null(camera_child_path)
+			if camera_child != null:
+				return camera_child
+		return camera
 	for node in _candidates(query):
 		if not _node_matches(node, query) or _node_excluded(node, exclude):
 			continue
@@ -775,12 +798,14 @@ func _viewport_aspect() -> float:
 	return size.x / size.y
 
 func _refresh_searches() -> void:
-	_local_player_node = _find_configured(SEARCH_LOCAL_PLAYER)
+	# The camera is resolved first so a LocalPlayer query using MAIN_CAMERA_QUERY
+	# sees the same camera the renderer uses.
 	var camera := _find_configured(SEARCH_MAIN_CAMERA)
 	if camera == null:
 		camera = _active_camera()
 	_camera_node = camera
 	_is_2d = _camera_node is Camera2D
+	_local_player_node = _find_configured(SEARCH_LOCAL_PLAYER)
 
 func _get_camera_node() -> Node:
 	if is_instance_valid(_camera_node):

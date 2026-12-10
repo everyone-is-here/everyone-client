@@ -129,7 +129,6 @@ type UseConfigFn = unsafe extern "C" fn(id: *const c_char, user: *mut c_void);
 type CopyConfigFn = unsafe extern "C" fn(id: *const c_char, user: *mut c_void);
 type SimpleConfigFn = unsafe extern "C" fn(user: *mut c_void);
 type McpToggleFn = unsafe extern "C" fn(enabled: c_int, user: *mut c_void);
-type AutoFindFn = unsafe extern "C" fn(action: c_int, user: *mut c_void);
 
 #[repr(C)]
 struct OverlayCallbacks {
@@ -137,7 +136,7 @@ struct OverlayCallbacks {
     on_use_config: Option<UseConfigFn>,
     on_copy_config: Option<CopyConfigFn>,
     on_delete_config: Option<CopyConfigFn>,
-    on_upload_config: Option<SimpleConfigFn>,
+    on_upload_config: Option<CopyConfigFn>,
     on_refresh_configs: Option<SimpleConfigFn>,
     on_global_settings: Option<GlobalSettingsFn>,
     get_frame: Option<FrameFn>,
@@ -145,7 +144,6 @@ struct OverlayCallbacks {
     log_path: *const c_char,
     user: *mut c_void,
     on_mcp_enabled: Option<McpToggleFn>,
-    on_auto_find: Option<AutoFindFn>,
 }
 
 unsafe extern "C" {
@@ -225,7 +223,6 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
         log_path,
         user,
         on_mcp_enabled: Some(on_mcp_enabled),
-        on_auto_find: Some(on_auto_find),
     };
 
     let started = unsafe { everyone_overlay_start(&callbacks) == 0 };
@@ -289,7 +286,7 @@ pub(crate) fn refresh_configs() {
         .collect();
 
     unsafe {
-        everyone_overlay_set_configs(overlay_configs.as_ptr(), overlay_configs.len() as c_int)
+        everyone_overlay_set_configs(overlay_configs.as_ptr(), overlay_configs.len() as c_int);
     };
 }
 
@@ -379,17 +376,21 @@ unsafe extern "C" fn on_delete_config(id: *const c_char, _user: *mut c_void) {
     });
 }
 
-unsafe extern "C" fn on_upload_config(_user: *mut c_void) {
+unsafe extern "C" fn on_upload_config(id: *const c_char, _user: *mut c_void) {
+    let Some(id) = config_id_from_ptr(id) else {
+        set_upload_pending(false);
+        return;
+    };
     let Some(client) = CLIENT.get().cloned() else {
         set_upload_pending(false);
         return;
     };
 
     std::thread::spawn(move || {
-        match client.upload_config() {
-            Ok(()) => client.add_system_chat("Uploaded my config.", SystemMessageKind::Success),
+        match client.upload_config(&id) {
+            Ok(()) => client.add_system_chat("Shared config.", SystemMessageKind::Success),
             Err(error) => client.add_system_chat(
-                &format!("Failed to upload config: {error}"),
+                &format!("Failed to share config: {error}"),
                 SystemMessageKind::Error,
             ),
         }
@@ -424,25 +425,6 @@ unsafe extern "C" fn on_keyboard_capture_failed(user: *mut c_void) {
         "Epic overlay detected. Everyone mod might malfunction somewhat.",
         SystemMessageKind::Error,
     );
-}
-
-unsafe extern "C" fn on_auto_find(_action: c_int, _user: *mut c_void) {
-    let Some(client) = CLIENT.get().cloned() else {
-        return;
-    };
-
-    std::thread::spawn(move || {
-        let result = crate::mcp::auto_find_player(&client);
-        match result {
-            Ok(_) => {
-                client.add_system_chat("Auto config preset applied.", SystemMessageKind::Success)
-            }
-            Err(error) => client.add_system_chat(
-                &format!("Auto config preset failed: {error:#}"),
-                SystemMessageKind::Error,
-            ),
-        }
-    });
 }
 
 unsafe extern "C" fn on_mcp_enabled(enabled: c_int, _user: *mut c_void) {

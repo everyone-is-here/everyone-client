@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicI8, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -9,7 +10,121 @@ const AUTH_BASE_URL: &str = "https://auth.raicuparta.com";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(3);
 const MY_CONFIG_FILE_NAME: &str = "my-config.json";
 pub const MY_CONFIG_ID: &str = "my";
-const NO_CONFIG_ID: &str = "none";
+const PRESET_AUTO_ID: &str = "preset:auto";
+const PRESET_PLAYER_ID: &str = "preset:player";
+const PRESET_CAMERA_ID: &str = "preset:camera";
+
+const AUTO_PRESET_LABEL: &str = "[PRESET]: Auto";
+const AUTO_PRESET_FIRST_PERSON_LABEL: &str = "[PRESET]: Auto (First Person)";
+const AUTO_PRESET_THIRD_PERSON_LABEL: &str = "[PRESET]: Auto (Third Person)";
+
+/// Camera mode reported by the engine for the current game:
+/// -1 unknown, 0 third person, 1 first person.
+static CAMERA_MODE: AtomicI8 = AtomicI8::new(-1);
+
+fn camera_mode() -> Option<bool> {
+    match CAMERA_MODE.load(Ordering::Relaxed) {
+        1 => Some(true),
+        0 => Some(false),
+        _ => None,
+    }
+}
+
+fn auto_preset_label(first_person: Option<bool>) -> &'static str {
+    match first_person {
+        Some(true) => AUTO_PRESET_FIRST_PERSON_LABEL,
+        Some(false) => AUTO_PRESET_THIRD_PERSON_LABEL,
+        None => AUTO_PRESET_LABEL,
+    }
+}
+
+/// Engines report whether the game is first person so the auto preset can say
+/// what it resolves to. Returns true when the mode changed.
+pub fn set_camera_mode(first_person: Option<bool>) -> bool {
+    let value = match first_person {
+        Some(true) => 1,
+        Some(false) => 0,
+        None => -1,
+    };
+    if CAMERA_MODE.swap(value, Ordering::Relaxed) == value {
+        return false;
+    }
+
+    let mut configs = CONFIGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(auto) = configs.iter_mut().find(|entry| entry.id == PRESET_AUTO_ID) {
+        auto.label = auto_preset_label(first_person).to_string();
+    }
+    true
+}
+
+/// Reserved component value that each engine resolves to the object it already
+/// uses as the main camera for rendering. It honours that engine's normal main
+/// camera resolution, including the `MainCamera` config, so the player and the
+/// rendered camera can never disagree.
+pub const MAIN_CAMERA_QUERY: &str = "<MainCamera>";
+
+/// Reserved component value that each engine resolves to its default local
+/// player object: the object tagged `Player` on Unity and Godot, the player pawn
+/// on Unreal.
+pub const PLAYER_QUERY: &str = "<Player>";
+
+/// Settings for each built-in preset. Presets are configs that ship with the
+/// client instead of coming from the server or the local my-config file.
+fn preset_settings(id: &str) -> Option<Settings> {
+    let local_player = match id {
+        // Auto has no queries on purpose: each engine resolves it to its own
+        // default. Unreal anchors third person games on the player pawn and
+        // first person games on the main camera.
+        PRESET_AUTO_ID => return Some(Settings::default()),
+        PRESET_PLAYER_ID => vec![SearchQuery {
+            component: PLAYER_QUERY.to_string(),
+            ..SearchQuery::default()
+        }],
+        PRESET_CAMERA_ID => vec![SearchQuery {
+            component: MAIN_CAMERA_QUERY.to_string(),
+            ..SearchQuery::default()
+        }],
+        _ => return None,
+    };
+    let mut settings = Settings::default();
+    settings.local_player.include = local_player;
+    Some(settings)
+}
+
+fn is_preset(id: &str) -> bool {
+    matches!(id, PRESET_AUTO_ID | PRESET_PLAYER_ID | PRESET_CAMERA_ID)
+}
+
+/// Presets are configs that ship with the client instead of coming from the
+/// server or the local my-config file. They can be selected and copied, and
+/// the non-default ones can be shared like any other config.
+fn preset_entries() -> Vec<ConfigEntry> {
+    [
+        (PRESET_AUTO_ID, auto_preset_label(camera_mode())),
+        (
+            PRESET_PLAYER_ID,
+            "[PRESET]: Third Person (object tagged as Player)",
+        ),
+        (
+            PRESET_CAMERA_ID,
+            "[PRESET]: First Person (camera is player)",
+        ),
+    ]
+    .into_iter()
+    .map(|(id, label)| ConfigEntry {
+        id: id.to_string(),
+        label: label.to_string(),
+        tooltip: String::new(),
+        // Auto is the default, so there is nothing to share for it.
+        can_upload: id != PRESET_AUTO_ID,
+        can_copy: true,
+        can_edit: false,
+    })
+    .collect()
+}
+
 const SCHEMA_URL: &str = "https://raw.githubusercontent.com/everyone-is-here/everyone-client/refs/heads/main/projects/library/schema/everyone-config-schema.json";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -205,9 +320,7 @@ pub fn load_remote(config: &crate::config::Config) -> Result<Settings> {
             Vec::new()
         }
     };
-    let selected = remote
-        .first()
-        .map_or_else(|| NO_CONFIG_ID.to_string(), |config| config.id.clone());
+    let selected = default_selection(&remote);
 
     let settings = match load_selected(&selected) {
         Ok(settings) => settings,
@@ -226,7 +339,7 @@ pub fn load_remote(config: &crate::config::Config) -> Result<Settings> {
 }
 
 pub fn reload_remote(config: &crate::config::Config) -> Result<Settings> {
-    let selected = selected_config_id().unwrap_or_else(|| NO_CONFIG_ID.to_string());
+    let selected = selected_config_id().unwrap_or_else(|| PRESET_AUTO_ID.to_string());
     match load_selected(&selected) {
         Ok(settings) => Ok(settings),
         Err(error) => {
@@ -234,6 +347,12 @@ pub fn reload_remote(config: &crate::config::Config) -> Result<Settings> {
             load_remote(config)
         }
     }
+}
+
+fn default_selection(remote: &[RemoteConfig]) -> String {
+    remote
+        .first()
+        .map_or_else(|| PRESET_AUTO_ID.to_string(), |config| config.id.clone())
 }
 
 pub fn use_config(id: &str) -> Result<Settings> {
@@ -264,11 +383,9 @@ pub fn refresh(config: &crate::config::Config) -> Result<Option<Settings>> {
     let remote = fetch_config_list(config)?;
     let selected = selected_config_id();
     let selected_exists = selected.as_deref().is_some_and(|id| {
-        id == MY_CONFIG_ID || id == NO_CONFIG_ID || remote.iter().any(|config| config.id == id)
+        id == MY_CONFIG_ID || is_preset(id) || remote.iter().any(|config| config.id == id)
     });
-    let fallback = remote
-        .first()
-        .map_or_else(|| NO_CONFIG_ID.to_string(), |config| config.id.clone());
+    let fallback = default_selection(&remote);
     set_config_list(remote);
 
     if selected.as_deref() == Some(MY_CONFIG_ID) {
@@ -295,10 +412,14 @@ pub fn delete_config(config: &crate::config::Config, id: &str) -> Result<()> {
         .map_err(|error| anyhow!("delete failed: {error}"))?;
     Ok(())
 }
-
-pub fn upload_my_config(config: &crate::config::Config) -> Result<()> {
-    ensure_local_config()?;
-    let text = std::fs::read_to_string(local_config_path()?)?;
+pub fn upload_config(config: &crate::config::Config, id: &str) -> Result<Settings> {
+    let remote_ids: Vec<String> = configs()
+        .into_iter()
+        .filter(|entry| entry.id != MY_CONFIG_ID && !is_preset(&entry.id))
+        .map(|entry| entry.id)
+        .collect();
+    let settings = load_selected(id)?;
+    let text = serde_json::to_string_pretty(&settings)?;
     let token = crate::rai_pal::fetch_token(config)?;
     let url = format!("{AUTH_BASE_URL}/everyone-configs");
     let body = serde_json::json!({
@@ -313,18 +434,64 @@ pub fn upload_my_config(config: &crate::config::Config) -> Result<()> {
         .set("Content-Type", "application/json")
         .send_string(&body)
         .map_err(|error| anyhow!("upload failed: {error}"))?;
-    response
+    let response_text = response
         .into_string()
         .with_context(|| format!("failed to read upload response from {url}"))?;
 
     let remote = fetch_config_list(config)?;
+    let uploaded_id = uploaded_config_id(&remote, &remote_ids, &response_text);
     set_config_list(remote);
-    Ok(())
+    if let Some(uploaded_id) = uploaded_id {
+        *SELECTED_CONFIG_ID
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(uploaded_id);
+    }
+    Ok(settings)
+}
+
+/// Finds the config the server created for the upload that just finished, so the
+/// caller can select it. Prefers an id echoed in the upload response, then the
+/// newest config that was not in the list before uploading.
+fn uploaded_config_id(
+    remote: &[RemoteConfig],
+    known_ids: &[String],
+    response_text: &str,
+) -> Option<String> {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(response_text) {
+        if let Some(id) = find_json_id(&value) {
+            if remote.iter().any(|config| config.id == id) {
+                return Some(id.to_string());
+            }
+        }
+    }
+
+    // Only configs that were not in the list before the upload count as ours;
+    // otherwise leave the selection alone instead of guessing.
+    remote
+        .iter()
+        .filter(|config| !known_ids.contains(&config.id))
+        .max_by_key(|config| config.created_at)
+        .map(|config| config.id.clone())
+}
+
+fn find_json_id(value: &serde_json::Value) -> Option<&str> {
+    match value {
+        serde_json::Value::Object(object) => {
+            if let Some(id) = object.get("id").and_then(serde_json::Value::as_str) {
+                return Some(id);
+            }
+            object.values().find_map(find_json_id)
+        }
+        serde_json::Value::Array(items) => items.iter().find_map(find_json_id),
+        _ => None,
+    }
 }
 
 fn load_selected(id: &str) -> Result<Settings> {
+    if let Some(settings) = preset_settings(id) {
+        return Ok(settings);
+    }
     match id {
-        NO_CONFIG_ID => Ok(Settings::default()),
         MY_CONFIG_ID => read_my_config(),
         _ => download_config(id),
     }
@@ -338,7 +505,7 @@ fn set_config_list(mut remote: Vec<RemoteConfig>) {
             .then_with(|| a.id.cmp(&b.id))
     });
 
-    let mut entries = Vec::with_capacity(remote.len() + 2);
+    let mut entries = Vec::with_capacity(remote.len() + 4);
     entries.push(ConfigEntry {
         id: MY_CONFIG_ID.to_string(),
         label: "my config".to_string(),
@@ -361,14 +528,7 @@ fn set_config_list(mut remote: Vec<RemoteConfig>) {
             can_edit: config.can_edit,
         });
     }
-    entries.push(ConfigEntry {
-        id: NO_CONFIG_ID.to_string(),
-        label: "no config".to_string(),
-        tooltip: "Use defaults without a custom config.".to_string(),
-        can_upload: false,
-        can_copy: true,
-        can_edit: false,
-    });
+    entries.extend(preset_entries());
 
     *CONFIGS
         .lock()
@@ -588,6 +748,96 @@ mod tests {
             serde_json::from_str(r#"{"RemotePlayer": {"PositionOffset": "1,2,3"}}"#).unwrap();
         assert_eq!(settings.remote_player.position_offset, [1.0, 2.0, 3.0]);
         assert_eq!(settings.remote_player.euler_angles_offset, [0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn presets_are_listed_as_configs_that_can_be_copied_and_shared() {
+        let presets = preset_entries();
+        let labels: Vec<&str> = presets.iter().map(|preset| preset.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "[PRESET]: Auto",
+                "[PRESET]: Third Person (object tagged as Player)",
+                "[PRESET]: First Person (camera is player)",
+            ]
+        );
+        for preset in &presets {
+            assert!(preset.tooltip.is_empty());
+            assert_eq!(preset.can_upload, preset.id != PRESET_AUTO_ID);
+            assert!(preset.can_copy);
+            assert!(!preset.can_edit);
+            assert!(preset_settings(&preset.id).is_some());
+            assert!(is_preset(&preset.id));
+        }
+    }
+
+    #[test]
+    fn falls_back_to_the_auto_preset() {
+        let remote = |id: &str| RemoteConfig {
+            id: id.to_string(),
+            download_count: 0,
+            created_at: 0,
+            can_edit: false,
+            uploader: None,
+        };
+        let fallback = |remote: Vec<RemoteConfig>| default_selection(&remote);
+        assert_eq!(fallback(Vec::new()), PRESET_AUTO_ID);
+        assert_eq!(fallback(vec![remote("top")]), "top");
+    }
+
+    #[test]
+    fn finds_the_uploaded_config_from_the_new_list() {
+        let remote = |id: &str, created_at: i64| RemoteConfig {
+            id: id.to_string(),
+            download_count: 0,
+            created_at,
+            can_edit: false,
+            uploader: None,
+        };
+        let known = vec!["old".to_string()];
+        let list = vec![remote("old", 10), remote("new", 20)];
+
+        assert_eq!(
+            uploaded_config_id(&list, &known, r#"{"id":"new"}"#).as_deref(),
+            Some("new")
+        );
+        assert_eq!(
+            uploaded_config_id(&list, &known, "created").as_deref(),
+            Some("new")
+        );
+        // Leaves the selection alone when the server list has no new config.
+        assert_eq!(
+            uploaded_config_id(&list, &["old".to_string(), "new".to_string()], ""),
+            None
+        );
+        assert_eq!(uploaded_config_id(&[], &known, "").as_deref(), None);
+    }
+
+    #[test]
+    fn auto_preset_label_spells_out_the_camera_mode() {
+        assert_eq!(auto_preset_label(Some(true)), "[PRESET]: Auto (First Person)");
+        assert_eq!(
+            auto_preset_label(Some(false)),
+            "[PRESET]: Auto (Third Person)"
+        );
+        assert_eq!(auto_preset_label(None), "[PRESET]: Auto");
+    }
+
+    #[test]
+    fn preset_settings_define_a_local_player_query() {
+        let auto = preset_settings(PRESET_AUTO_ID).unwrap();
+        assert!(auto.local_player.include.is_empty());
+
+        let player = preset_settings(PRESET_PLAYER_ID).unwrap();
+        assert_eq!(player.local_player.include[0].component, PLAYER_QUERY);
+        assert_eq!(player.local_player.include[0].tag, "");
+
+        let camera = preset_settings(PRESET_CAMERA_ID).unwrap();
+        let camera_query = &camera.local_player.include[0];
+        assert_eq!(camera_query.component, MAIN_CAMERA_QUERY);
+        assert_eq!(camera_query.tag, "");
+        assert!(camera.main_camera.include.is_empty());
     }
 
     #[test]

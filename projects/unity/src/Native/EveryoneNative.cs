@@ -129,6 +129,7 @@ namespace EveryoneClient.Native
             float positionX, float positionY, float positionZ,
             float rotationX, float rotationY, float rotationZ, float rotationW);
         private delegate void ClearOriginsDelegate();
+        private delegate void SetCameraModeDelegate(int firstPerson);
         private delegate void SetEngineSpaceDelegate(
             float unitsPerMeter,
             float rightX, float rightY, float rightZ,
@@ -170,6 +171,7 @@ namespace EveryoneClient.Native
         private static OriginIdDelegate _originId;
         private static SetOriginTransformDelegate _setOriginTransform;
         private static ClearOriginsDelegate _clearOrigins;
+        private static SetCameraModeDelegate _setCameraMode;
         private static SetEngineSpaceDelegate _setEngineSpace;
         private static SetPlayerPoseDelegate _setPlayerPose;
         private static SetCameraDelegate _setCamera;
@@ -212,6 +214,7 @@ namespace EveryoneClient.Native
             _originId = GetExport<OriginIdDelegate>("everyone_library_origin_id");
             _setOriginTransform = GetExport<SetOriginTransformDelegate>("everyone_library_set_origin_transform");
             _clearOrigins = GetExport<ClearOriginsDelegate>("everyone_library_clear_origins");
+            _setCameraMode = GetExport<SetCameraModeDelegate>("everyone_library_set_camera_mode");
             _setEngineSpace = GetExport<SetEngineSpaceDelegate>("everyone_library_set_engine_space");
             _setPlayerPose = GetExport<SetPlayerPoseDelegate>("everyone_library_set_player_pose");
             _setCamera = GetExport<SetCameraDelegate>("everyone_library_set_camera");
@@ -241,6 +244,8 @@ namespace EveryoneClient.Native
             }
 
             _initialized = true;
+            // Unity resolves the auto preset through the camera, which is first person.
+            SetCameraMode(firstPerson: true);
             SetEngineSpace(1f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 1f, 0f);
             EveryoneClientCore.Log("everyone-library initialized.");
             return true;
@@ -252,6 +257,11 @@ namespace EveryoneClient.Native
             {
                 _shutdown();
             }
+        }
+
+        public static void SetCameraMode(bool firstPerson)
+        {
+            _setCameraMode?.Invoke(firstPerson ? 1 : 0);
         }
 
         public static void SetEngineSpace(

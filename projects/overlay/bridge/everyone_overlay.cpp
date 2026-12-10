@@ -22,10 +22,10 @@ typedef void (*everyone_overlay_use_config_fn)(const char *id, void *user);
 typedef void (*everyone_overlay_copy_config_fn)(const char *id, void *user);
 typedef void (*everyone_overlay_delete_config_fn)(const char *id, void *user);
 typedef void (*everyone_overlay_simple_config_fn)(void *user);
-typedef void (*everyone_overlay_global_settings_fn)(const struct everyone_overlay_global_settings *settings, void *user);
+typedef void (*everyone_overlay_global_settings_fn)(
+    const struct everyone_overlay_global_settings *settings, void *user);
 typedef void (*everyone_overlay_keyboard_capture_failed_fn)(void *user);
 typedef void (*everyone_overlay_mcp_toggle_fn)(int enabled, void *user);
-typedef void (*everyone_overlay_auto_find_fn)(int action, void *user);
 
 constexpr int kSettingsTextCapacity = 128;
 
@@ -64,14 +64,13 @@ typedef int (*everyone_overlay_frame_fn)(
     float *player_rotations, int *player_scale_signs, char *player_names,
     float *pet_positions, float *pet_rotations, int *pet_counts,
     float *local_pet_positions, float *local_pet_rotations,
-    int *local_pet_count,
-    int max_players, float *note_positions, float *note_rotations,
-    char *note_texts, int *note_revealed, int max_notes, int *out_note_count,
-    float *collectible_positions, int max_collectibles,
-    int *out_collectible_count, char *chat_texts,
-    int max_chat_lines, int *out_chat_count, int *chat_kinds,
-    char *own_chat_texts, int max_own_chat_lines, int *out_own_chat_count,
-    int *draw_shapes, void *user);
+    int *local_pet_count, int max_players, float *note_positions,
+    float *note_rotations, char *note_texts, int *note_revealed, int max_notes,
+    int *out_note_count, float *collectible_positions, int max_collectibles,
+    int *out_collectible_count, char *chat_texts, int max_chat_lines,
+    int *out_chat_count, int *chat_kinds, char *own_chat_texts,
+    int max_own_chat_lines, int *out_own_chat_count, int *draw_shapes,
+    void *user);
 
 struct everyone_overlay_mcp {
   int enabled;
@@ -86,7 +85,7 @@ struct everyone_overlay_callbacks {
   everyone_overlay_use_config_fn on_use_config;
   everyone_overlay_copy_config_fn on_copy_config;
   everyone_overlay_delete_config_fn on_delete_config;
-  everyone_overlay_simple_config_fn on_upload_config;
+  everyone_overlay_copy_config_fn on_upload_config;
   everyone_overlay_simple_config_fn on_refresh_configs;
   everyone_overlay_global_settings_fn on_global_settings;
   everyone_overlay_frame_fn get_frame;
@@ -94,7 +93,6 @@ struct everyone_overlay_callbacks {
   const char *log_path;
   void *user;
   everyone_overlay_mcp_toggle_fn on_mcp_enabled;
-  everyone_overlay_auto_find_fn on_auto_find;
 };
 
 namespace {
@@ -146,7 +144,7 @@ struct OverlayShortcuts {
   ImGuiKey reset_settings = ImGuiKey_R;
   ImGuiKey refresh_configs = ImGuiKey_R;
   ImGuiKey next_config = ImGuiKey_N;
-  ImGuiKey upload_config = ImGuiKey_U;
+  ImGuiKey upload_config = ImGuiKey_S;
   ImGuiKey copy_config = ImGuiKey_C;
   ImGuiKey delete_config = ImGuiKey_D;
   ImGuiKey discord = ImGuiKey_D;
@@ -167,13 +165,11 @@ void *g_submit_user = nullptr;
 everyone_overlay_use_config_fn g_use_config = nullptr;
 everyone_overlay_copy_config_fn g_copy_config = nullptr;
 everyone_overlay_delete_config_fn g_delete_config = nullptr;
-everyone_overlay_simple_config_fn g_upload_config = nullptr;
+everyone_overlay_copy_config_fn g_upload_config = nullptr;
 everyone_overlay_simple_config_fn g_refresh_configs = nullptr;
 void *g_config_user = nullptr;
 everyone_overlay_keyboard_capture_failed_fn g_keyboard_capture_failed = nullptr;
 everyone_overlay_mcp_toggle_fn g_mcp_enabled_callback = nullptr;
-everyone_overlay_auto_find_fn g_auto_find_callback = nullptr;
-
 struct OverlayMcp {
   bool enabled = false;
   bool running = false;
@@ -872,13 +868,12 @@ void DrawWorldMarkers() {
   const int count = get_frame(
       ImGui::GetIO().DeltaTime, camera_position, camera_forward, camera_right,
       camera_up, &camera_scale_x, &camera_scale_y, &camera_fov, engine_right,
-      engine_up, engine_forward, players, player_rotations,
-      player_scale_signs, names, pet_positions, pet_rotations, pet_counts,
-      local_pet_positions, local_pet_rotations, &local_pet_count, kMaxPlayers,
-      note_positions, note_rotations, note_texts, note_revealed, kMaxNotes,
-      &note_count, collectible_positions, kMaxCollectibles,
-      &collectible_count, chat_texts, kMaxChatLines,
-      &chat_count, chat_kinds, own_chat_texts, kMaxOwnChatLines,
+      engine_up, engine_forward, players, player_rotations, player_scale_signs,
+      names, pet_positions, pet_rotations, pet_counts, local_pet_positions,
+      local_pet_rotations, &local_pet_count, kMaxPlayers, note_positions,
+      note_rotations, note_texts, note_revealed, kMaxNotes, &note_count,
+      collectible_positions, kMaxCollectibles, &collectible_count, chat_texts,
+      kMaxChatLines, &chat_count, chat_kinds, own_chat_texts, kMaxOwnChatLines,
       &own_chat_count, &draw_shapes, user);
 
   {
@@ -917,18 +912,15 @@ void DrawWorldMarkers() {
       const float dz = players[i * 3 + 2] - camera_position[2];
       const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
       if (ShapeVisible(distance)) {
-        instances.push_back(
-            ShapeInstance{&g_player_shape,
-                          {players[i * 3 + 0], players[i * 3 + 1],
-                           players[i * 3 + 2]},
-                          {player_rotations[i * 4 + 0],
-                           player_rotations[i * 4 + 1],
-                           player_rotations[i * 4 + 2],
-                           player_rotations[i * 4 + 3]},
-                          {static_cast<float>(player_scale_signs[i * 3 + 0]),
-                           static_cast<float>(player_scale_signs[i * 3 + 1]),
-                           static_cast<float>(player_scale_signs[i * 3 + 2])},
-                          distance});
+        instances.push_back(ShapeInstance{
+            &g_player_shape,
+            {players[i * 3 + 0], players[i * 3 + 1], players[i * 3 + 2]},
+            {player_rotations[i * 4 + 0], player_rotations[i * 4 + 1],
+             player_rotations[i * 4 + 2], player_rotations[i * 4 + 3]},
+            {static_cast<float>(player_scale_signs[i * 3 + 0]),
+             static_cast<float>(player_scale_signs[i * 3 + 1]),
+             static_cast<float>(player_scale_signs[i * 3 + 2])},
+            distance});
       }
 
       for (int pet = 0; pet < pet_counts[i] && pet < kMaxPets; ++pet) {
@@ -944,17 +936,15 @@ void DrawWorldMarkers() {
         if (!ShapeVisible(pet_distance))
           continue;
 
-        instances.push_back(
-            ShapeInstance{&g_pet_shape,
-                          {pet_positions[pet_index * 3 + 0],
-                           pet_positions[pet_index * 3 + 1],
-                           pet_positions[pet_index * 3 + 2]},
-                          {pet_rotations[pet_index * 4 + 0],
-                           pet_rotations[pet_index * 4 + 1],
-                           pet_rotations[pet_index * 4 + 2],
-                           pet_rotations[pet_index * 4 + 3]},
-                          {no_signs[0], no_signs[1], no_signs[2]},
-                          pet_distance});
+        instances.push_back(ShapeInstance{
+            &g_pet_shape,
+            {pet_positions[pet_index * 3 + 0], pet_positions[pet_index * 3 + 1],
+             pet_positions[pet_index * 3 + 2]},
+            {pet_rotations[pet_index * 4 + 0], pet_rotations[pet_index * 4 + 1],
+             pet_rotations[pet_index * 4 + 2],
+             pet_rotations[pet_index * 4 + 3]},
+            {no_signs[0], no_signs[1], no_signs[2]},
+            pet_distance});
       }
     }
 
@@ -996,14 +986,13 @@ void DrawWorldMarkers() {
         if (!ShapeVisible(distance))
           continue;
 
-        instances.push_back(
-            ShapeInstance{&g_collectible_shape,
-                          {collectible_positions[i * 3 + 0],
-                           collectible_positions[i * 3 + 1],
-                           collectible_positions[i * 3 + 2]},
-                          {rotation[0], rotation[1], rotation[2], rotation[3]},
-                          {no_signs[0], no_signs[1], no_signs[2]},
-                          distance});
+        instances.push_back(ShapeInstance{
+            &g_collectible_shape,
+            {collectible_positions[i * 3 + 0], collectible_positions[i * 3 + 1],
+             collectible_positions[i * 3 + 2]},
+            {rotation[0], rotation[1], rotation[2], rotation[3]},
+            {no_signs[0], no_signs[1], no_signs[2]},
+            distance});
       }
     }
 
@@ -1013,17 +1002,15 @@ void DrawWorldMarkers() {
       const float dz = local_pet_positions[pet * 3 + 2] - camera_position[2];
       const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
       if (ShapeVisible(distance)) {
-        instances.push_back(
-            ShapeInstance{&g_pet_shape,
-                          {local_pet_positions[pet * 3 + 0],
-                           local_pet_positions[pet * 3 + 1],
-                           local_pet_positions[pet * 3 + 2]},
-                          {local_pet_rotations[pet * 4 + 0],
-                           local_pet_rotations[pet * 4 + 1],
-                           local_pet_rotations[pet * 4 + 2],
-                           local_pet_rotations[pet * 4 + 3]},
-                          {no_signs[0], no_signs[1], no_signs[2]},
-                          distance});
+        instances.push_back(ShapeInstance{
+            &g_pet_shape,
+            {local_pet_positions[pet * 3 + 0], local_pet_positions[pet * 3 + 1],
+             local_pet_positions[pet * 3 + 2]},
+            {local_pet_rotations[pet * 4 + 0], local_pet_rotations[pet * 4 + 1],
+             local_pet_rotations[pet * 4 + 2],
+             local_pet_rotations[pet * 4 + 3]},
+            {no_signs[0], no_signs[1], no_signs[2]},
+            distance});
       }
     }
   }
@@ -1138,17 +1125,17 @@ void OverlayDraw() {
   everyone_overlay_use_config_fn use_config = nullptr;
   everyone_overlay_copy_config_fn copy_config = nullptr;
   everyone_overlay_delete_config_fn delete_config = nullptr;
-  everyone_overlay_simple_config_fn upload_config = nullptr;
+  everyone_overlay_copy_config_fn upload_config = nullptr;
   everyone_overlay_simple_config_fn refresh_configs = nullptr;
   void *config_user = nullptr;
   std::string use_config_id;
   std::string copy_config_id;
+  std::string upload_config_id;
   std::string delete_config_id;
   everyone_overlay_global_settings_fn global_fn = nullptr;
   everyone_overlay_global_settings global_value{};
   bool mcp_changed = false;
   bool mcp_enabled = false;
-  int auto_find_action = -1;
   char submitted[sizeof(g_input)] = {0};
 
   {
@@ -1237,7 +1224,7 @@ void OverlayDraw() {
             const bool input_active = ImGui::IsItemActive();
 
             ImGui::TextDisabled("%s", chat_available ? "[Enter] to send"
-                                                    : "Chat is unavailable");
+                                                     : "Chat is unavailable");
             ImGui::TextDisabled("[/] to see available commands");
 
             if (submitted_enter) {
@@ -1267,7 +1254,7 @@ void OverlayDraw() {
             ImGui::EndDisabled();
 
             ImGui::TextDisabled("%s", chat_available ? "[Enter] to send"
-                                                    : "Chat is unavailable");
+                                                     : "Chat is unavailable");
             ImGui::TextDisabled("[/] to see available commands");
           }
         } else if (i == kTabVoiceChat) {
@@ -1276,13 +1263,13 @@ void OverlayDraw() {
           if (!voice_available) {
             ImGui::TextUnformatted("You don't have access to this feature");
           } else {
-            if (CheckboxShortcut(kShortcuts.voice_enabled,
-                                 "Enable voice chat", g_voice_enabled, true))
+            if (CheckboxShortcut(kShortcuts.voice_enabled, "Enable voice chat",
+                                 g_voice_enabled, true))
               notify_global_changed();
 
             if (g_voice_enabled) {
-              if (CheckboxShortcut(kShortcuts.mute_mic, "Mute mic",
-                                   g_mute_mic, true))
+              if (CheckboxShortcut(kShortcuts.mute_mic, "Mute mic", g_mute_mic,
+                                   true))
                 notify_global_changed();
 
               if (CheckboxShortcut(kShortcuts.noise_suppression,
@@ -1302,8 +1289,8 @@ void OverlayDraw() {
                 }
 
                 ImGui::SetNextItemWidth(340.0f * kTextScale);
-                if (ImGui::BeginCombo(
-                        "##Mic", g_mic_devices[g_mic_index].c_str())) {
+                if (ImGui::BeginCombo("##Mic",
+                                      g_mic_devices[g_mic_index].c_str())) {
                   for (int device = 0;
                        device < static_cast<int>(g_mic_devices.size());
                        ++device) {
@@ -1335,9 +1322,9 @@ void OverlayDraw() {
               }
 
               ImGui::SetNextItemWidth(150.0f * kTextScale);
-              if (ImGui::BeginCombo(
-                      "##Listener",
-                      g_listener_source == 0 ? "Player" : "Camera")) {
+              if (ImGui::BeginCombo("##Listener", g_listener_source == 0
+                                                      ? "Player"
+                                                      : "Camera")) {
                 if (ImGui::Selectable("Player", g_listener_source == 0) &&
                     g_listener_source != 0) {
                   g_listener_source = 0;
@@ -1394,8 +1381,7 @@ void OverlayDraw() {
             const int next_index =
                 selected_index < 0
                     ? 0
-                    : (selected_index + 1) %
-                          static_cast<int>(g_configs.size());
+                    : (selected_index + 1) % static_cast<int>(g_configs.size());
             use_config_id = g_configs[next_index].id;
             use_config = g_use_config;
             config_user = g_config_user;
@@ -1404,7 +1390,9 @@ void OverlayDraw() {
           if (selected_config != nullptr) {
             if (selected_config->can_upload && !g_upload_pending &&
                 ImGui::IsKeyPressed(kShortcuts.upload_config, false)) {
+              upload_config_id = selected_config->id;
               upload_config = g_upload_config;
+              g_upload_pending = true;
               config_user = g_config_user;
             }
             if (selected_config->can_copy &&
@@ -1425,23 +1413,23 @@ void OverlayDraw() {
 
           const float shortcut_width =
               ImGui::CalcTextSize("[C]").x + ImGui::GetStyle().ItemSpacing.x;
-          const float upload_width =
-              ImGui::CalcTextSize("Upload").x +
-              ImGui::GetStyle().FramePadding.x * 2.0f;
-          const float copy_width =
-              ImGui::CalcTextSize("Copy").x +
-              ImGui::GetStyle().FramePadding.x * 2.0f;
-          const float delete_width =
-              ImGui::CalcTextSize("Delete").x +
-              ImGui::GetStyle().FramePadding.x * 2.0f;
-          const float delete_copy_width =
-              shortcut_width + delete_width + ImGui::GetStyle().ItemSpacing.x +
-              shortcut_width + copy_width;
+          const float upload_width = ImGui::CalcTextSize("Share").x +
+                                     ImGui::GetStyle().FramePadding.x * 2.0f;
+          const float copy_width = ImGui::CalcTextSize("Copy").x +
+                                   ImGui::GetStyle().FramePadding.x * 2.0f;
+          const float delete_width = ImGui::CalcTextSize("Delete").x +
+                                     ImGui::GetStyle().FramePadding.x * 2.0f;
+          const float delete_copy_width = shortcut_width + delete_width +
+                                          ImGui::GetStyle().ItemSpacing.x +
+                                          shortcut_width + copy_width;
           const float upload_prompt_width = shortcut_width + upload_width;
           const float copy_prompt_width = shortcut_width + copy_width;
+          const float share_copy_width = upload_prompt_width +
+                                         ImGui::GetStyle().ItemSpacing.x +
+                                         copy_prompt_width;
           const float action_width =
               std::max({upload_prompt_width, delete_copy_width,
-                        copy_prompt_width}) +
+                        copy_prompt_width, share_copy_width}) +
               ImGui::GetStyle().CellPadding.x * 2.0f;
 
           if (ImGui::BeginTable("##configs", 3,
@@ -1451,9 +1439,8 @@ void OverlayDraw() {
                                     ImGui::GetFrameHeight());
             ImGui::TableSetupColumn("##name",
                                     ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("##actions",
-                                    ImGuiTableColumnFlags_WidthFixed,
-                                    action_width);
+            ImGui::TableSetupColumn(
+                "##actions", ImGuiTableColumnFlags_WidthFixed, action_width);
 
             for (const OverlayConfigEntry &config : g_configs) {
               ImGui::PushID(config.id.c_str());
@@ -1467,7 +1454,8 @@ void OverlayDraw() {
               const bool name_clicked = ImGui::Selectable(
                   config.label.c_str(), config.selected, 0,
                   ImVec2(ImGui::GetContentRegionAvail().x, 0));
-              ImGui::SetItemTooltip("%s", config.tooltip.c_str());
+              if (!config.tooltip.empty())
+                ImGui::SetItemTooltip("%s", config.tooltip.c_str());
 
               if (!config.selected && (radio_clicked || name_clicked)) {
                 use_config_id = config.id;
@@ -1480,17 +1468,18 @@ void OverlayDraw() {
               if (config.can_upload) {
                 buttons_width =
                     (config.selected ? shortcut_width : 0.0f) + upload_width;
-              } else {
-                if (config.can_edit) {
-                  buttons_width +=
-                      (config.selected ? shortcut_width : 0.0f) + delete_width;
-                }
-                if (config.can_copy) {
-                  if (buttons_width > 0.0f)
-                    buttons_width += ImGui::GetStyle().ItemSpacing.x;
-                  buttons_width +=
-                      (config.selected ? shortcut_width : 0.0f) + copy_width;
-                }
+              }
+              if (config.can_edit) {
+                if (buttons_width > 0.0f)
+                  buttons_width += ImGui::GetStyle().ItemSpacing.x;
+                buttons_width +=
+                    (config.selected ? shortcut_width : 0.0f) + delete_width;
+              }
+              if (config.can_copy) {
+                if (buttons_width > 0.0f)
+                  buttons_width += ImGui::GetStyle().ItemSpacing.x;
+                buttons_width +=
+                    (config.selected ? shortcut_width : 0.0f) + copy_width;
               }
 
               ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
@@ -1501,17 +1490,19 @@ void OverlayDraw() {
                 if (config.selected)
                   ShortcutPrompt(kShortcuts.upload_config);
                 ImGui::BeginDisabled(g_upload_pending);
-                if (ImGui::SmallButton("Upload")) {
+                if (ImGui::SmallButton("Share")) {
                   g_upload_pending = true;
+                  upload_config_id = config.id;
                   upload_config = g_upload_config;
                   config_user = g_config_user;
                 }
                 ImGui::EndDisabled();
-                ImGui::SetItemTooltip(
-                    "Upload this config so others can download it");
+                ImGui::SetItemTooltip("Share this config so others can use it");
               }
 
               if (config.can_edit) {
+                if (config.can_upload)
+                  ImGui::SameLine();
                 if (config.selected)
                   ShortcutPrompt(kShortcuts.delete_config);
                 if (ImGui::SmallButton("Delete")) {
@@ -1522,7 +1513,7 @@ void OverlayDraw() {
               }
 
               if (config.can_copy) {
-                if (config.can_edit)
+                if (config.can_upload || config.can_edit)
                   ImGui::SameLine();
                 if (config.selected)
                   ShortcutPrompt(kShortcuts.copy_config);
@@ -1539,6 +1530,14 @@ void OverlayDraw() {
             }
             ImGui::EndTable();
           }
+
+          ImGui::Spacing();
+          ImGui::PushStyleColor(
+              ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+          ImGui::TextWrapped(
+              "If you find a preset that works, click \"Share\" "
+              "on that preset so other players automatically use it");
+          ImGui::PopStyleColor();
         } else if (i == kTabTools) {
           ImGui::Spacing();
           const bool discord_shortcut =
@@ -1592,8 +1591,8 @@ void OverlayDraw() {
                 {"Pi", "pi mcp add everyone --url ", " --exposure direct"},
             };
             for (const McpCommand &command : commands) {
-              const std::string line = std::string(command.prefix) +
-                                       g_mcp.url + command.suffix;
+              const std::string line =
+                  std::string(command.prefix) + g_mcp.url + command.suffix;
               ImGui::TextUnformatted(command.label);
               ImGui::SameLine();
               ImGui::PushID(command.label);
@@ -1613,14 +1612,6 @@ void OverlayDraw() {
           } else if (g_mcp.running) {
             ImGui::TextDisabled("Listening on localhost only");
           }
-
-          ImGui::Separator();
-          ImGui::Spacing();
-          ImGui::TextDisabled("Deterministic config presets");
-          if (ImGui::Button("Try auto-find player"))
-            auto_find_action = 0;
-          ImGui::SetItemTooltip(
-              "Search for a likely player and bone, then update LocalPlayer only");
         }
 
         ImGui::EndTabItem();
@@ -1674,8 +1665,8 @@ void OverlayDraw() {
   if (delete_config != nullptr && !delete_config_id.empty())
     delete_config(delete_config_id.c_str(), config_user);
 
-  if (upload_config != nullptr)
-    upload_config(config_user);
+  if (upload_config != nullptr && !upload_config_id.empty())
+    upload_config(upload_config_id.c_str(), config_user);
 
   if (refresh_configs != nullptr)
     refresh_configs(config_user);
@@ -1685,9 +1676,6 @@ void OverlayDraw() {
 
   if (mcp_changed && g_mcp_enabled_callback != nullptr)
     g_mcp_enabled_callback(mcp_enabled ? 1 : 0, g_submit_user);
-
-  if (auto_find_action >= 0 && g_auto_find_callback != nullptr)
-    g_auto_find_callback(auto_find_action, g_submit_user);
 }
 
 void OverlayHookReady(InGameOverlay::OverlayHookState state) {
@@ -1793,7 +1781,6 @@ everyone_overlay_start(const everyone_overlay_callbacks *callbacks) {
     g_get_frame = callbacks->get_frame;
     g_keyboard_capture_failed = callbacks->on_keyboard_capture_failed;
     g_mcp_enabled_callback = callbacks->on_mcp_enabled;
-    g_auto_find_callback = callbacks->on_auto_find;
     g_submit_user = callbacks->user;
   }
 
@@ -1827,8 +1814,9 @@ extern "C" void everyone_overlay_set_upload_pending(int pending) {
   g_upload_pending = pending != 0;
 }
 
-extern "C" void everyone_overlay_set_configs(
-    const everyone_overlay_config *configs, int count) {
+extern "C" void
+everyone_overlay_set_configs(const everyone_overlay_config *configs,
+                             int count) {
   std::lock_guard<std::mutex> lock(g_mutex);
 
   g_configs.clear();
@@ -1840,7 +1828,8 @@ extern "C" void everyone_overlay_set_configs(
     while (id_length < kConfigIdCapacity && config.id[id_length] != '\0')
       ++id_length;
     size_t label_length = 0;
-    while (label_length < kConfigLabelCapacity && config.label[label_length] != '\0')
+    while (label_length < kConfigLabelCapacity &&
+           config.label[label_length] != '\0')
       ++label_length;
     size_t tooltip_length = 0;
     while (tooltip_length < kConfigTooltipCapacity &&
