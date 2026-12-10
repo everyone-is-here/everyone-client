@@ -797,15 +797,54 @@ func _viewport_aspect() -> float:
 		return 1.0
 	return size.x / size.y
 
+func _search_result_valid(kind: int, node: Node, exclude: Array) -> bool:
+	if node == null or not is_instance_valid(node):
+		return false
+	for query in _search_queries(kind, true):
+		if _query_matches_result(query, node, exclude):
+			return true
+	return false
+
+func _query_matches_result(query: Dictionary, node: Node, exclude: Array) -> bool:
+	var component: String = query["component"]
+	if component == MAIN_CAMERA_QUERY:
+		var camera := _get_camera_node()
+		if camera == null or _node_excluded(camera, exclude):
+			return false
+		if camera == node:
+			return true
+		var camera_child_path: String = query["child_path"]
+		return camera_child_path != "" and camera.get_node_or_null(camera_child_path) == node
+	var matching_query := query
+	if component == PLAYER_QUERY:
+		matching_query = query.duplicate()
+		matching_query["component"] = ""
+		matching_query["tag"] = "Player"
+	if _node_matches(node, matching_query) and not _node_excluded(node, exclude):
+		return true
+	var child_path: String = matching_query["child_path"]
+	if child_path == "":
+		return false
+	var ancestor := node.get_parent()
+	while ancestor != null:
+		if _node_matches(ancestor, matching_query) and not _node_excluded(ancestor, exclude) \
+				and ancestor.get_node_or_null(child_path) == node:
+			return true
+		ancestor = ancestor.get_parent()
+	return false
+
 func _refresh_searches() -> void:
 	# The camera is resolved first so a LocalPlayer query using MAIN_CAMERA_QUERY
 	# sees the same camera the renderer uses.
-	var camera := _find_configured(SEARCH_MAIN_CAMERA)
-	if camera == null:
-		camera = _active_camera()
+	var camera := _camera_node
+	if not _search_result_valid(SEARCH_MAIN_CAMERA, camera, _search_queries(SEARCH_MAIN_CAMERA, false)):
+		camera = _find_configured(SEARCH_MAIN_CAMERA)
+		if camera == null:
+			camera = _active_camera()
 	_camera_node = camera
 	_is_2d = _camera_node is Camera2D
-	_local_player_node = _find_configured(SEARCH_LOCAL_PLAYER)
+	if not _search_result_valid(SEARCH_LOCAL_PLAYER, _local_player_node, _search_queries(SEARCH_LOCAL_PLAYER, false)):
+		_local_player_node = _find_configured(SEARCH_LOCAL_PLAYER)
 
 func _get_camera_node() -> Node:
 	if is_instance_valid(_camera_node):

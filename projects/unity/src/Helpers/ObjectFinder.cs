@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using EveryoneClient.Extensions;
 using EveryoneClient.Settings;
 using UnityEngine;
@@ -43,20 +44,105 @@ public static class ObjectFinder
 
     private static GameObject FindObject(GameSettings.SearchQuery query, IEnumerable<GameSettings.SearchQuery> excludeQueries)
     {
-        var foundObjects = FindObjects(query, excludeQueries)?.ToArray();
-        if (foundObjects == null || foundObjects.Length == 0) return null;
-        var firstFoundObject = foundObjects[0];
+        if (query == null) return null;
 
-        if (firstFoundObject == null) return null;
-
-        var childPath = query?.ChildPath;
-        if (childPath.IsNullOrWhiteSpace())
+        if (_cache.TryGetValue(query, out var cached) &&
+            TryRefreshCached(cached, query, excludeQueries))
         {
-            return firstFoundObject;
+            return cached.Result;
         }
 
-        var child = firstFoundObject.transform.Find(query.ChildPath);
-        return child == null ? firstFoundObject : child.gameObject;
+        var foundObjects = FindObjects(query, excludeQueries)?.ToArray();
+        if (foundObjects == null || foundObjects.Length == 0) return null;
+        var parent = foundObjects[0];
+        if (parent == null) return null;
+
+        var result = ApplyChildPath(parent, query.ChildPath);
+        _cache[query] = new CachedSearch { Parent = parent, Result = result };
+        return result;
+    }
+
+    private static readonly Dictionary<GameSettings.SearchQuery, CachedSearch> _cache =
+        new(ReferenceComparer.Instance);
+
+    private sealed class CachedSearch
+    {
+        public GameObject Parent;
+        public GameObject Result;
+    }
+
+    private sealed class ReferenceComparer : IEqualityComparer<GameSettings.SearchQuery>
+    {
+        public static readonly ReferenceComparer Instance = new();
+
+        public bool Equals(GameSettings.SearchQuery left, GameSettings.SearchQuery right) =>
+            ReferenceEquals(left, right);
+
+        public int GetHashCode(GameSettings.SearchQuery query) =>
+            RuntimeHelpers.GetHashCode(query);
+    }
+
+    public static void ClearCache()
+    {
+        _cache.Clear();
+    }
+
+    private static bool TryRefreshCached(CachedSearch cached, GameSettings.SearchQuery query,
+        IEnumerable<GameSettings.SearchQuery> excludeQueries)
+    {
+        var parent = cached.Parent;
+        if (parent == null || !parent.activeInHierarchy) return false;
+        if (!MatchesQuery(parent, query) || IsObjectExcluded(parent, excludeQueries)) return false;
+
+        cached.Result = ApplyChildPath(parent, query.ChildPath);
+        return true;
+    }
+
+    private static GameObject ApplyChildPath(GameObject parent, string childPath)
+    {
+        if (childPath.IsNullOrWhiteSpace()) return parent;
+
+        var child = parent.transform.Find(childPath);
+        return child == null ? parent : child.gameObject;
+    }
+
+    private static bool MatchesQuery(GameObject gameObject, GameSettings.SearchQuery query)
+    {
+        var byComponent = !query.Component.IsNullOrWhiteSpace();
+        var byTag = !query.Tag.IsNullOrWhiteSpace();
+        var byObjectName = !query.ObjectName.IsNullOrWhiteSpace();
+        if (!byComponent && !byTag && !byObjectName) return false;
+
+        if (query.Component == GameSettings.MainCameraQuery)
+        {
+            return EveryoneClientBehaviour.MainCamera != null &&
+                   EveryoneClientBehaviour.MainCamera.gameObject == gameObject;
+        }
+
+        if (query.Component == GameSettings.PlayerQuery)
+        {
+            return GameObjectLookup.HasTag(gameObject, "Player");
+        }
+
+        if (byComponent)
+        {
+            var componentType = ReflectionUtility.GetTypeByName(query.Component);
+            if (componentType == null ||
+                GameObjectLookup.GetComponentOfType(gameObject, componentType) == null)
+            {
+                return false;
+            }
+        }
+
+        if (byTag && !GameObjectLookup.HasTag(gameObject, query.Tag)) return false;
+
+        if (byObjectName &&
+            !gameObject.name.Equals(query.ObjectName, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return true;
     }
 
     private static bool IsObjectExcluded(GameObject gameObject, IEnumerable<GameSettings.SearchQuery> exclude)

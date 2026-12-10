@@ -101,6 +101,7 @@ local state = {
   origins = {},
   current_origin = 0,
   actors = {},
+  actors_time = -OBJECT_CHECK_INTERVAL,
   searched = false,
   search_check_time = 0,
   origin_check_time = -ORIGIN_CHECK_INTERVAL,
@@ -362,11 +363,17 @@ local function actor_excluded(actor, exclude)
   return false
 end
 
+local refresh_actors
+
 local function search_objects(kind)
   local result = {}
   local include = object_queries(kind, true)
   if #include == 0 then
     return result
+  end
+  local now = os.clock()
+  if now - state.actors_time >= OBJECT_CHECK_INTERVAL then
+    refresh_actors()
   end
   local exclude = object_queries(kind, false)
   for _, query in ipairs(include) do
@@ -380,12 +387,29 @@ local function search_objects(kind)
   return result
 end
 
-local function search_one(kind)
+local function actor_matches_kind(actor, kind)
+  if not actor or not actor:IsValid() then
+    return false
+  end
+  local include = object_queries(kind, true)
+  local exclude = object_queries(kind, false)
+  for _, query in ipairs(include) do
+    if actor_matches(actor, query) and not actor_excluded(actor, exclude) then
+      return true
+    end
+  end
+  return false
+end
+
+local function search_one(kind, previous)
+  if actor_matches_kind(previous, kind) then
+    return previous
+  end
   local objects = search_objects(kind)
   return objects[1]
 end
 
-local function refresh_actors()
+function refresh_actors()
   if type(FindAllOf) ~= "function" then
     log_once("actors", "FindAllOf unavailable; object search disabled")
     return
@@ -396,6 +420,7 @@ local function refresh_actors()
     return
   end
   state.actors = actors
+  state.actors_time = os.clock()
 end
 
 local function local_player_special(kind)
@@ -492,7 +517,7 @@ local function report_camera_mode(first_person)
 end
 
 local function refresh_searches()
-  state.main_camera = search_one(SEARCH_MAIN_CAMERA)
+  state.main_camera = search_one(SEARCH_MAIN_CAMERA, state.main_camera)
   local first_person = report_camera_mode(is_first_person_camera(controller()))
   local special = local_player_special(SEARCH_LOCAL_PLAYER)
   if special == "camera" then
@@ -503,7 +528,7 @@ local function refresh_searches()
     -- Leaving it unset makes update_player fall back to the player pawn.
     state.local_player = nil
   elseif #object_queries(SEARCH_LOCAL_PLAYER, true) > 0 then
-    state.local_player = search_one(SEARCH_LOCAL_PLAYER)
+    state.local_player = search_one(SEARCH_LOCAL_PLAYER, state.local_player)
   elseif first_person == true then
     -- Auto preset, first person: anchor the player on the rendered camera.
     state.local_player = main_camera_object()
@@ -1024,12 +1049,6 @@ local function tick()
         or #object_queries(SEARCH_MAIN_CAMERA, true) > 0
         or #object_queries(SEARCH_ORIGIN, true) > 0
 
-    if state.search_configured then
-      local actors_ok, actors_error = pcall(refresh_actors)
-      if not actors_ok then
-        log_once("actors", "actor refresh failed: %s", tostring(actors_error))
-      end
-    end
     -- Runs without a config too: the auto preset picks its player anchor from
     -- the detected camera mode.
     local search_ok, search_error = pcall(refresh_searches)

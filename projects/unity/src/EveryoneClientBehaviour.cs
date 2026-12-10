@@ -38,6 +38,8 @@ namespace EveryoneClient
     private static readonly List<int> StaleCollectibles = new();
 
     private static GameObject _previousLocalPlayerObject;
+    private static GameObject _audioListenerObject;
+    private static Camera _fallbackCamera;
     private static int _lastScene = int.MinValue;
     private static bool _nativeStarted;
 
@@ -100,6 +102,7 @@ namespace EveryoneClient
     private static void OnSettings(GameSettings settings)
     {
       _gameSettings = settings;
+      ObjectFinder.ClearCache();
     }
 
     private static void StartNative()
@@ -136,8 +139,15 @@ namespace EveryoneClient
     {
       if (!UnityHelper.TypeExists("UnityEngine.AudioListener", true)) return null;
 
+      if (_audioListenerObject != null && _audioListenerObject.activeInHierarchy &&
+          _audioListenerObject.GetComponentSafe<AudioListener>() != null)
+      {
+        return _audioListenerObject;
+      }
+
       var audioListener = UnityHelper.FindObjectOfType<AudioListener>();
-      return audioListener == null ? null : audioListener.gameObject;
+      _audioListenerObject = audioListener == null ? null : audioListener.gameObject;
+      return _audioListenerObject;
     }
 
     private static Camera GetCamera()
@@ -153,7 +163,13 @@ namespace EveryoneClient
       var mainCamera = Camera.main;
       if (mainCamera != null) return mainCamera;
 
-      return Camera.current != null ? Camera.current : UnityHelper.FindObjectOfType<Camera>();
+      if (Camera.current != null) return Camera.current;
+
+      if (_fallbackCamera != null && _fallbackCamera.gameObject.activeInHierarchy)
+        return _fallbackCamera;
+
+      _fallbackCamera = UnityHelper.FindObjectOfType<Camera>();
+      return _fallbackCamera;
     }
 
     private static GameObject GetLocalPlayerObject()
