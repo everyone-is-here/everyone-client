@@ -1123,17 +1123,18 @@ private:
         return fn;
     }
 
+    // Never block a present on _RendererMutex: the detector holds it while creating
+    // a dummy device, and wined3d presents from its command-stream thread through
+    // our wglSwapBuffers hook, which deadlocks the whole process.
     static HRESULT STDMETHODCALLTYPE _MyIDXGISwapChainPresent(IDXGISwapChain* _this, UINT SyncInterval, UINT Flags)
     {
         auto inst = Inst();
         HRESULT res;
-        // It appears that (NVidia at least) calls IDXGISwapChain when calling OpenGL or Vulkan SwapBuffers.
-        // So only lock when OpenGL or Vulkan hasn't already locked the mutex.
-        std::lock_guard<std::recursive_mutex> lk(inst->_RendererMutex);
+        std::unique_lock<std::recursive_mutex> lk(inst->_RendererMutex, std::try_to_lock);
 
         INGAMEOVERLAY_INFO("IDXGISwapChain::Present");
         res = ReadAsFunctionPointer<HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT)>(&inst->_IDXGISwapChainPresent)(_this, SyncInterval, Flags);
-        if (!inst->_DetectionStarted || inst->_DetectionDone)
+        if (!lk.owns_lock() || !inst->_DetectionStarted || inst->_DetectionDone)
             return res;
 
         inst->_DeduceDXVersionFromSwapChain(_this);
@@ -1145,13 +1146,11 @@ private:
     {
         auto inst = Inst();
         HRESULT res;
-        // It appears that (NVidia at least) calls IDXGISwapChain when calling OpenGL or Vulkan SwapBuffers.
-        // So only lock when OpenGL or Vulkan hasn't already locked the mutex.
-        std::lock_guard<std::recursive_mutex> lk(inst->_RendererMutex);
+        std::unique_lock<std::recursive_mutex> lk(inst->_RendererMutex, std::try_to_lock);
 
         INGAMEOVERLAY_INFO("IDXGISwapChain::Present1");
         res = ReadAsFunctionPointer<HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*)>(&inst->_IDXGISwapChain1Present1)(_this, SyncInterval, Flags, pPresentParameters);
-        if (!inst->_DetectionStarted || inst->_DetectionDone)
+        if (!lk.owns_lock() || !inst->_DetectionStarted || inst->_DetectionDone)
             return res;
 
         inst->_DeduceDXVersionFromSwapChain(_this);
@@ -1162,11 +1161,11 @@ private:
     static HRESULT STDMETHODCALLTYPE _MyDX9Present(IDirect3DDevice9* _this, CONST RECT* pSourceRect, CONST RECT* pDestRect, HWND hDestWindowOverride, CONST RGNDATA* pDirtyRegion)
     {
         auto inst = Inst();
-        std::lock_guard<std::recursive_mutex> lk(inst->_RendererMutex);
+        std::unique_lock<std::recursive_mutex> lk(inst->_RendererMutex, std::try_to_lock);
 
         INGAMEOVERLAY_INFO("IDirect3DDevice9::Present");
         auto res = ReadAsFunctionPointer<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, CONST RECT*, CONST RECT*, HWND, CONST RGNDATA*)>(&inst->_IDirect3DDevice9Present)(_this, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion);
-        if (!inst->_DetectionStarted || inst->_DetectionDone)
+        if (!lk.owns_lock() || !inst->_DetectionStarted || inst->_DetectionDone)
             return res;
 
         if (DX9DeviceIsDXVK(_this))
@@ -1187,11 +1186,11 @@ private:
     static HRESULT STDMETHODCALLTYPE _MyDX9PresentEx(IDirect3DDevice9Ex* _this, CONST RECT* pSourceRect, CONST RECT* pDestRect, HWND hDestWindowOverride, CONST RGNDATA* pDirtyRegion, DWORD dwFlags)
     {
         auto inst = Inst();
-        std::lock_guard<std::recursive_mutex> lk(inst->_RendererMutex);
+        std::unique_lock<std::recursive_mutex> lk(inst->_RendererMutex, std::try_to_lock);
 
         INGAMEOVERLAY_INFO("IDirect3DDevice9Ex::PresentEx");
         auto res = ReadAsFunctionPointer<HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, CONST RECT*, CONST RECT*, HWND, CONST RGNDATA*, DWORD)>(&inst->_IDirect3DDevice9ExPresentEx)(_this, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion, dwFlags);
-        if (!inst->_DetectionStarted || inst->_DetectionDone)
+        if (!lk.owns_lock() || !inst->_DetectionStarted || inst->_DetectionDone)
             return res;
 
         if (DX9DeviceIsDXVK(_this))
@@ -1212,11 +1211,11 @@ private:
     {
         auto inst = Inst();
         // Some implementations redirect to DX9 swapchain.
-        std::lock_guard<std::recursive_mutex> lk(inst->_RendererMutex);
+        std::unique_lock<std::recursive_mutex> lk(inst->_RendererMutex, std::try_to_lock);
 
         INGAMEOVERLAY_INFO("IDirect3DSwapChain9::Present");
         auto res = ReadAsFunctionPointer<HRESULT(STDMETHODCALLTYPE*)(IDirect3DSwapChain9*, CONST RECT*, CONST RECT*, HWND, CONST RGNDATA*, DWORD)>(&inst->_IDirect3DSwapChain9Present)(_this, pSourceRect, pDestRect, hDestWindowOverride, pDirtyRegion, dwFlags);
-        if (!inst->_DetectionStarted || inst->_DetectionDone)
+        if (!lk.owns_lock() || !inst->_DetectionStarted || inst->_DetectionDone)
             return res;
 
         IDirect3DDevice9 *pDevice;
@@ -1247,9 +1246,11 @@ private:
     static BOOL WINAPI _MyWGLSwapBuffers(HDC hDC)
     {
         auto inst = Inst();
-        std::lock_guard<std::recursive_mutex> lk(inst->_RendererMutex);
+        std::unique_lock<std::recursive_mutex> lk(inst->_RendererMutex, std::try_to_lock);
 
         INGAMEOVERLAY_INFO("wglSwapBuffers");
+        if (!lk.owns_lock())
+            return inst->_WGLSwapBuffers(hDC);
 
 		// On Windows with NVidia, there is a deadlock in WinAPI if you call wglGetProcAddress AFTER a wglSwapBuffers call,
         // so we need to load glad before calling the original wglSwapBuffers.
@@ -1268,11 +1269,11 @@ private:
     static VkResult VKAPI_CALL _MyvkQueuePresentKHR(VkQueue queue, const VkPresentInfoKHR* pPresentInfo)
     {
         auto inst = Inst();
-        std::lock_guard<std::recursive_mutex> lk(inst->_RendererMutex);
+        std::unique_lock<std::recursive_mutex> lk(inst->_RendererMutex, std::try_to_lock);
 
         INGAMEOVERLAY_INFO("vkQueuePresentKHR");
         auto res = inst->_VkQueuePresentKHR(queue, pPresentInfo);
-        if (!inst->_DetectionStarted || !inst->_VulkanHooked || inst->_DetectionDone)
+        if (!lk.owns_lock() || !inst->_DetectionStarted || !inst->_VulkanHooked || inst->_DetectionDone)
             return res;
 
         INGAMEOVERLAY_DEBUG("Detected Vulkan");
