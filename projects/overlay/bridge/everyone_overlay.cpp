@@ -145,12 +145,73 @@ constexpr int kTabChat = 0;
 constexpr int kTabVoiceChat = 1;
 constexpr int kTabConfigs = 2;
 constexpr int kTabTools = 3;
-constexpr int kTabCount = 4;
+constexpr int kTabAvailableFeatures = 4;
+constexpr int kTabCount = 5;
 constexpr const char *kTabs[kTabCount] = {"Chat", "Voice chat", "Configs",
-                                          "Tools"};
+                                          "Tools", "Available Features"};
 constexpr const char *kDiscordUrl = "https://discord.com/invite/ShY9HN3TH2";
+constexpr const char *kPatreonUrl = "https://patreon.raicuparta.com";
 int g_active_tab = kTabChat;
 float g_startup_message_deadline = 0.0f;
+
+void OpenInShell(const char *url) {
+  ImGuiPlatformIO &platform = ImGui::GetPlatformIO();
+  if (platform.Platform_OpenInShellFn != nullptr)
+    platform.Platform_OpenInShellFn(ImGui::GetCurrentContext(), url);
+}
+
+void DrawFeatureStatus(bool unlocked) {
+  ImDrawList *draw = ImGui::GetWindowDrawList();
+  const float size = ImGui::GetTextLineHeight();
+  const ImVec2 start = ImGui::GetCursorScreenPos();
+  const ImVec2 center(start.x + size * 0.5f, start.y + size * 0.5f);
+  const float radius = size * 0.28f;
+  const float thickness = std::max(1.0f, size * 0.1f);
+  const ImU32 color =
+      unlocked ? IM_COL32(86, 200, 120, 255) : IM_COL32(150, 150, 150, 255);
+
+  if (unlocked) {
+    draw->AddLine(ImVec2(center.x - radius, center.y),
+                  ImVec2(center.x - radius * 0.2f, center.y + radius * 0.8f),
+                  color, thickness);
+    draw->AddLine(ImVec2(center.x - radius * 0.2f, center.y + radius * 0.8f),
+                  ImVec2(center.x + radius, center.y - radius * 0.8f), color,
+                  thickness);
+  } else {
+    draw->AddLine(ImVec2(center.x - radius, center.y - radius),
+                  ImVec2(center.x + radius, center.y + radius), color,
+                  thickness);
+    draw->AddLine(ImVec2(center.x - radius, center.y + radius),
+                  ImVec2(center.x + radius, center.y - radius), color,
+                  thickness);
+  }
+
+  ImGui::Dummy(ImVec2(size, size));
+  ImGui::SameLine();
+}
+
+void DrawFeatureGroupTitle(const char *text) {
+  ImGui::TextUnformatted(text);
+  const ImVec2 position = ImGui::GetItemRectMin();
+  const float offset = std::max(0.5f, ImGui::GetFontSize() * 0.04f);
+  ImGui::GetWindowDrawList()->AddText(
+      ImVec2(position.x + offset, position.y),
+      ImGui::GetColorU32(ImGuiCol_Text), text);
+}
+
+void DrawFeatureRow(bool unlocked, const char *label, const char *description) {
+  ImGui::PushID(label);
+  DrawFeatureStatus(unlocked);
+  ImGui::TextUnformatted(label);
+  if (!unlocked && description != nullptr) {
+    const float indent =
+        ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::Indent(indent);
+    ImGui::TextDisabled("%s", description);
+    ImGui::Unindent(indent);
+  }
+  ImGui::PopID();
+}
 
 struct OverlayShortcuts {
   ImGuiKey voice_enabled = ImGuiKey_V;
@@ -1917,6 +1978,30 @@ void OverlayDraw() {
           ImGui::SetItemTooltip(
               "While on, you'll see your own player being rendered like "
               "others see it. Should not be used in first person games.");
+        } else if (i == kTabAvailableFeatures) {
+          ImGui::Spacing();
+          DrawFeatureGroupTitle("Patreon Member Features");
+          if (ImGui::TextLink("Become a patron to unlock these features"))
+            OpenInShell(kPatreonUrl);
+          ImGui::Spacing();
+          DrawFeatureRow((g_features & kFeatureRewardLow) != 0,
+                         "1 Mod Enjoyer Pet",
+                         "Requires Mod Enjoyer Patreon Tier");
+          DrawFeatureRow((g_features & kFeatureRewardHigh) != 0,
+                         "3 Mod Connoisseur Pets",
+                         "Requires Mod Connoisseur Patreon Tier");
+
+          ImGui::Dummy(ImVec2(0.0f, ImGui::GetTextLineHeight()));
+          DrawFeatureGroupTitle("Discord Member Features");
+          if (ImGui::TextLink("Join us on Discord to unlock these features"))
+            OpenInShell(kDiscordUrl);
+          ImGui::Spacing();
+          DrawFeatureRow((g_features & kFeatureCollectibleCollector) != 0,
+                         "1 Collector Pet", nullptr);
+          DrawFeatureRow((g_features & kFeatureVoice) != 0,
+                         "Proximity Voice Chat", nullptr);
+          DrawFeatureRow((g_features & kFeatureNotes) != 0, "Drop Notes",
+                         nullptr);
         }
 
         ImGui::EndTabItem();
