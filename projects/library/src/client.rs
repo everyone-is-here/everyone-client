@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use everyone_protocol::codec::OutgoingMessage;
 use everyone_protocol::message_types::{
-    Bool3, EveryoneCommand, PlayerFeatures, Quaternion, Vector3,
+    Bool3, EveryoneCommand, PlayerFeature, PlayerFeatures, Quaternion, Vector3,
 };
 use everyone_protocol::payloads::{ChatCreatePayload, CommandPayload};
 
@@ -156,6 +156,20 @@ pub struct PetRender {
 const MAX_NOTES: usize = 256;
 const MAX_CHAT_MESSAGES: usize = 64;
 const SYSTEM_CHAT_NAME: &str = "Everyone";
+
+pub fn pet_count_for(features: PlayerFeatures) -> u32 {
+    let mut count = if features.allows(PlayerFeature::RewardHigh) {
+        3
+    } else if features.allows(PlayerFeature::RewardLow) {
+        1
+    } else {
+        0
+    };
+    if features.allows(PlayerFeature::CollectibleCollector) {
+        count += 1;
+    }
+    count.min(everyone_protocol::MAX_PETS as u32)
+}
 
 pub struct Client {
     pub config: Config,
@@ -464,9 +478,10 @@ impl Client {
         &self,
         player_id: i32,
         name: String,
-        pet_count: u32,
+        features: PlayerFeatures,
         collected: Vec<i32>,
     ) -> bool {
+        let pet_count = pet_count_for(features);
         let collected: HashSet<i32> = collected.into_iter().collect();
         let mut players = self
             .players
@@ -606,12 +621,12 @@ impl Client {
     pub fn set_features(&self, features: PlayerFeatures) {
         self.local_features
             .store(features.bits(), Ordering::Release);
+        self.set_local_pet_count(pet_count_for(features));
         #[cfg(feature = "overlay")]
         crate::overlay::set_features(features.bits() as i32);
     }
 
-    pub fn set_local_info(&self, pet_count: u32, collected: Vec<i32>) {
-        self.set_local_pet_count(pet_count);
+    pub fn set_local_info(&self, collected: Vec<i32>) {
         let mut local_collected = self
             .local_collected
             .lock()
@@ -621,10 +636,7 @@ impl Client {
     }
 
     pub fn set_local_pet_count(&self, value: u32) {
-        let previous = self.local_pet_count.swap(value, Ordering::Release);
-        if value > previous {
-            log::info!("local player now has {value} pet(s)");
-        }
+        self.local_pet_count.store(value, Ordering::Release);
     }
 
     pub fn players(&self) -> Vec<PlayerRender> {

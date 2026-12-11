@@ -44,17 +44,21 @@ pub enum EveryoneCommand {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, TryFromPrimitive)]
 #[repr(u8)]
 pub enum PlayerFeature {
-    Pet = 0,
-    Notes = 1,
-    Chat = 2,
-    Voice = 3,
-    CollectibleDropper = 4,
-    Twin = 5,
+    RewardLow = 0,
+    RewardHigh = 1,
+    CollectibleCollector = 2,
+    Notes = 3,
+    Chat = 4,
+    Voice = 5,
+    CollectibleDropper = 6,
+    Twin = 7,
 }
 
 impl PlayerFeature {
-    pub const ALL: [Self; 6] = [
-        Self::Pet,
+    pub const ALL: [Self; 8] = [
+        Self::RewardLow,
+        Self::RewardHigh,
+        Self::CollectibleCollector,
         Self::Notes,
         Self::Chat,
         Self::Voice,

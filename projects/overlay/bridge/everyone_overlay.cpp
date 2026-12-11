@@ -214,11 +214,14 @@ OverlayMcp g_mcp;
 
 everyone_overlay_global_settings_fn g_global_settings_callback = nullptr;
 
-constexpr uint32_t kFeatureNotes = 1u << 1;
-constexpr uint32_t kFeatureChat = 1u << 2;
-constexpr uint32_t kFeatureVoice = 1u << 3;
-constexpr uint32_t kFeatureCollectibleDropper = 1u << 4;
-constexpr uint32_t kFeatureTwin = 1u << 5;
+constexpr uint32_t kFeatureRewardLow = 1u << 0;
+constexpr uint32_t kFeatureRewardHigh = 1u << 1;
+constexpr uint32_t kFeatureCollectibleCollector = 1u << 2;
+constexpr uint32_t kFeatureNotes = 1u << 3;
+constexpr uint32_t kFeatureChat = 1u << 4;
+constexpr uint32_t kFeatureVoice = 1u << 5;
+constexpr uint32_t kFeatureCollectibleDropper = 1u << 6;
+constexpr uint32_t kFeatureTwin = 1u << 7;
 
 uint32_t g_features = 0;
 

@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use everyone_protocol::message_types::{Bool3, Quaternion, Vector3};
+use everyone_protocol::message_types::{Bool3, PlayerFeatures, Quaternion, Vector3};
 
 use crate::client::{Client, SystemMessageKind};
 use crate::events::Event;
@@ -356,7 +356,12 @@ fn advance_player(client: &Client, player: &mut DebugPlayer) {
             z: sample.scale_signs[2],
         },
     );
-    client.set_player_info(player.id, player.name.clone(), 0, Vec::new());
+    client.set_player_info(
+        player.id,
+        player.name.clone(),
+        PlayerFeatures::default(),
+        Vec::new(),
+    );
     if !was_present
         || sample.origin != player.last_origin
         || sample.scale_signs != player.last_scale_signs
@@ -380,7 +385,7 @@ fn spawn(client: &Client, name: &str, id: i32, sample: Sample) {
             z: sample.scale_signs[2],
         },
     );
-    client.set_player_info(id, name.to_string(), 0, Vec::new());
+    client.set_player_info(id, name.to_string(), PlayerFeatures::default(), Vec::new());
     push_placement(client, id, position, sample);
 }
 
