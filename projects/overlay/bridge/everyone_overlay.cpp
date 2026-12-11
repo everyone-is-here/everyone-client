@@ -190,13 +190,12 @@ void DrawFeatureStatus(bool unlocked) {
   ImGui::SameLine();
 }
 
-void DrawFeatureGroupTitle(const char *text) {
+void DrawBoldText(const char *text) {
   ImGui::TextUnformatted(text);
   const ImVec2 position = ImGui::GetItemRectMin();
   const float offset = std::max(0.5f, ImGui::GetFontSize() * 0.04f);
-  ImGui::GetWindowDrawList()->AddText(
-      ImVec2(position.x + offset, position.y),
-      ImGui::GetColorU32(ImGuiCol_Text), text);
+  ImGui::GetWindowDrawList()->AddText(ImVec2(position.x + offset, position.y),
+                                      ImGui::GetColorU32(ImGuiCol_Text), text);
 }
 
 void DrawFeatureRow(bool unlocked, const char *label, const char *description) {
@@ -226,7 +225,9 @@ struct OverlayShortcuts {
   ImGuiKey upload_config = ImGuiKey_S;
   ImGuiKey copy_config = ImGuiKey_C;
   ImGuiKey delete_config = ImGuiKey_D;
+  ImGuiKey patreon = ImGuiKey_P;
   ImGuiKey discord = ImGuiKey_D;
+  ImGuiKey mcp = ImGuiKey_M;
   ImGuiKey spawn_player = ImGuiKey_P;
   ImGuiKey start_recording = ImGuiKey_R;
   ImGuiKey stop_recording = ImGuiKey_T;
@@ -1863,90 +1864,14 @@ void OverlayDraw() {
             draw_config_table("##configs", all_rows);
           }
         } else if (i == kTabTools) {
-
           ImGui::Spacing();
-          const bool discord_shortcut =
-              ImGui::IsKeyPressed(kShortcuts.discord, false);
-          ShortcutPrompt(kShortcuts.discord);
-          if (ImGui::TextLink("Join us on Discord") || discord_shortcut) {
-            ImGuiPlatformIO &platform = ImGui::GetPlatformIO();
-            if (platform.Platform_OpenInShellFn != nullptr)
-              platform.Platform_OpenInShellFn(ImGui::GetCurrentContext(),
-                                              kDiscordUrl);
-          }
-          ImGui::SameLine();
-          ImGui::TextDisabled("(Opens in your browser)");
-
-          ImGui::Separator();
+          DrawBoldText("Debug Stuff");
           ImGui::Spacing();
-          bool mcp_enabled_value = g_mcp.enabled;
-          if (ImGui::Checkbox("Enable AI assistance (MCP)",
-                              &mcp_enabled_value)) {
-            g_mcp.enabled = mcp_enabled_value;
-            mcp_changed = true;
-            mcp_enabled = mcp_enabled_value;
-          }
-
-          ImGui::TextDisabled("MCP URL");
-          ImGui::SameLine();
-          ImGui::TextUnformatted(g_mcp.url.c_str());
-
-          if (ImGui::Button("Copy MCP URL"))
-            ImGui::SetClipboardText(g_mcp.url.c_str());
-          ImGui::SetItemTooltip("Copy the local MCP endpoint URL");
-
-          ImGui::SameLine();
-          if (ImGui::Button("Copy MCP commands"))
-            ImGui::OpenPopup("##mcp_commands");
-          ImGui::SetItemTooltip("Show commands for supported AI clients");
-
-          if (ImGui::BeginPopup("##mcp_commands")) {
-            ImGui::TextUnformatted("Add the MCP server to your client");
-            ImGui::Separator();
-            struct McpCommand {
-              const char *label;
-              const char *prefix;
-              const char *suffix;
-            };
-            const McpCommand commands[] = {
-                {"Claude Code", "claude mcp add --transport http everyone ",
-                 ""},
-                {"Codex", "codex mcp add everyone --url ", ""},
-                {"OpenCode", "opencode mcp add everyone --url ", " --global"},
-                {"Pi", "pi mcp add everyone --url ", " --exposure direct"},
-            };
-            for (const McpCommand &command : commands) {
-              const std::string line =
-                  std::string(command.prefix) + g_mcp.url + command.suffix;
-              ImGui::TextUnformatted(command.label);
-              ImGui::SameLine();
-              ImGui::PushID(command.label);
-              if (ImGui::SmallButton("Copy"))
-                ImGui::SetClipboardText(line.c_str());
-              ImGui::PopID();
-              ImGui::TextDisabled("%s", line.c_str());
-            }
-            ImGui::EndPopup();
-          }
-
-          if (g_mcp.enabled && !g_mcp.running) {
-            if (!g_mcp.error.empty())
-              ImGui::TextWrapped("%s", g_mcp.error.c_str());
-            else
-              ImGui::TextDisabled("Starting MCP server...");
-          } else if (g_mcp.running) {
-            ImGui::TextDisabled("Listening on localhost only");
-          }
-
-          ImGui::Separator();
-          ImGui::Spacing();
-          ImGui::TextDisabled(
-              "These might be useful for testing custom game configs");
 
           const bool spawn_shortcut =
               ImGui::IsKeyPressed(kShortcuts.spawn_player, false);
           ShortcutPrompt(kShortcuts.spawn_player);
-          if (ImGui::Button("Spawn Player") || spawn_shortcut)
+          if (ImGui::Button("Spawn Debug Player") || spawn_shortcut)
             spawn_requested = true;
 
           const bool start_shortcut =
@@ -1956,7 +1881,7 @@ void OverlayDraw() {
 
           ShortcutPrompt(kShortcuts.start_recording);
           ImGui::BeginDisabled(g_recording);
-          if (ImGui::Button("Start Recording") ||
+          if (ImGui::Button("Create Debug Player Recording") ||
               (start_shortcut && !g_recording))
             start_recording_requested = true;
           ImGui::EndDisabled();
@@ -1978,10 +1903,59 @@ void OverlayDraw() {
           ImGui::SetItemTooltip(
               "While on, you'll see your own player being rendered like "
               "others see it. Should not be used in first person games.");
+
+          ImGui::Separator();
+          ImGui::Spacing();
+          bool mcp_enabled_value = g_mcp.enabled;
+          if (CheckboxShortcut(kShortcuts.mcp,
+                               "Enable Config MCP (for AI agents)",
+                               mcp_enabled_value, true)) {
+            g_mcp.enabled = mcp_enabled_value;
+            mcp_changed = true;
+            mcp_enabled = mcp_enabled_value;
+          }
+
+          if (g_mcp.enabled) {
+            if (!g_mcp.running) {
+              if (!g_mcp.error.empty())
+                ImGui::TextWrapped("%s", g_mcp.error.c_str());
+              else
+                ImGui::TextDisabled("Starting MCP server...");
+            }
+
+            char mcp_url_input[kSettingsTextCapacity];
+            CopyText(mcp_url_input, sizeof(mcp_url_input), g_mcp.url.c_str());
+            const float copy_width =
+                ImGui::CalcTextSize("Copy").x +
+                ImGui::GetStyle().FramePadding.x * 2.0f +
+                ImGui::GetStyle().ItemSpacing.x;
+            ImGui::SetNextItemWidth(std::max(
+                1.0f, ImGui::GetContentRegionAvail().x - copy_width));
+            ImGui::InputText("##mcp_url", mcp_url_input,
+                             sizeof(mcp_url_input),
+                             ImGuiInputTextFlags_ReadOnly);
+            ImGui::SameLine();
+            if (ImGui::Button("Copy"))
+              ImGui::SetClipboardText(g_mcp.url.c_str());
+
+            if (g_mcp.running) {
+              ImGui::PushStyleColor(
+                  ImGuiCol_Text,
+                  ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+              ImGui::TextWrapped(
+                  "Give this url to your AI agent and ask it to help you fix "
+                  "the config for this game");
+              ImGui::PopStyleColor();
+            }
+          }
         } else if (i == kTabAvailableFeatures) {
           ImGui::Spacing();
-          DrawFeatureGroupTitle("Patreon Member Features");
-          if (ImGui::TextLink("Become a patron to unlock these features"))
+          DrawBoldText("Patreon Member Features");
+          const bool patreon_shortcut =
+              ImGui::IsKeyPressed(kShortcuts.patreon, false);
+          ShortcutPrompt(kShortcuts.patreon);
+          if (ImGui::TextLink("Become a patron to unlock") ||
+              patreon_shortcut)
             OpenInShell(kPatreonUrl);
           ImGui::Spacing();
           DrawFeatureRow((g_features & kFeatureRewardLow) != 0,
@@ -1992,8 +1966,12 @@ void OverlayDraw() {
                          "Requires Mod Connoisseur Patreon Tier");
 
           ImGui::Dummy(ImVec2(0.0f, ImGui::GetTextLineHeight()));
-          DrawFeatureGroupTitle("Discord Member Features");
-          if (ImGui::TextLink("Join us on Discord to unlock these features"))
+          DrawBoldText("Discord Member Features");
+          const bool discord_shortcut =
+              ImGui::IsKeyPressed(kShortcuts.discord, false);
+          ShortcutPrompt(kShortcuts.discord);
+          if (ImGui::TextLink("Join us on Discord to unlock") ||
+              discord_shortcut)
             OpenInShell(kDiscordUrl);
           ImGui::Spacing();
           DrawFeatureRow((g_features & kFeatureCollectibleCollector) != 0,
