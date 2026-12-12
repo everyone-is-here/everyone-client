@@ -654,13 +654,19 @@ pub(crate) fn write_my_config(settings: &Settings) -> Result<()> {
 }
 
 fn local_config_path() -> Result<PathBuf> {
-    config_path_for_module(&module_path()?)
-        .ok_or_else(|| anyhow!("failed to locate the native config directory"))
+    Ok(native_dir()?.join(MY_CONFIG_FILE_NAME))
 }
 
-fn config_path_for_module(module_path: &Path) -> Option<PathBuf> {
-    let native_dir = module_path.parent()?.parent()?;
-    Some(native_dir.join(MY_CONFIG_FILE_NAME))
+pub(crate) fn scene_dump_dir() -> Result<PathBuf> {
+    Ok(native_dir()?.join("scene-dumps"))
+}
+
+fn native_dir() -> Result<PathBuf> {
+    module_path()?
+        .parent()
+        .and_then(|path| path.parent())
+        .map(Path::to_path_buf)
+        .ok_or_else(|| anyhow!("failed to locate the native config directory"))
 }
 
 #[cfg(target_os = "windows")]
@@ -770,13 +776,6 @@ fn parse_vec3(value: &str) -> Result<[f32; 3], String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn locates_local_config_in_the_native_directory() {
-        let path =
-            config_path_for_module(Path::new("/mod/native/win-x64/everyone_library.dll")).unwrap();
-        assert_eq!(path, Path::new("/mod/native").join(MY_CONFIG_FILE_NAME));
-    }
 
     #[test]
     fn parses_partial_settings_with_defaults() {

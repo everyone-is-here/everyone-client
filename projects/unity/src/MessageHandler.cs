@@ -1,3 +1,4 @@
+using System;
 using EveryoneClient.Native;
 using EveryoneClient.Notes;
 using EveryoneClient.Players;
@@ -21,19 +22,14 @@ public static class MessageHandler
         OnNote(ToNote(nativeEvent));
         break;
       case EveryoneNative.KindSceneDump:
-        SceneDumper.Dump();
-        break;
-      case EveryoneNative.KindInspect:
-        EveryoneNative.SubmitInspectionResult(nativeEvent.RequestId, Inspector.Inspect());
-        break;
-      case EveryoneNative.KindSearchObjects:
-        EveryoneNative.SubmitInspectionResult(nativeEvent.RequestId, Inspector.Search(nativeEvent.RequestId));
-        break;
-      case EveryoneNative.KindListObjects:
-        EveryoneNative.SubmitInspectionResult(nativeEvent.RequestId, Inspector.List(nativeEvent.RequestId));
-        break;
-      case EveryoneNative.KindListChildren:
-        EveryoneNative.SubmitInspectionResult(nativeEvent.RequestId, Inspector.ListChildren(nativeEvent.RequestId));
+        try
+        {
+          SceneDumper.Dump();
+        }
+        catch (Exception exception)
+        {
+          EveryoneClientCore.LogError($"Scene dump failed: {exception}");
+        }
         break;
       case EveryoneNative.KindSettingsReloaded:
         GameSettingsManager.Load();

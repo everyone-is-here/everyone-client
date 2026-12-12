@@ -447,7 +447,7 @@ namespace EveryoneClient
       foreach (var cameraObject in UnityHelper.FindObjectsOfType(typeof(Camera)))
       {
         var camera = cameraObject.As<Camera>();
-        if (camera != null && camera.isActiveAndEnabled && camera.targetTexture == null)
+        if (camera != null && camera.enabled && camera.gameObject.activeInHierarchy && camera.targetTexture == null)
         {
           displayCameras.Add(camera);
         }

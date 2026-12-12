@@ -168,11 +168,11 @@ impl EveryoneClient {
     }
 
     #[func]
-    fn submit_scene_dump(&self, text: GString, copied: bool) {
+    fn submit_scene_dump(&self, scene_name: GString, text: GString) {
         let Some(client) = &self.client else {
             return;
         };
-        client.submit_scene_dump(&text.to_string(), copied);
+        client.submit_scene_dump(&scene_name.to_string(), &text.to_string());
     }
 
     #[func]
@@ -299,7 +299,6 @@ impl EveryoneClient {
             ),
         );
         dict.set("collectible_id", i64::from(event.collectible_id));
-        dict.set("request_id", i64::from(event.request_id));
         dict
     }
 
@@ -349,41 +348,6 @@ impl EveryoneClient {
         dict.set("object_name", query.object_name.as_str());
         dict.set("child_path", query.child_path.as_str());
         dict
-    }
-
-    #[func]
-    fn inspection_query_count(&self, id: i32, include: bool) -> i32 {
-        everyone_library::inspection_query_count(id, include)
-    }
-
-    #[func]
-    fn inspection_query(&self, id: i32, include: bool, index: i32) -> VarDictionary {
-        let mut dict = VarDictionary::new();
-        let Some((component, tag, object_name, child_path)) =
-            everyone_library::inspection_query(id, include, index)
-        else {
-            return dict;
-        };
-        dict.set("component", component);
-        dict.set("tag", tag);
-        dict.set("object_name", object_name);
-        dict.set("child_path", child_path);
-        dict
-    }
-
-    #[func]
-    fn inspection_offset(&self, id: i32) -> i32 {
-        everyone_library::inspection_offset(id)
-    }
-
-    #[func]
-    fn inspection_limit(&self, id: i32) -> i32 {
-        everyone_library::inspection_limit(id)
-    }
-
-    #[func]
-    fn submit_inspection_result(&self, id: i32, json: GString) {
-        everyone_library::submit_inspection_result(id, &json.to_string());
     }
 
     #[func]

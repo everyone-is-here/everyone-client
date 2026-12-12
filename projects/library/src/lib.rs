@@ -8,7 +8,6 @@ mod game_id;
 mod global_settings;
 mod local;
 mod logging;
-mod mcp;
 mod network;
 #[cfg(feature = "overlay")]
 mod overlay;
@@ -27,9 +26,8 @@ use std::sync::{Arc, OnceLock};
 pub use client::{Client, OriginTransform, PetRender, Status, SystemMessageKind};
 pub use config::Config;
 pub use events::{
-    Event, EventQueue, KIND_COLLECTIBLE_NEARBY, KIND_CONNECTED, KIND_DISCONNECTED, KIND_INSPECT,
-    KIND_LIST_CHILDREN, KIND_LIST_OBJECTS, KIND_NOTE, KIND_PLAYER_JOIN, KIND_PLAYER_UPDATE,
-    KIND_SEARCH_OBJECTS,
+    Event, EventQueue, KIND_COLLECTIBLE_NEARBY, KIND_CONNECTED, KIND_DISCONNECTED, KIND_NOTE,
+    KIND_PLAYER_JOIN, KIND_PLAYER_UPDATE,
 };
 pub use local::{LocalState, origin_id};
 
@@ -38,69 +36,6 @@ pub fn set_camera_mode(first_person: Option<bool>) {
         #[cfg(feature = "overlay")]
         overlay::refresh_configs();
     }
-}
-
-pub fn inspection_query_count(id: i32, include: bool) -> i32 {
-    mcp::query_count(id, if include { 1 } else { 0 })
-}
-
-pub fn inspection_query(
-    id: i32,
-    include: bool,
-    index: i32,
-) -> Option<(String, String, String, String)> {
-    mcp::query(id, if include { 1 } else { 0 }, index).map(|query| {
-        (
-            query.component,
-            query.tag,
-            query.object_name,
-            query.child_path,
-        )
-    })
-}
-
-pub fn submit_inspection_result(id: i32, text: &str) {
-    mcp::submit_result(id, text);
-}
-
-pub fn inspection_offset(id: i32) -> i32 {
-    mcp::page_offset(id)
-}
-
-pub fn inspection_limit(id: i32) -> i32 {
-    mcp::page_limit(id)
-}
-
-#[repr(C)]
-pub struct EveryoneInspectionFilter {
-    pub path_len: i32,
-    pub name_len: i32,
-    pub depth: i32,
-    pub path: [u8; PATH_CAPACITY],
-    pub name_contains: [u8; NAME_CAPACITY],
-}
-
-#[unsafe(no_mangle)]
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "C" fn everyone_library_inspection_filter(
-    id: i32,
-    out: *mut EveryoneInspectionFilter,
-) -> i32 {
-    catch_unwind(AssertUnwindSafe(|| {
-        if out.is_null() {
-            return 0;
-        }
-        let Some((path, name_contains, depth)) = mcp::inspection_filter(id) else {
-            return 0;
-        };
-        let mut result: EveryoneInspectionFilter = unsafe { std::mem::zeroed() };
-        result.path_len = copy_string(&path, result.path.as_mut_slice());
-        result.name_len = copy_string(&name_contains, result.name_contains.as_mut_slice());
-        result.depth = depth;
-        unsafe { std::ptr::write(out, result) };
-        1
-    }))
-    .unwrap_or(0)
 }
 
 // Re-exported so engine bindings can build the local-state types without
@@ -115,7 +50,6 @@ use everyone_protocol::message_types::{Bool3, Quaternion, Vector3};
 pub const VERSION: &str = env!("EVERYONE_VERSION");
 
 const NAME_CAPACITY: usize = 128;
-const PATH_CAPACITY: usize = 512;
 const CLIENT_ERROR: i32 = 0i32.wrapping_sub(1);
 
 pub const MAX_PETS: usize = everyone_protocol::MAX_PETS;
@@ -168,7 +102,6 @@ pub struct EveryoneClientEvent {
     pub position: [f32; 3],
     pub rotation: [f32; 4],
     pub collectible_id: i32,
-    pub request_id: i32,
 }
 
 static CLIENT: OnceLock<Arc<Client>> = OnceLock::new();
@@ -227,13 +160,16 @@ pub extern "C" fn everyone_library_init(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn everyone_library_submit_scene_dump(text: *const c_char, copied: i32) {
+pub extern "C" fn everyone_library_submit_scene_dump(
+    scene_name: *const c_char,
+    text: *const c_char,
+) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        let Some(text) = c_string(text) else {
+        let (Some(scene_name), Some(text)) = (c_string(scene_name), c_string(text)) else {
             return;
         };
         if let Some(client) = CLIENT.get() {
-            client.submit_scene_dump(&text, copied != 0);
+            client.submit_scene_dump(&scene_name, &text);
         }
     }));
 }
@@ -545,58 +481,6 @@ pub extern "C" fn everyone_library_object_search_query(
     .unwrap_or(0)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn everyone_library_inspection_offset(id: i32) -> i32 {
-    catch_unwind(AssertUnwindSafe(|| mcp::page_offset(id))).unwrap_or(0)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn everyone_library_inspection_limit(id: i32) -> i32 {
-    catch_unwind(AssertUnwindSafe(|| mcp::page_limit(id))).unwrap_or(0)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn everyone_library_inspection_query_count(id: i32, include: i32) -> i32 {
-    catch_unwind(AssertUnwindSafe(|| mcp::query_count(id, include))).unwrap_or(0)
-}
-
-#[unsafe(no_mangle)]
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "C" fn everyone_library_inspection_query(
-    id: i32,
-    include: i32,
-    index: i32,
-    out: *mut EveryoneSearchQuery,
-) -> i32 {
-    catch_unwind(AssertUnwindSafe(|| {
-        if out.is_null() || index < 0 {
-            return 0;
-        }
-        let Some(query) = mcp::query(id, include, index) else {
-            return 0;
-        };
-
-        let mut result: EveryoneSearchQuery = unsafe { std::mem::zeroed() };
-        result.component_len = copy_string(&query.component, result.component.as_mut_slice());
-        result.tag_len = copy_string(&query.tag, result.tag.as_mut_slice());
-        result.object_name_len = copy_string(&query.object_name, result.object_name.as_mut_slice());
-        result.child_path_len = copy_string(&query.child_path, result.child_path.as_mut_slice());
-        unsafe { std::ptr::write(out, result) };
-        1
-    }))
-    .unwrap_or(0)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn everyone_library_submit_inspection_result(id: i32, text: *const c_char) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        let Some(text) = c_string(text) else {
-            return;
-        };
-        mcp::submit_result(id, &text);
-    }));
-}
-
 #[repr(C)]
 pub struct EveryoneRenderingSettings {
     pub shader_name_len: i32,
@@ -794,7 +678,6 @@ pub extern "C" fn everyone_library_poll_event(out: *mut EveryoneClientEvent) -> 
         ];
         c_event.rotation = rotation;
         c_event.collectible_id = event.collectible_id;
-        c_event.request_id = event.request_id;
 
         unsafe { std::ptr::write(out, c_event) };
         1

@@ -483,17 +483,6 @@ local function is_first_person_camera(pc)
   return nil
 end
 
-local function camera_mode_name()
-  local first_person = is_first_person_camera(controller())
-  if first_person == true then
-    return "first person"
-  end
-  if first_person == false then
-    return "third person"
-  end
-  return "unknown"
-end
-
 local function report_camera_mode(first_person)
   local code = -1
   local mode = "unknown"
@@ -592,164 +581,6 @@ local function actor_summary(actor)
     components = { class_name },
     location = actor_location(actor),
     rotation = actor_rotation(actor),
-  }
-end
-
-local function json_escape(value)
-  local text = tostring(value)
-  text = text:gsub("\\", "\\\\")
-  text = text:gsub('"', '\\"')
-  text = text:gsub("\n", "\\n")
-  text = text:gsub("\r", "\\r")
-  text = text:gsub("\t", "\\t")
-  text = text:gsub("[%z\1-\31]", function(character)
-    return string.format("\\u%04x", string.byte(character))
-  end)
-  return '"' .. text .. '"'
-end
-
-local function is_array(value)
-  local count = 0
-  for key in pairs(value) do
-    if type(key) ~= "number" then
-      return false
-    end
-    count = count + 1
-  end
-  return count == #value
-end
-
-local function json_encode(value)
-  local kind = type(value)
-  if value == nil then
-    return "null"
-  elseif kind == "boolean" then
-    return value and "true" or "false"
-  elseif kind == "number" then
-    if value ~= value or value == math.huge or value == -math.huge then
-      return "null"
- end
-    return tostring(value)
-  elseif kind == "string" then
-    return json_escape(value)
-  elseif kind == "table" then
-    local parts = {}
-    if is_array(value) then
-      for _, entry in ipairs(value) do
-        parts[#parts + 1] = json_encode(entry)
-      end
-      return "[" .. table.concat(parts, ",") .. "]"
-    end
-    for key, entry in pairs(value) do
-      if type(key) == "string" then
-        parts[#parts + 1] = json_escape(key) .. ":" .. json_encode(entry)
-      end
-    end
-    return "{" .. table.concat(parts, ",") .. "}"
-  end
-  return "null"
-end
-
-local function inspection_queries(request_id, include)
-  local result = {}
-  local flag = include and 1 or 0
-  local count = everyone.inspection_query_count(request_id, flag)
-  for index = 0, count - 1 do
-    local query = everyone.inspection_query(request_id, flag, index)
-    if query then
-      result[#result + 1] = query
-    end
-  end
-  return result
-end
-
-local function inspect_game()
-  refresh_actors()
-  refresh_searches()
-  local actors = {}
-  local count = #state.actors
-  local limit = math.min(count, 2000)
-  for index = 1, limit do
-    local summary = actor_summary(state.actors[index])
-    if summary ~= nil then
-      actors[#actors + 1] = summary
-    end
-  end
-  return {
-    engine = "unreal",
-    capabilities = {
-      scenes = false,
-      actors = true,
-      actor_classes = true,
-      actor_tags = true,
-      actor_transforms = true,
-      component_hierarchy = false,
-      child_paths = false,
-    },
-    actor_count = count,
-    actors_truncated = count > limit,
-    actors = actors,
-    player = actor_summary(state.local_player),
-    camera = actor_summary(state.main_camera),
-    camera_mode = camera_mode_name(),
-    player_search = {
-      include = object_queries(SEARCH_LOCAL_PLAYER, true),
-      exclude = object_queries(SEARCH_LOCAL_PLAYER, false),
-    },
-    camera_search = {
-      include = object_queries(SEARCH_MAIN_CAMERA, true),
-      exclude = object_queries(SEARCH_MAIN_CAMERA, false),
-    },
-    limitations = {
-      "Unreal exposes actor-level inspection only; component hierarchies are unavailable.",
-      "ChildPath is ignored by the Unreal search, so use actor-level configs.",
-    },
-  }
-end
-
-local function inspect_search(request_id)
-  refresh_actors()
-  local include = inspection_queries(request_id, true)
-  local exclude = inspection_queries(request_id, false)
-  local match_limit = everyone.inspection_limit(request_id)
-  if match_limit <= 0 then
-    match_limit = 200
-  end
-  local matches = {}
-  local seen = {}
-  local truncated = false
-  for _, query in ipairs(include) do
-    for _, actor in ipairs(state.actors) do
-      if actor:IsValid() and actor_matches(actor, query)
-          and not actor_excluded(actor, exclude) then
-        local path = actor_full_name(actor)
-        if not seen[path] then
-          seen[path] = true
-          local summary = actor_summary(actor)
-          if query.child_path ~= "" then
-            summary.child_path = query.child_path
-            summary.child_path_ignored = true
-          end
-          matches[#matches + 1] = summary
-          if #matches >= match_limit then
-            truncated = true
-            break
-          end
-        end
-      end
-      if truncated then
-        break
-      end
-    end
-  end
-  return {
-    engine = "unreal",
-    matches = matches,
-    truncated = truncated,
-    limitations = {
-      "Unreal search is actor-level only. ChildPath is ignored.",
-      "Component hierarchy inspection is unavailable; component queries match actor classes.",
-    },
   }
 end
 
@@ -926,32 +757,6 @@ local function update_camera(pc)
                       local_rotation.w, 0, 0, fov)
 end
 
-local function inspect_list(request_id)
-  refresh_actors()
-  local offset = math.max(0, everyone.inspection_offset(request_id))
-  local limit = everyone.inspection_limit(request_id)
-  if limit <= 0 then
-    limit = 200
-  end
-  local total = #state.actors
-  local last = math.min(total, offset + limit)
-  local objects = {}
-  for index = offset + 1, last do
-    local summary = actor_summary(state.actors[index])
-    if summary ~= nil then
-      objects[#objects + 1] = summary
-    end
-  end
-  return {
-    engine = "unreal",
-    offset = offset,
-    limit = limit,
-    total = total,
-    next_offset = last < total and last or nil,
-    objects = objects,
-  }
-end
-
 local function dump_actors()
   if type(FindAllOf) ~= "function" then
     log("scene dump unavailable: FindAllOf is missing")
@@ -964,27 +769,35 @@ local function dump_actors()
     return
   end
 
-  local lines = {}
+  local scene_name = state.level or "scene"
+  local lines = { "Scene: " .. scene_name, "" }
   for _, actor in ipairs(actors) do
     if actor:IsValid() then
-      local line = string.format("%s [%s]", object_name_of(actor),
-                                 class_name_of(actor))
-      local tags = actor_tags(actor)
-      if #tags > 0 then
-        line = line .. " tags=" .. table.concat(tags, ",")
+      local summary_ok, summary = pcall(actor_summary, actor)
+      if summary_ok and summary then
+        local line = string.format("%s [%s] %s", summary.name, summary.class,
+                                   summary.path)
+        if #summary.tags > 0 then
+          line = line .. " tags=" .. table.concat(summary.tags, ",")
+        end
+        if summary.location then
+          line = string.format("%s pos=(%.1f,%.1f,%.1f)", line,
+                               summary.location.x, summary.location.y,
+                               summary.location.z)
+        end
+        lines[#lines + 1] = line
       end
-      lines[#lines + 1] = line
     end
   end
 
   table.sort(lines)
-  local copied = everyone.submit_scene_dump(table.concat(lines, "\n"))
-  log("dumped %d actors (copied=%s)", #lines, tostring(copied))
+  everyone.submit_scene_dump(scene_name, table.concat(lines, "\n"))
+  log("dumped %d actors", #lines)
 end
 
 local function poll_events()
   while true do
-    local kind, request_id = everyone.poll_event()
+    local kind = everyone.poll_event()
     if kind == nil then
       return
     end
@@ -992,40 +805,6 @@ local function poll_events()
       local ok, error_message = pcall(dump_actors)
       if not ok then
         log("scene dump error: %s", tostring(error_message))
-      end
-    elseif kind == 9 then
-      local ok, result = pcall(inspect_game)
-      if ok then
-        everyone.submit_inspection_result(request_id or 0, json_encode(result))
-      else
-        log("inspect error: %s", tostring(result))
-        everyone.submit_inspection_result(request_id or 0, json_encode({
-          error = tostring(result),
-          engine = "unreal",
-        }))
-      end
-    elseif kind == 10 then
-      local ok, result = pcall(inspect_search, request_id or 0)
-      if ok then
-        everyone.submit_inspection_result(request_id or 0, json_encode(result))
-      else
-        log("object search error: %s", tostring(result))
-        everyone.submit_inspection_result(request_id or 0, json_encode({
-          error = tostring(result),
-          matches = {},
-          limitations = { "Unreal search failed." },
-        }))
-      end
-    elseif kind == 11 then
-      local ok, result = pcall(inspect_list, request_id or 0)
-      if ok then
-        everyone.submit_inspection_result(request_id or 0, json_encode(result))
-      else
-        log("object list error: %s", tostring(result))
-        everyone.submit_inspection_result(request_id or 0, json_encode({
-          error = tostring(result),
-          objects = {},
-        }))
       end
     end
   end

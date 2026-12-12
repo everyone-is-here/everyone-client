@@ -1,28 +1,70 @@
 using System;
+using System.Collections.Generic;
 using System.Text;
 using EveryoneClient.Native;
+using EveryoneClient.UniverseLib;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace EveryoneClient.Helpers;
 
 public static class SceneDumper
 {
+    private const string FallbackSceneName = "scene";
+
     public static void Dump()
     {
-        var text = Inspector.DumpSceneText();
-        var copied = false;
+        var sceneName = UnityHelper.GetSceneName();
+        if (string.IsNullOrEmpty(sceneName))
+        {
+            sceneName = FallbackSceneName;
+        }
 
         try
         {
-            GUIUtility.systemCopyBuffer = text;
-            copied = GUIUtility.systemCopyBuffer == text;
+            var roots = GatherRoots();
+            var text = DumpSceneText(sceneName, roots);
+            EveryoneNative.SubmitSceneDump(sceneName, text);
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            EveryoneNative.SubmitSceneDump(sceneName, "Scene dump failed:\n" + exception);
+        }
+    }
+
+    private static List<GameObject> GatherRoots()
+    {
+        var roots = new List<GameObject>();
+        var seen = new HashSet<int>();
+
+        foreach (var candidate in RuntimeHelper.FindObjectsOfTypeAll(typeof(GameObject)))
+        {
+            var gameObject = candidate as GameObject;
+            if (gameObject == null || gameObject.transform.parent != null)
+            {
+                continue;
+            }
+            if (seen.Add(gameObject.GetInstanceID()))
+            {
+                roots.Add(gameObject);
+            }
         }
 
-        EveryoneNative.SubmitSceneDump(text, copied);
+        return roots;
+    }
+
+    private static string DumpSceneText(string sceneName, List<GameObject> roots)
+    {
+        var builder = new StringBuilder();
+        builder.Append("Scene: ").Append(sceneName).AppendLine();
+        builder.Append("Engine: Unity ").Append(Application.unityVersion).AppendLine();
+        builder.AppendLine();
+
+        foreach (var root in roots)
+        {
+            AppendTransform(builder, root.transform, 0);
+        }
+
+        return builder.ToString();
     }
 
     private static void AppendTransform(StringBuilder builder, Transform transform, int depth)
@@ -31,11 +73,15 @@ public static class SceneDumper
 
         builder.Append(' ', depth * 2);
         builder.Append(gameObject.name);
-        if (gameObject.tag != "Untagged")
+        var tag = SafeTag(gameObject);
+        if (tag != "Untagged")
         {
-            builder.Append(" tag=").Append(gameObject.tag);
+            builder.Append(" tag=").Append(tag);
         }
-
+        if (!gameObject.activeSelf)
+        {
+            builder.Append(" inactive");
+        }
         builder.Append(" [");
         AppendComponents(builder, gameObject);
         builder.AppendLine("]");
@@ -65,7 +111,8 @@ public static class SceneDumper
                 }
 
                 first = false;
-                builder.Append(component.GetType().Name);
+                var type = component.GetActualType() ?? component.GetType();
+                builder.Append(type.Name);
             }
         }
         catch (Exception exception)
@@ -76,6 +123,18 @@ public static class SceneDumper
             }
 
             builder.Append("unreadable components: ").Append(exception.Message);
+        }
+    }
+
+    private static string SafeTag(GameObject gameObject)
+    {
+        try
+        {
+            return gameObject.tag;
+        }
+        catch (Exception)
+        {
+            return string.Empty;
         }
     }
 }

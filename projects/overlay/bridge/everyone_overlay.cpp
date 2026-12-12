@@ -82,14 +82,6 @@ typedef int (*everyone_overlay_frame_fn)(
     int max_own_chat_lines, int *out_own_chat_count, int *draw_shapes,
     void *user);
 
-struct everyone_overlay_mcp {
-  int enabled;
-  int running;
-  int port;
-  char url[kSettingsTextCapacity];
-  char error[kSettingsTextCapacity];
-};
-
 struct everyone_overlay_callbacks {
   everyone_overlay_submit_fn on_submit;
   everyone_overlay_use_config_fn on_use_config;
@@ -102,7 +94,7 @@ struct everyone_overlay_callbacks {
   everyone_overlay_keyboard_capture_failed_fn on_keyboard_capture_failed;
   const char *log_path;
   void *user;
-  everyone_overlay_bool_fn on_mcp_enabled;
+  everyone_overlay_simple_config_fn on_dump_scene;
   everyone_overlay_simple_config_fn on_spawn_player;
   everyone_overlay_simple_config_fn on_start_recording;
   everyone_overlay_simple_config_fn on_stop_recording;
@@ -227,7 +219,6 @@ struct OverlayShortcuts {
   ImGuiKey delete_config = ImGuiKey_D;
   ImGuiKey patreon = ImGuiKey_P;
   ImGuiKey discord = ImGuiKey_D;
-  ImGuiKey mcp = ImGuiKey_M;
   ImGuiKey spawn_player = ImGuiKey_P;
   ImGuiKey start_recording = ImGuiKey_R;
   ImGuiKey stop_recording = ImGuiKey_T;
@@ -253,7 +244,7 @@ everyone_overlay_copy_config_fn g_upload_config = nullptr;
 everyone_overlay_simple_config_fn g_refresh_configs = nullptr;
 void *g_config_user = nullptr;
 everyone_overlay_keyboard_capture_failed_fn g_keyboard_capture_failed = nullptr;
-everyone_overlay_bool_fn g_mcp_enabled_callback = nullptr;
+everyone_overlay_simple_config_fn g_dump_scene_callback = nullptr;
 everyone_overlay_simple_config_fn g_spawn_player_callback = nullptr;
 everyone_overlay_simple_config_fn g_start_recording_callback = nullptr;
 everyone_overlay_simple_config_fn g_stop_recording_callback = nullptr;
@@ -264,16 +255,6 @@ bool g_render_local_player = false;
 
 everyone_overlay_config_values g_config_values{
     1.0f, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
-struct OverlayMcp {
-  bool enabled = false;
-  bool running = false;
-  int port = 43961;
-  std::string url = "http://127.0.0.1:43961/mcp";
-  std::string error;
-};
-
-OverlayMcp g_mcp;
-
 everyone_overlay_global_settings_fn g_global_settings_callback = nullptr;
 
 constexpr uint32_t kFeatureRewardLow = 1u << 0;
@@ -562,7 +543,6 @@ struct CommandSuggestion {
 };
 
 constexpr CommandSuggestion kCommandSuggestions[] = {
-    {"/scene", "/scene ", 0},
     {"/collectiblecreate", "/collectiblecreate ", kFeatureCollectibleDropper},
     {"/twin", "/twin ", kFeatureTwin},
     {"/note <text>", "/note ", kFeatureNotes},
@@ -1325,8 +1305,7 @@ void OverlayDraw() {
   std::string delete_config_id;
   everyone_overlay_global_settings_fn global_fn = nullptr;
   everyone_overlay_global_settings global_value{};
-  bool mcp_changed = false;
-  bool mcp_enabled = false;
+  bool dump_scene_requested = false;
   bool config_edited = false;
   everyone_overlay_config_values edited_config{};
   bool spawn_requested = false;
@@ -1906,48 +1885,11 @@ void OverlayDraw() {
 
           ImGui::Separator();
           ImGui::Spacing();
-          bool mcp_enabled_value = g_mcp.enabled;
-          if (CheckboxShortcut(kShortcuts.mcp,
-                               "Enable Config MCP (for AI agents)",
-                               mcp_enabled_value, true)) {
-            g_mcp.enabled = mcp_enabled_value;
-            mcp_changed = true;
-            mcp_enabled = mcp_enabled_value;
-          }
-
-          if (g_mcp.enabled) {
-            if (!g_mcp.running) {
-              if (!g_mcp.error.empty())
-                ImGui::TextWrapped("%s", g_mcp.error.c_str());
-              else
-                ImGui::TextDisabled("Starting MCP server...");
-            }
-
-            char mcp_url_input[kSettingsTextCapacity];
-            CopyText(mcp_url_input, sizeof(mcp_url_input), g_mcp.url.c_str());
-            const float copy_width =
-                ImGui::CalcTextSize("Copy").x +
-                ImGui::GetStyle().FramePadding.x * 2.0f +
-                ImGui::GetStyle().ItemSpacing.x;
-            ImGui::SetNextItemWidth(std::max(
-                1.0f, ImGui::GetContentRegionAvail().x - copy_width));
-            ImGui::InputText("##mcp_url", mcp_url_input,
-                             sizeof(mcp_url_input),
-                             ImGuiInputTextFlags_ReadOnly);
-            ImGui::SameLine();
-            if (ImGui::Button("Copy"))
-              ImGui::SetClipboardText(g_mcp.url.c_str());
-
-            if (g_mcp.running) {
-              ImGui::PushStyleColor(
-                  ImGuiCol_Text,
-                  ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-              ImGui::TextWrapped(
-                  "Give this url to your AI agent and ask it to help you fix "
-                  "the config for this game");
-              ImGui::PopStyleColor();
-            }
-          }
+          if (ImGui::Button("Dump Scene to File"))
+            dump_scene_requested = true;
+          ImGui::SetItemTooltip(
+              "Writes the scene hierarchy to the scene-dumps folder next to "
+              "my-config.json.");
         } else if (i == kTabAvailableFeatures) {
           ImGui::Spacing();
           DrawBoldText("Patreon Member Features");
@@ -2067,8 +2009,8 @@ void OverlayDraw() {
   if (global_fn != nullptr)
     global_fn(&global_value, g_submit_user);
 
-  if (mcp_changed && g_mcp_enabled_callback != nullptr)
-    g_mcp_enabled_callback(mcp_enabled ? 1 : 0, g_submit_user);
+  if (dump_scene_requested && g_dump_scene_callback != nullptr)
+    g_dump_scene_callback(g_submit_user);
 
   if (spawn_requested && g_spawn_player_callback != nullptr)
     g_spawn_player_callback(g_submit_user);
@@ -2189,7 +2131,7 @@ everyone_overlay_start(const everyone_overlay_callbacks *callbacks) {
     g_global_settings_callback = callbacks->on_global_settings;
     g_get_frame = callbacks->get_frame;
     g_keyboard_capture_failed = callbacks->on_keyboard_capture_failed;
-    g_mcp_enabled_callback = callbacks->on_mcp_enabled;
+    g_dump_scene_callback = callbacks->on_dump_scene;
     g_spawn_player_callback = callbacks->on_spawn_player;
     g_start_recording_callback = callbacks->on_start_recording;
     g_stop_recording_callback = callbacks->on_stop_recording;
@@ -2275,18 +2217,6 @@ everyone_overlay_set_configs(const everyone_overlay_config *configs,
         config.can_edit != 0,
     });
   }
-}
-
-extern "C" void everyone_overlay_set_mcp(const everyone_overlay_mcp *mcp) {
-  if (mcp == nullptr)
-    return;
-
-  std::lock_guard<std::mutex> lock(g_mutex);
-  g_mcp.enabled = mcp->enabled != 0;
-  g_mcp.running = mcp->running != 0;
-  g_mcp.port = mcp->port;
-  g_mcp.url = mcp->url;
-  g_mcp.error = mcp->error;
 }
 
 extern "C" void everyone_overlay_set_connected(int connected) {

@@ -276,8 +276,6 @@ impl Client {
             crate::overlay::start(Arc::clone(&client));
         }
 
-        crate::mcp::init(Arc::clone(&client));
-
         #[cfg(feature = "audio")]
         client.set_voice_enabled(global_settings.voice.enabled);
 

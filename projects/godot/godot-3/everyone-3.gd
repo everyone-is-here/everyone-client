@@ -32,9 +32,6 @@ enum EventKind {
 	CONNECTED = 5,
 	DISCONNECTED = 6,
 	SCENE_DUMP = 7,
-	INSPECT = 9,
-	SEARCH_OBJECTS = 10,
-	LIST_OBJECTS = 11,
 }
 
 var _client = null
@@ -53,7 +50,6 @@ var _secondary_material: SpatialMaterial
 var _origin_manager: OriginManager
 var _origin_check_time := ORIGIN_CHECK_INTERVAL
 var _last_scene := 0
-var _inspect_budget := 0
 var _log_file = null
 var _log_path := ""
 var _process_count := 0
@@ -217,7 +213,7 @@ func _scale_signs(node: Node) -> Vector3:
 	return Vector3(1.0 if scale.x >= 0.0 else -1.0, 1.0 if scale.y >= 0.0 else -1.0, 1.0 if scale.z >= 0.0 else -1.0)
 
 func _handle_event(event: Dictionary) -> void:
-	_log("EveryoneClient: event kind=" + str(event.get("kind", -1)) + " request=" + str(event.get("request_id", 0)))
+	_log("EveryoneClient: event kind=" + str(event.get("kind", -1)))
 	match event["kind"]:
 		EventKind.PLAYER_JOIN, EventKind.PLAYER_UPDATE:
 			_handle_player_event(event)
@@ -225,215 +221,28 @@ func _handle_event(event: Dictionary) -> void:
 			_handle_note_event(event)
 		EventKind.SCENE_DUMP:
 			_handle_scene_dump()
-		EventKind.INSPECT:
-			_handle_inspect(int(event.get("request_id", 0)))
-		EventKind.SEARCH_OBJECTS:
-			_handle_inspection_search(int(event.get("request_id", 0)))
-		EventKind.LIST_OBJECTS:
-			_handle_inspection_list(int(event.get("request_id", 0)))
 		_:
 			pass
 
-func _handle_inspect(request_id: int) -> void:
-	_log("EveryoneClient: inspect start request=" + str(request_id))
-	var result = _inspect_game()
-	_log("EveryoneClient: inspect built request=" + str(request_id))
-	_client.submit_inspection_result(request_id, JSON.print(result))
-	_log("EveryoneClient: inspect submitted request=" + str(request_id))
-
-func _handle_inspection_search(request_id: int) -> void:
-	_log("EveryoneClient: search start request=" + str(request_id))
-	var result = _inspect_search(request_id)
-	_client.submit_inspection_result(request_id, JSON.print(result))
-	_log("EveryoneClient: search submitted request=" + str(request_id))
-
-func _handle_inspection_list(request_id: int) -> void:
-	_log("EveryoneClient: list start request=" + str(request_id))
-	var result = _inspect_list(request_id)
-	_client.submit_inspection_result(request_id, JSON.print(result))
-	_log("EveryoneClient: list submitted request=" + str(request_id))
-
-func _inspect_list(request_id: int) -> Dictionary:
-	var all := []
-	_collect_nodes(get_tree().get_root(), all)
-	var offset: int = max(0, _client.inspection_offset(request_id))
-	var limit: int = _client.inspection_limit(request_id)
-	if limit <= 0:
-		limit = 200
-	var end: int = min(all.size(), offset + limit)
-	var objects := []
-	for index in range(offset, end):
-		objects.append(_inspect_summary(all[index]))
-	return {
-		"engine": "godot",
-		"offset": offset,
-		"limit": limit,
-		"total": all.size(),
-		"next_offset": end if end < all.size() else null,
-		"objects": objects,
-	}
-
-func _inspect_game() -> Dictionary:
-	_inspect_budget = 8000
-	var player = _get_local_player()
-	var camera = _get_camera_node()
+func _handle_scene_dump() -> void:
+	var scene_name := _dump_scene_name()
 	var version := ""
 	if Engine.has_method("get_version_info"):
 		version = String(Engine.get_version_info().get("string", ""))
-	return {
-		"engine": "godot",
-		"godot_version": version,
-		"capabilities": {
-			"scenes": true,
-			"root_tree": true,
-			"autoloads": true,
-			"groups": true,
-			"scripts": true,
-			"transforms": true,
-			"child_paths": true,
-			"component_hierarchy": false,
-		},
-		"current_scene": "" if get_tree().current_scene == null else String(get_tree().current_scene.get_path()),
-		"root": _inspect_summary(get_tree().get_root()),
-		"root_children": _inspect_child_names(get_tree().get_root()),
-		"player": null if player == null else _inspect_summary(player),
-		"camera": null if camera == null else _inspect_summary(camera),
-		"player_search": _inspect_queries(SEARCH_LOCAL_PLAYER),
-		"camera_search": _inspect_queries(SEARCH_MAIN_CAMERA),
-	}
-
-func _inspect_queries(kind: int) -> Dictionary:
-	return {"include": _search_queries(kind, true), "exclude": _search_queries(kind, false)}
-
-func _inspect_child_names(node: Node) -> Array:
-	var result := []
-	for child in node.get_children():
-		result.append({"name": String(child.name), "path": String(child.get_path()), "class": child.get_class()})
-	return result
-
-func _inspect_node(node: Node) -> Dictionary:
-	if _inspect_budget <= 0:
-		return {"name": String(node.name), "path": String(node.get_path()), "truncated": true}
-	_inspect_budget -= 1
-	var data := _inspect_summary(node)
-	var children := []
-	for child in node.get_children():
-		children.append(_inspect_node(child))
-	data["children"] = children
-	return data
-
-func _inspect_summary(node: Node) -> Dictionary:
-	var groups := []
-	for group in node.get_groups():
-		groups.append(String(group))
-	var script_path := ""
-	var script = node.get_script()
-	if script != null:
-		script_path = String(script.resource_path)
-	var components := [node.get_class()]
-	if script_path != "":
-		components.append(script_path.get_file().get_basename())
-	var data := {
-		"name": String(node.name),
-		"path": String(node.get_path()),
-		"class": node.get_class(),
-		"groups": groups,
-		"script": script_path,
-		"components": components,
-		"transform": _inspect_transform(node),
-	}
-	if node is CanvasItem:
-		data["visible"] = (node as CanvasItem).is_visible_in_tree()
-	return data
-
-func _inspect_transform(node: Node) -> Dictionary:
-	if node is Spatial:
-		var spatial := node as Spatial
-		var basis := spatial.global_transform.basis
-		return {
-			"kind": "3d",
-			"position": [spatial.translation.x, spatial.translation.y, spatial.translation.z],
-			"rotation_euler": [spatial.rotation.x, spatial.rotation.y, spatial.rotation.z],
-			"scale": [spatial.scale.x, spatial.scale.y, spatial.scale.z],
-			"global_position": [spatial.global_transform.origin.x, spatial.global_transform.origin.y, spatial.global_transform.origin.z],
-			"global_rotation_euler": [basis.get_euler().x, basis.get_euler().y, basis.get_euler().z],
-			"global_scale": [basis.get_scale().x, basis.get_scale().y, basis.get_scale().z],
-		}
-	if node is Node2D:
-		var node_2d := node as Node2D
-		return {
-			"kind": "2d",
-			"position": [node_2d.position.x, node_2d.position.y, 0.0],
-			"rotation_euler": [0.0, 0.0, node_2d.rotation],
-			"scale": [node_2d.scale.x, node_2d.scale.y, 1.0],
-			"global_position": [node_2d.global_position.x, node_2d.global_position.y, 0.0],
-			"global_scale": [node_2d.global_scale.x, node_2d.global_scale.y, 1.0],
-		}
-	if node is Control:
-		var control := node as Control
-		return {
-			"kind": "control",
-			"position": [control.rect_position.x, control.rect_position.y, 0.0],
-			"size": [control.rect_size.x, control.rect_size.y, 0.0],
-		}
-	return {}
-
-func _inspect_search(request_id: int) -> Dictionary:
-	var include := _inspection_queries(request_id, true)
-	var exclude := _inspection_queries(request_id, false)
-	var match_limit: int = _client.inspection_limit(request_id)
-	if match_limit <= 0:
-		match_limit = 200
-	var matches := []
-	var seen := {}
-	var truncated := false
-	for query in include:
-		for node in _candidates(query):
-			if not _node_matches(node, query) or _node_excluded(node, exclude):
-				continue
-			var resolved: Node = node
-			var child_path: String = query["child_path"]
-			var child_path_resolved := false
-			var child_path_missing := child_path != ""
-			if child_path != "":
-				var child = node.get_node_or_null(child_path)
-				if child != null:
-					resolved = child
-					child_path_resolved = true
-					child_path_missing = false
-			var instance_id := resolved.get_instance_id()
-			if seen.has(instance_id):
-				continue
-			seen[instance_id] = true
-			var entry := _inspect_summary(resolved)
-			if resolved != node:
-				entry["matched_path"] = String(node.get_path())
-			if child_path != "":
-				entry["child_path"] = child_path
-				entry["child_path_resolved"] = child_path_resolved
-				entry["child_path_missing"] = child_path_missing
-			matches.append(entry)
-			if matches.size() >= match_limit:
-				truncated = true
-				break
-		if truncated:
-			break
-	return {"engine": "godot", "matches": matches, "truncated": truncated, "limitations": []}
-
-func _inspection_queries(request_id: int, include: bool) -> Array:
-	var result := []
-	var count: int = _client.inspection_query_count(request_id, include)
-	for index in count:
-		result.append(_client.inspection_query(request_id, include, index))
-	return result
-
-func _handle_scene_dump() -> void:
 	var lines := PoolStringArray()
+	lines.append("Scene: " + scene_name)
+	lines.append("Engine: Godot " + version)
+	lines.append("")
 	_append_scene_dump(get_tree().get_root(), 0, lines)
-	var text: String = lines.join("\n")
-	OS.clipboard = text
-	var copied := OS.clipboard == text
-	_client.submit_scene_dump(text, copied)
+	_client.submit_scene_dump(scene_name, "\n".join(lines))
+
+func _dump_scene_name() -> String:
+	var scene := get_tree().current_scene
+	if scene != null:
+		var scene_label := String(scene.name)
+		if scene_label != "":
+			return scene_label
+	return "scene"
 
 func _append_scene_dump(node: Node, depth: int, lines: PoolStringArray) -> void:
 	var line := "%s%s [%s]" % [_scene_indent(depth), String(node.name), node.get_class()]

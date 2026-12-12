@@ -12,10 +12,6 @@ namespace EveryoneClient.Native
         public const int KindNote = 2;
         public const int KindSceneDump = 7;
         public const int KindSettingsReloaded = 8;
-        public const int KindInspect = 9;
-        public const int KindSearchObjects = 10;
-        public const int KindListObjects = 11;
-        public const int KindListChildren = 12;
 
         public const int SearchLocalPlayer = 0;
         public const int SearchMainCamera = 1;
@@ -33,7 +29,6 @@ namespace EveryoneClient.Native
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] Position;
             [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] Rotation;
             public int CollectibleId;
-            public int RequestId;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -115,29 +110,11 @@ namespace EveryoneClient.Native
             public string ShaderNameText => Encoding.UTF8.GetString(ShaderName, 0, ShaderNameLength);
         }
 
-        [StructLayout(LayoutKind.Sequential)]
-        public struct InspectionFilterNative
-        {
-            public int PathLength;
-            public int NameLength;
-            public int Depth;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 512)] public byte[] Path;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)] public byte[] Name;
-
-            public string PathText => Encoding.UTF8.GetString(Path, 0, PathLength);
-            public string NameText => Encoding.UTF8.GetString(Name, 0, NameLength);
-        }
-
         private delegate int InitDelegate(IntPtr raiPalHost, IntPtr logPath);
         private delegate void ShutdownDelegate();
-        private delegate void SubmitSceneDumpDelegate(IntPtr text, int copied);
+        private delegate void SubmitSceneDumpDelegate(IntPtr sceneName, IntPtr text);
         private delegate int ObjectSearchCountDelegate(int kind, int include);
         private delegate int ObjectSearchQueryDelegate(int kind, int include, int index, IntPtr outQuery);
-        private delegate int InspectionQueryCountDelegate(int id, int include);
-        private delegate int InspectionQueryDelegate(int id, int include, int index, IntPtr outQuery);
-        private delegate int InspectionPageDelegate(int id);
-        private delegate int InspectionFilterDelegate(int id, IntPtr outFilter);
-        private delegate void SubmitInspectionResultDelegate(int id, IntPtr json);
         private delegate int RenderingSettingsDelegate(IntPtr outSettings);
         private delegate float UnitsPerMeterDelegate();
         private delegate int OriginIdDelegate(IntPtr path);
@@ -180,12 +157,6 @@ namespace EveryoneClient.Native
         private static SubmitSceneDumpDelegate _submitSceneDump;
         private static ObjectSearchCountDelegate _objectSearchCount;
         private static ObjectSearchQueryDelegate _objectSearchQuery;
-        private static InspectionQueryCountDelegate _inspectionQueryCount;
-        private static InspectionQueryDelegate _inspectionQuery;
-        private static InspectionPageDelegate _inspectionOffset;
-        private static InspectionPageDelegate _inspectionLimit;
-        private static InspectionFilterDelegate _inspectionFilter;
-        private static SubmitInspectionResultDelegate _submitInspectionResult;
         private static RenderingSettingsDelegate _renderingSettings;
         private static UnitsPerMeterDelegate _unitsPerMeter;
         private static OriginIdDelegate _originId;
@@ -225,12 +196,6 @@ namespace EveryoneClient.Native
             _submitSceneDump = GetExport<SubmitSceneDumpDelegate>("everyone_library_submit_scene_dump");
             _objectSearchCount = GetExport<ObjectSearchCountDelegate>("everyone_library_object_search_count");
             _objectSearchQuery = GetExport<ObjectSearchQueryDelegate>("everyone_library_object_search_query");
-            _inspectionQueryCount = GetExport<InspectionQueryCountDelegate>("everyone_library_inspection_query_count");
-            _inspectionQuery = GetExport<InspectionQueryDelegate>("everyone_library_inspection_query");
-            _inspectionOffset = GetExport<InspectionPageDelegate>("everyone_library_inspection_offset");
-            _inspectionLimit = GetExport<InspectionPageDelegate>("everyone_library_inspection_limit");
-            _inspectionFilter = GetExport<InspectionFilterDelegate>("everyone_library_inspection_filter");
-            _submitInspectionResult = GetExport<SubmitInspectionResultDelegate>("everyone_library_submit_inspection_result");
             _renderingSettings = GetExport<RenderingSettingsDelegate>("everyone_library_rendering_settings");
             _unitsPerMeter = GetExport<UnitsPerMeterDelegate>("everyone_library_units_per_meter");
             _originId = GetExport<OriginIdDelegate>("everyone_library_origin_id");
@@ -467,16 +432,17 @@ namespace EveryoneClient.Native
             return _unitsPerMeter?.Invoke() ?? 1f;
         }
 
-        public static void SubmitSceneDump(string text, bool copied)
+        public static void SubmitSceneDump(string sceneName, string text)
         {
             if (_submitSceneDump == null)
             {
                 return;
             }
 
+            using (var namePtr = new Utf8String(sceneName))
             using (var textPtr = new Utf8String(text))
             {
-                _submitSceneDump(textPtr.Pointer, copied ? 1 : 0);
+                _submitSceneDump(namePtr.Pointer, textPtr.Pointer);
             }
         }
 
@@ -538,91 +504,6 @@ namespace EveryoneClient.Native
             }
 
             return result;
-        }
-
-        public static GameSettings.SearchQuery[] GetInspectionQueries(int id, bool include)
-        {
-            if (_inspectionQueryCount == null || _inspectionQuery == null)
-            {
-                return new GameSettings.SearchQuery[0];
-            }
-
-            int includeFlag = include ? 1 : 0;
-            int count = _inspectionQueryCount(id, includeFlag);
-            var result = new GameSettings.SearchQuery[count];
-            int size = Marshal.SizeOf(typeof(SearchQueryNative));
-
-            for (int i = 0; i < count; i++)
-            {
-                IntPtr buffer = Marshal.AllocHGlobal(size);
-                try
-                {
-                    if (_inspectionQuery(id, includeFlag, i, buffer) != 1)
-                    {
-                        result[i] = new GameSettings.SearchQuery();
-                        continue;
-                    }
-
-                    result[i] = ReadSearchQuery(buffer);
-                }
-                finally
-                {
-                    Marshal.FreeHGlobal(buffer);
-                }
-            }
-
-            return result;
-        }
-
-        public static int GetInspectionOffset(int id)
-        {
-            return _inspectionOffset?.Invoke(id) ?? 0;
-        }
-
-        public static int GetInspectionLimit(int id)
-        {
-            return _inspectionLimit?.Invoke(id) ?? 0;
-        }
-
-        public static InspectionFilterNative GetInspectionFilter(int id)
-        {
-            var empty = new InspectionFilterNative
-            {
-                Path = new byte[512],
-                Name = new byte[128]
-            };
-            if (_inspectionFilter == null)
-            {
-                return empty;
-            }
-
-            int size = Marshal.SizeOf(typeof(InspectionFilterNative));
-            IntPtr buffer = Marshal.AllocHGlobal(size);
-            try
-            {
-                if (_inspectionFilter(id, buffer) != 1)
-                {
-                    return empty;
-                }
-                return (InspectionFilterNative)Marshal.PtrToStructure(buffer, typeof(InspectionFilterNative));
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(buffer);
-            }
-        }
-
-        public static void SubmitInspectionResult(int id, string json)
-        {
-            if (_submitInspectionResult == null)
-            {
-                return;
-            }
-
-            using (var jsonPtr = new Utf8String(json))
-            {
-                _submitInspectionResult(id, jsonPtr.Pointer);
-            }
         }
 
         private static GameSettings.SearchQuery ReadSearchQuery(IntPtr buffer)

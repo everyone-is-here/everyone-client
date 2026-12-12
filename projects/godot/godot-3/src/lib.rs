@@ -443,7 +443,6 @@ fn write_event(ret: *mut GdVariant, event: Option<&Event>) {
                     }),
                 ),
                 ("collectible_id", make_int(i64::from(event.collectible_id))),
-                ("request_id", make_int(i64::from(event.request_id))),
             ];
 
             for (key, mut value) in entries {
@@ -808,14 +807,9 @@ const METHOD_CLEAR_ORIGINS: usize = 13;
 const METHOD_OBJECT_SEARCH_COUNT: usize = 14;
 const METHOD_OBJECT_SEARCH_QUERY: usize = 15;
 const METHOD_SUBMIT_SCENE_DUMP: usize = 16;
-const METHOD_INSPECTION_QUERY_COUNT: usize = 17;
-const METHOD_INSPECTION_QUERY: usize = 18;
-const METHOD_SUBMIT_INSPECTION_RESULT: usize = 19;
-const METHOD_INSPECTION_OFFSET: usize = 20;
-const METHOD_INSPECTION_LIMIT: usize = 21;
-const METHOD_SET_CAMERA_MODE: usize = 22;
+const METHOD_SET_CAMERA_MODE: usize = 17;
 
-const METHODS: [&str; 23] = [
+const METHODS: [&str; 18] = [
     "start",
     "stop",
     "set_engine_space",
@@ -833,11 +827,6 @@ const METHODS: [&str; 23] = [
     "object_search_count",
     "object_search_query",
     "submit_scene_dump",
-    "inspection_query_count",
-    "inspection_query",
-    "submit_inspection_result",
-    "inspection_offset",
-    "inspection_limit",
     "set_camera_mode",
 ];
 
@@ -992,41 +981,8 @@ unsafe extern "C" fn method_invoke(
             }
             METHOD_SUBMIT_SCENE_DUMP => {
                 if let Some(client) = &instance.client {
-                    client.submit_scene_dump(&read_string(arg(0)), read_bool(arg(1)));
+                    client.submit_scene_dump(&read_string(arg(0)), &read_string(arg(1)));
                 }
-            }
-            METHOD_INSPECTION_QUERY_COUNT => {
-                ret = make_int(i64::from(everyone_library::inspection_query_count(
-                    read_int(arg(0)) as i32,
-                    read_bool(arg(1)),
-                )));
-            }
-            METHOD_INSPECTION_QUERY => {
-                if let Some((component, tag, object_name, child_path)) =
-                    everyone_library::inspection_query(
-                        read_int(arg(0)) as i32,
-                        read_bool(arg(1)),
-                        read_int(arg(2)) as i32,
-                    )
-                {
-                    ret = make_search_query(&component, &tag, &object_name, &child_path);
-                }
-            }
-            METHOD_SUBMIT_INSPECTION_RESULT => {
-                everyone_library::submit_inspection_result(
-                    read_int(arg(0)) as i32,
-                    &read_string(arg(1)),
-                );
-            }
-            METHOD_INSPECTION_OFFSET => {
-                ret = make_int(i64::from(everyone_library::inspection_offset(
-                    read_int(arg(0)) as i32,
-                )));
-            }
-            METHOD_INSPECTION_LIMIT => {
-                ret = make_int(i64::from(everyone_library::inspection_limit(
-                    read_int(arg(0)) as i32,
-                )));
             }
             METHOD_SET_CAMERA_MODE => {
                 everyone_library::set_camera_mode(Some(read_bool(arg(0))));

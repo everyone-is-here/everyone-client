@@ -13,12 +13,17 @@ public static class UnityHelper
     private static string _previousSceneName;
     private static int _cachedSceneHash;
 
+    public static string GetSceneName()
+    {
+#pragma warning disable CS0618
+        // Application.loadedLevelName is obsolete, but we use it to keep ancient Unity versions compatible.
+        return Application.loadedLevelName;
+#pragma warning restore CS0618
+    }
+
     public static int GetScene()
     {
-#pragma warning disable CS0618 
-        // Application.loadedLevelName is obsolete, but we use it to keep ancient Unity versions compatible.
-        var sceneName = Application.loadedLevelName;
-#pragma warning restore CS0618
+        var sceneName = GetSceneName();
 
         if (sceneName == _previousSceneName) return _cachedSceneHash;
 

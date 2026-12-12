@@ -90,16 +90,6 @@ const CHAT_KIND_PLAYER: i32 = 0;
 const CHAT_KIND_INFO: i32 = 1;
 const CHAT_KIND_ERROR: i32 = 2;
 const CHAT_KIND_SUCCESS: i32 = 3;
-const MCP_TEXT_CAPACITY: usize = 128;
-
-#[repr(C)]
-struct OverlayMcp {
-    enabled: c_int,
-    running: c_int,
-    port: c_int,
-    url: [u8; MCP_TEXT_CAPACITY],
-    error: [u8; MCP_TEXT_CAPACITY],
-}
 
 #[repr(C)]
 struct OverlayGlobalSettings {
@@ -152,7 +142,7 @@ struct OverlayCallbacks {
     on_keyboard_capture_failed: Option<unsafe extern "C" fn(user: *mut c_void)>,
     log_path: *const c_char,
     user: *mut c_void,
-    on_mcp_enabled: Option<BoolToggleFn>,
+    on_dump_scene: Option<SimpleConfigFn>,
     on_spawn_player: Option<SimpleConfigFn>,
     on_start_recording: Option<SimpleConfigFn>,
     on_stop_recording: Option<SimpleConfigFn>,
@@ -168,7 +158,6 @@ unsafe extern "C" {
     fn everyone_overlay_set_features(features: c_int);
     fn everyone_overlay_set_configs(configs: *const OverlayConfig, count: c_int);
     fn everyone_overlay_set_upload_pending(pending: c_int);
-    fn everyone_overlay_set_mcp(mcp: *const OverlayMcp);
     fn everyone_overlay_set_debug(recording: c_int, render_local_player: c_int);
     fn everyone_overlay_set_config_values(values: *const OverlayConfigValues);
 }
@@ -238,7 +227,7 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
         on_keyboard_capture_failed: Some(on_keyboard_capture_failed),
         log_path,
         user,
-        on_mcp_enabled: Some(on_mcp_enabled),
+        on_dump_scene: Some(on_dump_scene),
         on_spawn_player: Some(on_spawn_player),
         on_start_recording: Some(on_start_recording),
         on_stop_recording: Some(on_stop_recording),
@@ -250,7 +239,6 @@ pub(crate) fn start(client: Arc<Client>) -> bool {
     set_connected(connected);
     if started {
         refresh_configs();
-        refresh_mcp();
         refresh_debug(&client);
         refresh_config_values();
     }
@@ -267,20 +255,6 @@ pub(crate) fn set_features(features: i32) {
 
 pub(crate) fn set_upload_pending(pending: bool) {
     unsafe { everyone_overlay_set_upload_pending(c_int::from(pending)) };
-}
-
-pub(crate) fn refresh_mcp() {
-    let status = crate::mcp::status();
-    let mut mcp = OverlayMcp {
-        enabled: c_int::from(status.enabled),
-        running: c_int::from(status.running),
-        port: c_int::from(status.port),
-        url: [0; MCP_TEXT_CAPACITY],
-        error: [0; MCP_TEXT_CAPACITY],
-    };
-    copy_text(&mut mcp.url, &status.url());
-    copy_text(&mut mcp.error, &status.error);
-    unsafe { everyone_overlay_set_mcp(&mcp) };
 }
 
 pub(crate) fn refresh_debug(client: &Client) {
@@ -475,8 +449,11 @@ unsafe extern "C" fn on_keyboard_capture_failed(user: *mut c_void) {
     );
 }
 
-unsafe extern "C" fn on_mcp_enabled(enabled: c_int, _user: *mut c_void) {
-    crate::mcp::set_enabled(enabled != 0);
+unsafe extern "C" fn on_dump_scene(_user: *mut c_void) {
+    let Some(client) = CLIENT.get().cloned() else {
+        return;
+    };
+    client.request_scene_dump();
 }
 
 unsafe extern "C" fn on_spawn_player(_user: *mut c_void) {
@@ -905,13 +882,6 @@ unsafe extern "C" fn get_frame(
 
 fn submit(client: &Client, text: &str) {
     let command = text.trim().to_ascii_lowercase();
-    if matches!(
-        command.as_str(),
-        "/scene" | "/dumpobjects" | "/debugobjects" | "/objects"
-    ) {
-        client.request_scene_dump();
-        return;
-    }
     if command == "/reloadsettings" {
         match client.reload_settings() {
             Ok(()) => client.add_system_chat("Game config reloaded.", SystemMessageKind::Success),

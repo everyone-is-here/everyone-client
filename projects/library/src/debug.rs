@@ -1,4 +1,8 @@
+use std::fs;
+use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use anyhow::Result;
 
 use everyone_protocol::message_types::{Bool3, PlayerFeatures, Quaternion, Vector3};
 
@@ -205,14 +209,23 @@ impl Client {
         self.events.push(Event::scene_dump_request());
     }
 
-    pub fn submit_scene_dump(&self, text: &str, copied: bool) {
-        log::info!("Current scene objects:\n{text}");
-        let message = if copied {
-            "Scene objects copied to clipboard and written to the log."
-        } else {
-            "Scene objects written to the log."
-        };
-        self.add_system_chat(message, SystemMessageKind::Success);
+    pub fn submit_scene_dump(&self, scene_name: &str, text: &str) {
+        match write_scene_dump(scene_name, text) {
+            Ok(path) => {
+                log::info!("Scene dump written to {}", path.display());
+                self.add_system_chat(
+                    &format!("Scene dump written to {}.", path.display()),
+                    SystemMessageKind::Success,
+                );
+            }
+            Err(error) => {
+                log::warn!("Failed to write scene dump: {error:#}");
+                self.add_system_chat(
+                    &format!("Failed to write scene dump: {error:#}"),
+                    SystemMessageKind::Error,
+                );
+            }
+        }
     }
 
     pub fn debug_spawn_player(&self) {
@@ -430,4 +443,38 @@ fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn write_scene_dump(scene_name: &str, text: &str) -> Result<PathBuf> {
+    let directory = crate::settings::scene_dump_dir()?;
+    fs::create_dir_all(&directory)?;
+    let path = directory.join(format!("{}.txt", scene_file_name(scene_name)));
+    fs::write(&path, text)?;
+    Ok(path)
+}
+
+fn scene_file_name(scene_name: &str) -> String {
+    let mut name: String = scene_name
+        .trim()
+        .chars()
+        .map(|character| {
+            if character.is_control()
+                || matches!(
+                    character,
+                    '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
+                )
+            {
+                '_'
+            } else {
+                character
+            }
+        })
+        .collect();
+    name = name.trim_matches([' ', '.']).to_string();
+    name = name.chars().take(120).collect();
+    if name.is_empty() {
+        "scene".to_string()
+    } else {
+        name
+    }
 }
