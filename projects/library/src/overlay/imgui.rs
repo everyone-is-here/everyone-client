@@ -62,10 +62,35 @@ pub fn color(r: u8, g: u8, b: u8, a: u8) -> Color {
     u32::from(r) | (u32::from(g) << 8) | (u32::from(b) << 16) | (u32::from(a) << 24)
 }
 
-pub fn io() -> &'static mut raw::ImGuiIO {
-    unsafe { &mut *raw::igGetIO_Nil() }
+pub fn display_size() -> raw::ImVec2_c {
+    unsafe { (*raw::igGetIO_Nil()).DisplaySize }
 }
 
+pub fn set_mouse_draw_cursor(enabled: bool) {
+    unsafe {
+        (*raw::igGetIO_Nil()).MouseDrawCursor = enabled;
+    }
+}
+
+pub fn take_toggle_character(character: char) -> bool {
+    if character == '\0' {
+        return false;
+    }
+    unsafe {
+        let io = &mut *raw::igGetIO_Nil();
+        let characters = io.InputQueueCharacters;
+        if characters.Data.is_null() || characters.Size <= 0 {
+            return false;
+        }
+        for index in 0..characters.Size {
+            if *characters.Data.add(index as usize) == character as u16 {
+                io.InputQueueCharacters.Size = 0;
+                return true;
+            }
+        }
+    }
+    false
+}
 pub fn style() -> &'static raw::ImGuiStyle {
     unsafe { &*raw::igGetStyle() }
 }

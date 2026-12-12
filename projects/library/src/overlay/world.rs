@@ -385,7 +385,7 @@ fn draw_screen_texts(frame: &Frame, startup_message: Option<&str>) {
 
     let draw = imgui::background_draw_list();
     let font = imgui::font();
-    let size = imgui::io().DisplaySize;
+    let size = imgui::display_size();
     let note_font_size = imgui::font_size() * WORLD_TEXT_SCALE;
     let line_height = note_font_size * 1.2;
     let mut y = size.y * 0.75 - line_height * nearby.len() as f32 * 0.5;
@@ -409,7 +409,7 @@ fn player_name(player: &FramePlayer) -> &str {
 }
 
 pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
-    let display_size = imgui::io().DisplaySize;
+    let display_size = imgui::display_size();
     if display_size.x <= 0.0 || display_size.y <= 0.0 {
         return;
     }
@@ -673,7 +673,7 @@ pub fn draw_chat(frame: &Frame) {
     let font_size = imgui::font_size() * TEXT_SCALE;
     let line_height = font_size * 1.2;
     let margin = 16.0 * TEXT_SCALE;
-    let size = imgui::io().DisplaySize;
+    let size = imgui::display_size();
     let mut y = size.y - margin - line_height * frame.chat.len() as f32;
 
     for line in &frame.chat {

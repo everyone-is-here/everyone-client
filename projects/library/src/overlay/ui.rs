@@ -974,18 +974,11 @@ fn draw_features_tab(client: &Client, actions: &mut Actions) {
 }
 
 pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) {
-    let characters = imgui::io().InputQueueCharacters;
-    if state.toggle_character != '\0' {
-        for index in 0..characters.Size {
-            if unsafe { *characters.Data.add(index as usize) } == state.toggle_character as u16 {
-                imgui::io().InputQueueCharacters.Size = 0;
-                actions.toggle = true;
-                break;
-            }
-        }
+    if imgui::take_toggle_character(state.toggle_character) {
+        actions.toggle = true;
     }
 
-    imgui::io().MouseDrawCursor = state.open;
+    imgui::set_mouse_draw_cursor(state.open);
 
     if !state.open {
         return;
@@ -998,7 +991,7 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) {
     let mut global = global_settings::get();
 
     let margin = 16.0 * TEXT_SCALE;
-    let display_size = imgui::io().DisplaySize;
+    let display_size = imgui::display_size();
     imgui::set_next_window_pos(imgui::vec2(margin, margin));
     imgui::set_next_window_size(imgui::vec2((display_size.x - margin * 2.0).max(1.0), 0.0));
     imgui::set_next_window_bg_alpha(0.8);
