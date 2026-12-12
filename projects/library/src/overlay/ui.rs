@@ -949,7 +949,7 @@ fn draw_features_tab(client: &Client, actions: &mut Actions) {
             .features()
             .allows(PlayerFeature::CollectibleCollector),
         "1 Collector Pet",
-        None,
+        Some("Complete the scavenger hunt on Discord"),
     );
     draw_feature_row(
         client.features().allows(PlayerFeature::Voice),
