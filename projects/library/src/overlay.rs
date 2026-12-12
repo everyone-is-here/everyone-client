@@ -33,141 +33,32 @@ static LOG_PATH: OnceLock<CString> = OnceLock::new();
 // threads. The `user` pointer passed to C is the same allocation, never freed.
 static CLIENT: OnceLock<Arc<Client>> = OnceLock::new();
 
-// Must match `everyone_overlay_callbacks` in
-// overlay/bridge/everyone_overlay.cpp.
-type FrameFn = unsafe extern "C" fn(
-    dt: f32,
-    camera_position: *mut f32,
-    camera_forward: *mut f32,
-    camera_right: *mut f32,
-    camera_up: *mut f32,
-    camera_scale_x: *mut f32,
-    camera_scale_y: *mut f32,
-    camera_fov: *mut f32,
-    camera_viewport: *mut f32,
-    engine_right: *mut f32,
-    engine_up: *mut f32,
-    engine_forward: *mut f32,
-    players: *mut f32,
-    player_rotations: *mut f32,
-    player_scale_signs: *mut i32,
-    names: *mut c_char,
-    pet_positions: *mut f32,
-    pet_rotations: *mut f32,
-    pet_counts: *mut i32,
-    local_pet_positions: *mut f32,
-    local_pet_rotations: *mut f32,
-    local_pet_count: *mut i32,
-    max_players: c_int,
-    note_positions: *mut f32,
-    note_rotations: *mut f32,
-    note_texts: *mut c_char,
-    note_revealed: *mut i32,
-    max_notes: c_int,
-    note_count: *mut c_int,
-    collectible_positions: *mut f32,
-    max_collectibles: c_int,
-    collectible_count: *mut c_int,
-    chat_texts: *mut c_char,
-    max_chat_lines: c_int,
-    chat_count: *mut c_int,
-    chat_kinds: *mut c_int,
-    own_chat_texts: *mut c_char,
-    max_own_chat_lines: c_int,
-    own_chat_count: *mut c_int,
-    draw_shapes: *mut c_int,
-    user: *mut c_void,
-) -> c_int;
+use crate::ffi::{
+    CHAT_TEXT_CAPACITY, CONFIG_ID_CAPACITY, CONFIG_LABEL_CAPACITY, NAME_CAPACITY,
+    NOTE_TEXT_CAPACITY, OverlayCallbacks, OverlayConfig, OverlayConfigValues,
+    OverlayGlobalSettings, SETTINGS_TEXT_CAPACITY, everyone_overlay_set_config_values,
+    everyone_overlay_set_configs, everyone_overlay_set_connected, everyone_overlay_set_debug,
+    everyone_overlay_set_features, everyone_overlay_set_global_settings,
+    everyone_overlay_set_mic_devices, everyone_overlay_set_upload_pending, everyone_overlay_start,
+};
 
-const NAME_CAPACITY: usize = 128;
-const CONFIG_ID_CAPACITY: usize = 65;
-const CONFIG_LABEL_CAPACITY: usize = 64;
-const SETTINGS_TEXT_CAPACITY: usize = 128;
-const NOTE_TEXT_CAPACITY: usize = 256;
-const CHAT_TEXT_CAPACITY: usize = 256;
 const CHAT_KIND_PLAYER: i32 = 0;
 const CHAT_KIND_INFO: i32 = 1;
 const CHAT_KIND_ERROR: i32 = 2;
 const CHAT_KIND_SUCCESS: i32 = 3;
 
-#[repr(C)]
-struct OverlayGlobalSettings {
-    server_address: [u8; SETTINGS_TEXT_CAPACITY],
-    server_port: c_int,
-    voice_enabled: c_int,
-    mute_mic: c_int,
-    noise_suppression: c_int,
-    mic_index: c_int,
-    listener_source: c_int,
-}
-
-#[repr(C)]
-struct OverlayConfig {
-    id: [u8; CONFIG_ID_CAPACITY],
-    label: [u8; CONFIG_LABEL_CAPACITY],
-    selected: c_int,
-    can_upload: c_int,
-    can_copy: c_int,
-    can_edit: c_int,
-}
-
-#[repr(C)]
-struct OverlayConfigValues {
-    base_scale: f32,
-    position_offset: [f32; 3],
-    euler_angles_offset: [f32; 3],
-}
-
-type GlobalSettingsFn =
-    unsafe extern "C" fn(settings: *const OverlayGlobalSettings, user: *mut c_void);
-
-type UseConfigFn = unsafe extern "C" fn(id: *const c_char, user: *mut c_void);
-type CopyConfigFn = unsafe extern "C" fn(id: *const c_char, user: *mut c_void);
-type SimpleConfigFn = unsafe extern "C" fn(user: *mut c_void);
-type BoolToggleFn = unsafe extern "C" fn(enabled: c_int, user: *mut c_void);
-type ConfigEditFn = unsafe extern "C" fn(values: *const OverlayConfigValues, user: *mut c_void);
-
-#[repr(C)]
-struct OverlayCallbacks {
-    on_submit: Option<unsafe extern "C" fn(text: *const c_char, user: *mut c_void)>,
-    on_use_config: Option<UseConfigFn>,
-    on_copy_config: Option<CopyConfigFn>,
-    on_delete_config: Option<CopyConfigFn>,
-    on_upload_config: Option<CopyConfigFn>,
-    on_refresh_configs: Option<SimpleConfigFn>,
-    on_global_settings: Option<GlobalSettingsFn>,
-    get_frame: Option<FrameFn>,
-    on_keyboard_capture_failed: Option<unsafe extern "C" fn(user: *mut c_void)>,
-    log_path: *const c_char,
-    user: *mut c_void,
-    on_dump_scene: Option<SimpleConfigFn>,
-    on_spawn_player: Option<SimpleConfigFn>,
-    on_start_recording: Option<SimpleConfigFn>,
-    on_stop_recording: Option<SimpleConfigFn>,
-    on_render_local_player: Option<BoolToggleFn>,
-    on_config_edit: Option<ConfigEditFn>,
-}
-
-unsafe extern "C" {
-    fn everyone_overlay_start(callbacks: *const OverlayCallbacks) -> c_int;
-    fn everyone_overlay_set_connected(connected: c_int);
-    fn everyone_overlay_set_mic_devices(names: *const *const c_char, count: c_int, selected: c_int);
-    fn everyone_overlay_set_global_settings(settings: *const OverlayGlobalSettings);
-    fn everyone_overlay_set_features(features: c_int);
-    fn everyone_overlay_set_configs(configs: *const OverlayConfig, count: c_int);
-    fn everyone_overlay_set_upload_pending(pending: c_int);
-    fn everyone_overlay_set_debug(recording: c_int, render_local_player: c_int);
-    fn everyone_overlay_set_config_values(values: *const OverlayConfigValues);
-}
-
-fn copy_text(destination: &mut [u8], value: &str) {
+fn copy_text(destination: &mut [c_char], value: &str) {
     let bytes = value.as_bytes();
     let length = bytes.len().min(destination.len().saturating_sub(1));
+    let destination = unsafe {
+        std::slice::from_raw_parts_mut(destination.as_mut_ptr().cast::<u8>(), destination.len())
+    };
     destination[..length].copy_from_slice(&bytes[..length]);
     destination[length] = 0;
 }
 
-fn read_text(value: &[u8]) -> String {
+fn read_text(value: &[c_char]) -> String {
+    let value = unsafe { std::slice::from_raw_parts(value.as_ptr().cast::<u8>(), value.len()) };
     let length = value
         .iter()
         .position(|byte| *byte == 0)
@@ -287,9 +178,9 @@ pub(crate) fn refresh_configs() {
     let overlay_configs: Vec<OverlayConfig> = configs
         .iter()
         .map(|config| {
-            let mut id = [0u8; CONFIG_ID_CAPACITY];
+            let mut id = [0; CONFIG_ID_CAPACITY];
             copy_text(&mut id, &config.id);
-            let mut label = [0u8; CONFIG_LABEL_CAPACITY];
+            let mut label = [0; CONFIG_LABEL_CAPACITY];
             copy_text(&mut label, &config.label);
             OverlayConfig {
                 id,

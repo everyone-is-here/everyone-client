@@ -1,5 +1,5 @@
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const OVERLAY_TARGETS: [&str; 4] = [
@@ -30,6 +30,8 @@ fn main() {
 
     let target = env::var("TARGET").expect("TARGET");
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+    generate_ffi_bindings(&source, &out_dir);
+
     let build_dir = out_dir.join("overlay-build");
     let lib_dir = build_dir.join("lib");
     std::fs::create_dir_all(&lib_dir).expect("create overlay lib dir");
@@ -86,6 +88,19 @@ fn main() {
     for path in ["bridge", "src", "include", "deps/ImGui"] {
         println!("cargo:rerun-if-changed={}", source.join(path).display());
     }
+}
+
+fn generate_ffi_bindings(overlay_dir: &Path, output_dir: &Path) {
+    let header = overlay_dir.join("bridge/everyone_overlay.h");
+    println!("cargo:rerun-if-changed={}", header.display());
+
+    bindgen::Builder::default()
+        .header(header.to_string_lossy())
+        .allowlist_file(header.to_string_lossy())
+        .generate()
+        .unwrap_or_else(|error| panic!("failed to generate overlay FFI bindings: {error}"))
+        .write_to_file(output_dir.join("everyone_overlay_bindings.rs"))
+        .expect("failed to write overlay FFI bindings");
 }
 
 fn emit_version() {

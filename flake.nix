@@ -79,6 +79,7 @@
               cmake
               gnumake
               pkg-config
+              llvmPackages.libclang
               alsa-lib
               libglvnd
               libx11
@@ -88,7 +89,9 @@
               libxi
             ] ++ (i686.packages or []);
 
-            env = i686.env or { };
+            env = (i686.env or { }) // {
+              LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
+            };
           };
         }
       );

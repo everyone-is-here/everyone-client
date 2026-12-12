@@ -16,89 +16,7 @@
 #include <imgui.h>
 
 #include "debug_log.h"
-
-// C ABI shared with the Rust client (src/overlay.rs). Keep the layout in sync.
-typedef void (*everyone_overlay_submit_fn)(const char *text, void *user);
-typedef void (*everyone_overlay_use_config_fn)(const char *id, void *user);
-typedef void (*everyone_overlay_copy_config_fn)(const char *id, void *user);
-typedef void (*everyone_overlay_delete_config_fn)(const char *id, void *user);
-typedef void (*everyone_overlay_simple_config_fn)(void *user);
-typedef void (*everyone_overlay_global_settings_fn)(
-    const struct everyone_overlay_global_settings *settings, void *user);
-typedef void (*everyone_overlay_keyboard_capture_failed_fn)(void *user);
-typedef void (*everyone_overlay_bool_fn)(int enabled, void *user);
-
-constexpr int kSettingsTextCapacity = 128;
-
-struct everyone_overlay_global_settings {
-  char server_address[kSettingsTextCapacity];
-  int server_port;
-  int voice_enabled;
-  int mute_mic;
-  int noise_suppression;
-  int mic_index;
-  int listener_source;
-};
-
-constexpr int kConfigIdCapacity = 65;
-constexpr int kConfigLabelCapacity = 64;
-
-struct everyone_overlay_config {
-  char id[kConfigIdCapacity];
-  char label[kConfigLabelCapacity];
-  int selected;
-  int can_upload;
-  int can_copy;
-  int can_edit;
-};
-
-struct everyone_overlay_config_values {
-  float base_scale;
-  float position_offset[3];
-  float euler_angles_offset[3];
-};
-
-typedef void (*everyone_overlay_config_edit_fn)(
-    const struct everyone_overlay_config_values *values, void *user);
-
-// Fills the camera basis, remote players, pets, notes, chat and own chat for
-// the current frame. Returns the number of players written; the note, chat and
-// own chat counts are written to the matching output pointers.
-typedef int (*everyone_overlay_frame_fn)(
-    float dt, float *camera_position, float *camera_forward,
-    float *camera_right, float *camera_up, float *camera_scale_x,
-    float *camera_scale_y, float *camera_fov, float *camera_viewport,
-    float *engine_right, float *engine_up, float *engine_forward,
-    float *player_positions, float *player_rotations, int *player_scale_signs,
-    char *player_names, float *pet_positions, float *pet_rotations,
-    int *pet_counts, float *local_pet_positions, float *local_pet_rotations,
-    int *local_pet_count, int max_players, float *note_positions,
-    float *note_rotations, char *note_texts, int *note_revealed, int max_notes,
-    int *out_note_count, float *collectible_positions, int max_collectibles,
-    int *out_collectible_count, char *chat_texts, int max_chat_lines,
-    int *out_chat_count, int *chat_kinds, char *own_chat_texts,
-    int max_own_chat_lines, int *out_own_chat_count, int *draw_shapes,
-    void *user);
-
-struct everyone_overlay_callbacks {
-  everyone_overlay_submit_fn on_submit;
-  everyone_overlay_use_config_fn on_use_config;
-  everyone_overlay_copy_config_fn on_copy_config;
-  everyone_overlay_delete_config_fn on_delete_config;
-  everyone_overlay_copy_config_fn on_upload_config;
-  everyone_overlay_simple_config_fn on_refresh_configs;
-  everyone_overlay_global_settings_fn on_global_settings;
-  everyone_overlay_frame_fn get_frame;
-  everyone_overlay_keyboard_capture_failed_fn on_keyboard_capture_failed;
-  const char *log_path;
-  void *user;
-  everyone_overlay_simple_config_fn on_dump_scene;
-  everyone_overlay_simple_config_fn on_spawn_player;
-  everyone_overlay_simple_config_fn on_start_recording;
-  everyone_overlay_simple_config_fn on_stop_recording;
-  everyone_overlay_bool_fn on_render_local_player;
-  everyone_overlay_config_edit_fn on_config_edit;
-};
+#include "everyone_overlay.h"
 
 namespace {
 std::mutex g_mutex;
@@ -267,7 +185,7 @@ constexpr uint32_t kFeatureTwin = 1u << 7;
 
 uint32_t g_features = 0;
 
-char g_server_address[kSettingsTextCapacity] = "everyone.raicuparta.com";
+char g_server_address[SETTINGS_TEXT_CAPACITY] = "everyone.raicuparta.com";
 int g_server_port = 1337;
 bool g_voice_enabled = false;
 bool g_mute_mic = false;
@@ -306,13 +224,10 @@ int g_listener_source = 0;
 
 constexpr int kMaxPlayers = 64;
 constexpr int kMaxPets = 4;
-constexpr int kNameCapacity = 128;
 constexpr int kMaxNotes = 64;
 constexpr int kMaxCollectibles = 64;
-constexpr int kNoteTextCapacity = 256;
 constexpr int kMaxChatLines = 10;
 constexpr int kMaxOwnChatLines = 10;
-constexpr int kChatTextCapacity = 256;
 
 constexpr float kTextScale = 1.5f;
 constexpr float kWorldTextScale = 2.0f;
@@ -880,10 +795,10 @@ void DrawScreenTexts(const char *texts, const int *revealed, int count,
   std::vector<const char *> nearby;
   for (int i = 0; i < count; ++i) {
     if (revealed[i] != 0)
-      nearby.push_back(texts + i * kNoteTextCapacity);
+      nearby.push_back(texts + i * NOTE_TEXT_CAPACITY);
   }
   for (int i = 0; i < own_chat_count; ++i)
-    nearby.push_back(own_chat_texts + i * kChatTextCapacity);
+    nearby.push_back(own_chat_texts + i * CHAT_TEXT_CAPACITY);
   if (startup_message != nullptr)
     nearby.push_back(startup_message);
 
@@ -938,7 +853,7 @@ void DrawWorldMarkers() {
   float players[3 * kMaxPlayers] = {0};
   float player_rotations[4 * kMaxPlayers] = {0};
   int player_scale_signs[3 * kMaxPlayers] = {0};
-  char names[kNameCapacity * kMaxPlayers] = {0};
+  char names[NAME_CAPACITY * kMaxPlayers] = {0};
   float pet_positions[3 * kMaxPlayers * kMaxPets] = {0};
   float pet_rotations[4 * kMaxPlayers * kMaxPets] = {0};
   int pet_counts[kMaxPlayers] = {0};
@@ -947,15 +862,15 @@ void DrawWorldMarkers() {
   int local_pet_count = 0;
   float note_positions[3 * kMaxNotes] = {0};
   float note_rotations[4 * kMaxNotes] = {0};
-  char note_texts[kNoteTextCapacity * kMaxNotes] = {0};
+  char note_texts[NOTE_TEXT_CAPACITY * kMaxNotes] = {0};
   int note_revealed[kMaxNotes] = {0};
   int note_count = 0;
   float collectible_positions[3 * kMaxCollectibles] = {0};
   int collectible_count = 0;
-  char chat_texts[kChatTextCapacity * kMaxChatLines] = {0};
+  char chat_texts[CHAT_TEXT_CAPACITY * kMaxChatLines] = {0};
   int chat_count = 0;
   int chat_kinds[kMaxChatLines] = {0};
-  char own_chat_texts[kChatTextCapacity * kMaxOwnChatLines] = {0};
+  char own_chat_texts[CHAT_TEXT_CAPACITY * kMaxOwnChatLines] = {0};
   int own_chat_count = 0;
   int draw_shapes = 0;
 
@@ -975,7 +890,7 @@ void DrawWorldMarkers() {
     g_chat_lines.clear();
     for (int i = 0; i < chat_count; ++i)
       g_chat_lines.push_back(
-          {chat_texts + i * kChatTextCapacity, chat_kinds[i]});
+          {chat_texts + i * CHAT_TEXT_CAPACITY, chat_kinds[i]});
   }
 
   const ImVec2 display_size = ImGui::GetIO().DisplaySize;
@@ -1161,7 +1076,7 @@ void DrawWorldMarkers() {
   }
 
   for (int i = 0; i < count; ++i) {
-    const char *name = names + i * kNameCapacity;
+    const char *name = names + i * NAME_CAPACITY;
     if (name[0] == '\0')
       continue;
 
@@ -2196,10 +2111,10 @@ everyone_overlay_set_configs(const everyone_overlay_config *configs,
       break;
     const everyone_overlay_config &config = configs[i];
     size_t id_length = 0;
-    while (id_length < kConfigIdCapacity && config.id[id_length] != '\0')
+    while (id_length < CONFIG_ID_CAPACITY && config.id[id_length] != '\0')
       ++id_length;
     size_t label_length = 0;
-    while (label_length < kConfigLabelCapacity &&
+    while (label_length < CONFIG_LABEL_CAPACITY &&
            config.label[label_length] != '\0')
       ++label_length;
     g_configs.push_back(OverlayConfigEntry{

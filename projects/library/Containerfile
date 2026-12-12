@@ -32,6 +32,7 @@ RUN sed -i "s|archive.ubuntu.com|${APT_MIRROR}|g; s|security.ubuntu.com|${APT_MI
         build-essential \
         cmake \
         pkg-config \
+        libclang-dev \
         gcc-i686-linux-gnu \
         g++-i686-linux-gnu \
         libasound2-dev \
@@ -52,6 +53,12 @@ RUN sed -i "s|archive.ubuntu.com|${APT_MIRROR}|g; s|security.ubuntu.com|${APT_MI
         libxi-dev \
         libxi-dev:i386 && \
     rm -rf /var/lib/apt/lists/*
+
+# bindgen (library build.rs) needs libclang at build time. Point it at the
+# distro clang resource dir explicitly, since libclang resolves its symlink to
+# /usr/lib/x86_64-linux-gnu and cannot find the builtin headers on its own.
+ENV LIBCLANG_PATH=/usr/lib/llvm-18/lib
+ENV BINDGEN_EXTRA_CLANG_ARGS="-resource-dir /usr/lib/llvm-18/lib/clang/18"
 
 # Rust plus the cross targets. rustup owns the targets; the distro/Nix rustc is
 # not used here.

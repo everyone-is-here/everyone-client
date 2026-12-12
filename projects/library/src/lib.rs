@@ -4,6 +4,8 @@ mod client;
 mod config;
 mod debug;
 mod events;
+#[cfg(feature = "overlay")]
+mod ffi;
 mod game_id;
 mod global_settings;
 mod local;
