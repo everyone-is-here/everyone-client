@@ -6,3 +6,4 @@ edition = "2024"
 [dependencies]
 cbindgen = "0.29"
 csbindgen = "1.9"
+bindgen = "0.71"

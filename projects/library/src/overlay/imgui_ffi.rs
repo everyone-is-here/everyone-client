@@ -1,3 +1,3 @@
 #![allow(warnings)]
 
-include!(concat!(env!("OUT_DIR"), "/cimgui_bindings.rs"));
+include!("imgui_bindings.rs");
