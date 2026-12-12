@@ -35,8 +35,6 @@ Depdends on the game engine. The mod currently supports Unity, Unreal, and Godot
 
 Some games require config adjustments to work well with this mod. If you find a game that doesn't behave well, you can try making a config that fixes it!
 
+There's a "Configs" tab in Everyone's UI that can guide you through editing and sharing configs.
+
 The config schema is defined here: [everyone-config-schema.json](projects/library/schema/everyone-config-schema.json).
-
-In the mod's overlay UI there's a Configs tab where you can select `my-config.json`. You can find this file by clicking the mod in Rai Pal (in a game's installed mods list) in order to edit it. Once you find the settings that work well, you can (and should!) upload that config via the mod UI.
-
-While running the mod in-game, open the Tools tab in the overlay and press `Dump Scene to File`. It writes the object hierarchy to a `scene-dumps` folder next to `my-config.json`. You or your evil AI friend can then use this information (together with the config schema) to build a config for the game.

@@ -42,12 +42,10 @@ struct everyone_overlay_global_settings {
 
 constexpr int kConfigIdCapacity = 65;
 constexpr int kConfigLabelCapacity = 64;
-constexpr int kConfigTooltipCapacity = 128;
 
 struct everyone_overlay_config {
   char id[kConfigIdCapacity];
   char label[kConfigLabelCapacity];
-  char tooltip[kConfigTooltipCapacity];
   int selected;
   int can_upload;
   int can_copy;
@@ -223,6 +221,7 @@ struct OverlayShortcuts {
   ImGuiKey start_recording = ImGuiKey_R;
   ImGuiKey stop_recording = ImGuiKey_T;
   ImGuiKey render_local_player = ImGuiKey_L;
+  ImGuiKey dump_scene = ImGuiKey_D;
 };
 
 constexpr OverlayShortcuts kShortcuts{};
@@ -280,7 +279,6 @@ int g_mic_index = 0;
 struct OverlayConfigEntry {
   std::string id;
   std::string label;
-  std::string tooltip;
   bool selected;
   bool can_upload;
   bool can_copy;
@@ -1671,8 +1669,6 @@ void OverlayDraw() {
                   const bool name_clicked = ImGui::Selectable(
                       config.label.c_str(), config.selected, 0,
                       ImVec2(ImGui::GetContentRegionAvail().x, 0));
-                  if (!is_my && !config.tooltip.empty())
-                    ImGui::SetItemTooltip("%s", config.tooltip.c_str());
 
                   if (!config.selected && (radio_clicked || name_clicked)) {
                     use_config_id = config.id;
@@ -1707,9 +1703,11 @@ void OverlayDraw() {
                         (config.selected ? shortcut_width : 0.0f) + edit_width;
                   }
 
-                  ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
-                                       ImGui::GetContentRegionAvail().x -
-                                       buttons_width);
+                  if (buttons_width > 0.0f) {
+                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
+                                         ImGui::GetContentRegionAvail().x -
+                                         buttons_width);
+                  }
 
                   if (config.can_upload) {
                     if (config.selected)
@@ -1765,7 +1763,6 @@ void OverlayDraw() {
                         g_edit_config_open = true;
                       }
                     }
-                    ImGui::SetItemTooltip("Edit my config");
                   }
 
                   ImGui::PopID();
@@ -1885,19 +1882,21 @@ void OverlayDraw() {
 
           ImGui::Separator();
           ImGui::Spacing();
-          if (ImGui::Button("Dump Scene to File"))
+          const bool dump_shortcut =
+              ImGui::IsKeyPressed(kShortcuts.dump_scene, false);
+          ShortcutPrompt(kShortcuts.dump_scene);
+          if (ImGui::Button("Dump Scene to File") || dump_shortcut)
             dump_scene_requested = true;
-          ImGui::SetItemTooltip(
-              "Writes the scene hierarchy to the scene-dumps folder next to "
-              "my-config.json.");
+          ImGui::SetItemTooltip("Find this folder by clicking the mod in Rai "
+                                "Pal. You can also tell your AI agent to "
+                                "inspect this dump and edit my-config.json");
         } else if (i == kTabAvailableFeatures) {
           ImGui::Spacing();
           DrawBoldText("Patreon Member Features");
           const bool patreon_shortcut =
               ImGui::IsKeyPressed(kShortcuts.patreon, false);
           ShortcutPrompt(kShortcuts.patreon);
-          if (ImGui::TextLink("Become a patron to unlock") ||
-              patreon_shortcut)
+          if (ImGui::TextLink("Become a patron to unlock") || patreon_shortcut)
             OpenInShell(kPatreonUrl);
           ImGui::Spacing();
           DrawFeatureRow((g_features & kFeatureRewardLow) != 0,
@@ -2203,14 +2202,9 @@ everyone_overlay_set_configs(const everyone_overlay_config *configs,
     while (label_length < kConfigLabelCapacity &&
            config.label[label_length] != '\0')
       ++label_length;
-    size_t tooltip_length = 0;
-    while (tooltip_length < kConfigTooltipCapacity &&
-           config.tooltip[tooltip_length] != '\0')
-      ++tooltip_length;
     g_configs.push_back(OverlayConfigEntry{
         std::string(config.id, id_length),
         std::string(config.label, label_length),
-        std::string(config.tooltip, tooltip_length),
         config.selected != 0,
         config.can_upload != 0,
         config.can_copy != 0,

@@ -82,7 +82,6 @@ type FrameFn = unsafe extern "C" fn(
 const NAME_CAPACITY: usize = 128;
 const CONFIG_ID_CAPACITY: usize = 65;
 const CONFIG_LABEL_CAPACITY: usize = 64;
-const CONFIG_TOOLTIP_CAPACITY: usize = 128;
 const SETTINGS_TEXT_CAPACITY: usize = 128;
 const NOTE_TEXT_CAPACITY: usize = 256;
 const CHAT_TEXT_CAPACITY: usize = 256;
@@ -106,7 +105,6 @@ struct OverlayGlobalSettings {
 struct OverlayConfig {
     id: [u8; CONFIG_ID_CAPACITY],
     label: [u8; CONFIG_LABEL_CAPACITY],
-    tooltip: [u8; CONFIG_TOOLTIP_CAPACITY],
     selected: c_int,
     can_upload: c_int,
     can_copy: c_int,
@@ -293,12 +291,9 @@ pub(crate) fn refresh_configs() {
             copy_text(&mut id, &config.id);
             let mut label = [0u8; CONFIG_LABEL_CAPACITY];
             copy_text(&mut label, &config.label);
-            let mut tooltip = [0u8; CONFIG_TOOLTIP_CAPACITY];
-            copy_text(&mut tooltip, &config.tooltip);
             OverlayConfig {
                 id,
                 label,
-                tooltip,
                 selected: c_int::from(selected_id.as_deref() == Some(config.id.as_str())),
                 can_upload: c_int::from(config.can_upload),
                 can_copy: c_int::from(config.can_copy),

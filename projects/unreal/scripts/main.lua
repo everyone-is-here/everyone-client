@@ -584,6 +584,43 @@ local function actor_summary(actor)
   }
 end
 
+local function collect_components()
+  local result = {}
+  if type(FindAllOf) ~= "function" then
+    return result
+  end
+  local ok, components = pcall(FindAllOf, "ActorComponent")
+  if not ok or not components then
+    return result
+  end
+  for _, component in ipairs(components) do
+    if component:IsValid() then
+      local owner_ok, owner = pcall(function()
+        return component.Owner
+      end)
+      local class_name = class_name_of(component)
+      if owner_ok and owner and owner:IsValid() and class_name ~= "" then
+        local path_ok, path = pcall(function()
+          return owner:GetFullName()
+        end)
+        if path_ok and path then
+          local key = text_of(path)
+          local names = result[key]
+          if not names then
+            names = {}
+            result[key] = names
+          end
+          names[#names + 1] = class_name
+        end
+      end
+    end
+  end
+  for _, names in pairs(result) do
+    table.sort(names)
+  end
+  return result
+end
+
 local function refresh_origins()
   everyone.clear_origins()
   state.origins = {}
@@ -771,12 +808,18 @@ local function dump_actors()
 
   local scene_name = state.level or "scene"
   local lines = { "Scene: " .. scene_name, "" }
+  local components_by_owner = collect_components()
   for _, actor in ipairs(actors) do
     if actor:IsValid() then
       local summary_ok, summary = pcall(actor_summary, actor)
       if summary_ok and summary then
-        local line = string.format("%s [%s] %s", summary.name, summary.class,
-                                   summary.path)
+        local components = components_by_owner[summary.path]
+        if components and #components > 0 then
+          summary.components = components
+        end
+        local line = string.format("%s %s components=[%s]", summary.name,
+                                   summary.path,
+                                   table.concat(summary.components, ","))
         if #summary.tags > 0 then
           line = line .. " tags=" .. table.concat(summary.tags, ",")
         end
@@ -784,6 +827,11 @@ local function dump_actors()
           line = string.format("%s pos=(%.1f,%.1f,%.1f)", line,
                                summary.location.x, summary.location.y,
                                summary.location.z)
+        end
+        if summary.rotation then
+          line = string.format("%s rot=(%.1f,%.1f,%.1f)", line,
+                               summary.rotation.pitch, summary.rotation.yaw,
+                               summary.rotation.roll)
         end
         lines[#lines + 1] = line
       end

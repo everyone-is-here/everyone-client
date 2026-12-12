@@ -8,9 +8,11 @@ use everyone_protocol::message_types::{Bool3, PlayerFeatures, Quaternion, Vector
 
 use crate::client::{Client, SystemMessageKind};
 use crate::events::Event;
+use crate::settings::native_dir;
 
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
 const FIRST_DEBUG_PLAYER_ID: i32 = everyone_protocol::TWIN_PLAYER_ID - 1;
+const SCENE_DUMPS_FOLDER: &str = "scene-dumps";
 
 const NAMES: &[&str] = &[
     "_nebula",
@@ -214,12 +216,16 @@ impl Client {
             Ok(path) => {
                 log::info!("Scene dump written to {}", path.display());
                 self.add_system_chat(
-                    &format!("Scene dump written to {}.", path.display()),
+                    &format!(
+                        "Scene dump written to {}/{}.",
+                        SCENE_DUMPS_FOLDER,
+                        path.file_name().unwrap_or_default().display()
+                    ),
                     SystemMessageKind::Success,
                 );
             }
             Err(error) => {
-                log::warn!("Failed to write scene dump: {error:#}");
+                log::error!("Failed to write scene dump: {error:#}");
                 self.add_system_chat(
                     &format!("Failed to write scene dump: {error:#}"),
                     SystemMessageKind::Error,
@@ -446,7 +452,7 @@ fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn write_scene_dump(scene_name: &str, text: &str) -> Result<PathBuf> {
-    let directory = crate::settings::scene_dump_dir()?;
+    let directory = native_dir()?.join(SCENE_DUMPS_FOLDER);
     fs::create_dir_all(&directory)?;
     let path = directory.join(format!("{}.txt", scene_file_name(scene_name)));
     fs::write(&path, text)?;

@@ -116,7 +116,6 @@ fn preset_entries() -> Vec<ConfigEntry> {
     .map(|(id, label)| ConfigEntry {
         id: id.to_string(),
         label: label.to_string(),
-        tooltip: String::new(),
         // Auto is the default, so there is nothing to share for it.
         can_upload: id != PRESET_AUTO_ID,
         can_copy: true,
@@ -267,7 +266,6 @@ struct ConfigList {
 pub struct ConfigEntry {
     pub id: String,
     pub label: String,
-    pub tooltip: String,
     pub can_upload: bool,
     pub can_copy: bool,
     pub can_edit: bool,
@@ -513,8 +511,7 @@ fn set_config_list(mut remote: Vec<RemoteConfig>) {
     let mut entries = Vec::with_capacity(remote.len() + 4);
     entries.push(ConfigEntry {
         id: MY_CONFIG_ID.to_string(),
-        label: "my config".to_string(),
-        tooltip: format!("Edit {MY_CONFIG_FILE_NAME} by clicking this mod on Rai Pal"),
+        label: MY_CONFIG_FILE_NAME.to_string(),
         can_upload: true,
         can_copy: false,
         can_edit: false,
@@ -527,7 +524,6 @@ fn set_config_list(mut remote: Vec<RemoteConfig>) {
         entries.push(ConfigEntry {
             id: config.id.clone(),
             label,
-            tooltip: format!("{} downloads", config.download_count),
             can_upload: false,
             can_copy: true,
             can_edit: config.can_edit,
@@ -657,11 +653,7 @@ fn local_config_path() -> Result<PathBuf> {
     Ok(native_dir()?.join(MY_CONFIG_FILE_NAME))
 }
 
-pub(crate) fn scene_dump_dir() -> Result<PathBuf> {
-    Ok(native_dir()?.join("scene-dumps"))
-}
-
-fn native_dir() -> Result<PathBuf> {
+pub fn native_dir() -> Result<PathBuf> {
     module_path()?
         .parent()
         .and_then(|path| path.parent())
@@ -807,7 +799,6 @@ mod tests {
             ]
         );
         for preset in &presets {
-            assert!(preset.tooltip.is_empty());
             assert_eq!(preset.can_upload, preset.id != PRESET_AUTO_ID);
             assert!(preset.can_copy);
             assert!(!preset.can_edit);
@@ -860,7 +851,10 @@ mod tests {
 
     #[test]
     fn auto_preset_label_spells_out_the_camera_mode() {
-        assert_eq!(auto_preset_label(Some(true)), "[PRESET]: Auto (First Person)");
+        assert_eq!(
+            auto_preset_label(Some(true)),
+            "[PRESET]: Auto (First Person)"
+        );
         assert_eq!(
             auto_preset_label(Some(false)),
             "[PRESET]: Auto (Third Person)"
