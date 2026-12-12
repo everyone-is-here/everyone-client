@@ -455,13 +455,11 @@ fn draw_voice_tab(client: &Client, global: &mut GlobalSettings) -> bool {
         return *global != before;
     }
 
-    if checkbox_shortcut(
+    checkbox_shortcut(
         SHORTCUTS.voice_enabled,
         "Enable voice chat",
         &mut global.voice.enabled,
-    ) {
-        return *global != before;
-    }
+    );
     if !global.voice.enabled {
         return *global != before;
     }
@@ -555,6 +553,42 @@ fn draw_action_buttons(
 ) {
     let is_my = config.id == MY_CONFIG_ID;
 
+    let style = imgui::style();
+    let shortcut_width = imgui::text_size("[C]").x + style.ItemSpacing.x;
+    let upload_width = imgui::text_size("Share").x + style.FramePadding.x * 2.0;
+    let copy_width = imgui::text_size("Copy").x + style.FramePadding.x * 2.0;
+    let delete_width = imgui::text_size("Delete").x + style.FramePadding.x * 2.0;
+    let edit_width = imgui::text_size("Edit").x + style.FramePadding.x * 2.0;
+    let selected_width = if selected { shortcut_width } else { 0.0 };
+    let mut buttons_width = 0.0;
+
+    if config.can_upload {
+        buttons_width = selected_width + upload_width;
+    }
+    if config.can_edit {
+        if buttons_width > 0.0 {
+            buttons_width += style.ItemSpacing.x;
+        }
+        buttons_width += selected_width + delete_width;
+    }
+    if config.can_copy {
+        if buttons_width > 0.0 {
+            buttons_width += style.ItemSpacing.x;
+        }
+        buttons_width += selected_width + copy_width;
+    }
+    if is_my {
+        if buttons_width > 0.0 {
+            buttons_width += style.ItemSpacing.x;
+        }
+        buttons_width += selected_width + edit_width;
+    }
+    if buttons_width > 0.0 {
+        imgui::set_cursor_pos_x(
+            imgui::cursor_pos_x() + imgui::content_region_avail().x - buttons_width,
+        );
+    }
+
     if config.can_upload {
         if selected {
             shortcut_prompt(SHORTCUTS.upload_config);
@@ -621,13 +655,37 @@ fn draw_config_table(
     if !imgui::begin_table(id, 3) {
         return;
     }
+
+    let style = imgui::style();
+    let shortcut_width = imgui::text_size("[C]").x + style.ItemSpacing.x;
+    let upload_width = imgui::text_size("Share").x + style.FramePadding.x * 2.0;
+    let copy_width = imgui::text_size("Copy").x + style.FramePadding.x * 2.0;
+    let delete_width = imgui::text_size("Delete").x + style.FramePadding.x * 2.0;
+    let edit_width = imgui::text_size("Edit").x + style.FramePadding.x * 2.0;
+    let upload_prompt_width = shortcut_width + upload_width;
+    let copy_prompt_width = shortcut_width + copy_width;
+    let delete_copy_width =
+        shortcut_width + delete_width + style.ItemSpacing.x + shortcut_width + copy_width;
+    let share_copy_width = upload_prompt_width + style.ItemSpacing.x + copy_prompt_width;
+    let upload_edit_width = upload_prompt_width + style.ItemSpacing.x + shortcut_width + edit_width;
+    let action_width = [
+        upload_prompt_width,
+        delete_copy_width,
+        copy_prompt_width,
+        share_copy_width,
+        upload_edit_width,
+    ]
+    .into_iter()
+    .fold(0.0_f32, f32::max)
+        + style.CellPadding.x * 2.0;
+
     imgui::table_setup_column(
         "##selected",
         imgui::TABLE_WIDTH_FIXED,
         imgui::frame_height(),
     );
     imgui::table_setup_column("##name", imgui::TABLE_WIDTH_STRETCH, 0.0);
-    imgui::table_setup_column("##actions", imgui::TABLE_WIDTH_STRETCH, 0.0);
+    imgui::table_setup_column("##actions", imgui::TABLE_WIDTH_FIXED, action_width);
 
     for config in rows {
         let selected = selected_id == Some(config.id.as_str());
@@ -657,7 +715,7 @@ fn draw_config_table(
 }
 
 fn draw_edit_config(actions: &mut Actions, values: &mut ConfigValues) {
-    imgui::text_disabled(
+    imgui::text_disabled_wrapped(
         "More advanced changes can be made by editing my-config.json by clicking the Everyone mod in Rai Pal.",
     );
     imgui::spacing();
@@ -720,7 +778,7 @@ fn draw_configs_tab(
     selected_id: Option<&str>,
 ) {
     imgui::spacing();
-    imgui::text_disabled(
+    imgui::text_disabled_wrapped(
         "Configs help Everyone detect details about the game. If you find a config or preset that works, click \"Share\" so other users can also use it.",
     );
     imgui::spacing();
@@ -870,7 +928,7 @@ fn draw_features_tab(client: &Client, actions: &mut Actions) {
     imgui::spacing();
     imgui::text_bold("Patreon Member Features");
     shortcut_prompt(SHORTCUTS.patreon);
-    if imgui::button("Become a patron to unlock")
+    if imgui::text_link("Become a patron to unlock")
         || imgui::is_key_pressed(imgui::key(SHORTCUTS.patreon))
     {
         actions.open_url = Some(PATREON_URL.to_string());
@@ -890,7 +948,7 @@ fn draw_features_tab(client: &Client, actions: &mut Actions) {
     imgui::dummy(imgui::vec2(0.0, imgui::text_line_height()));
     imgui::text_bold("Discord Member Features");
     shortcut_prompt(SHORTCUTS.discord);
-    if imgui::button("Join us on Discord to unlock")
+    if imgui::text_link("Join us on Discord to unlock")
         || imgui::is_key_pressed(imgui::key(SHORTCUTS.discord))
     {
         actions.open_url = Some(DISCORD_URL.to_string());

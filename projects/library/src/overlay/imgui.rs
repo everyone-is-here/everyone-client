@@ -79,6 +79,21 @@ pub fn text(value: &str) {
     unsafe { raw::igTextUnformatted(value.as_ptr(), ptr::null()) };
 }
 
+pub fn text_disabled_wrapped(value: &str) {
+    unsafe {
+        raw::igPushStyleColor_Vec4(
+            COLOR_TEXT_DISABLED,
+            style().Colors[COLOR_TEXT_DISABLED as usize],
+        );
+        raw::igPushTextWrapPos(0.0);
+    }
+    text(value);
+    unsafe {
+        raw::igPopTextWrapPos();
+        raw::igPopStyleColor(1);
+    }
+}
+
 pub fn text_disabled(value: &str) {
     unsafe {
         raw::igPushStyleColor_Vec4(
@@ -196,6 +211,11 @@ pub fn begin_disabled(disabled: bool) {
 
 pub fn end_disabled() {
     unsafe { raw::igEndDisabled() };
+}
+
+pub fn text_link(label: &str) -> bool {
+    let label = string(label);
+    unsafe { raw::igTextLink(label.as_ptr()) }
 }
 
 pub fn set_tooltip(value: &str) {
@@ -360,6 +380,14 @@ pub fn cursor_screen_pos() -> raw::ImVec2_c {
 
 pub fn set_cursor_screen_pos(position: raw::ImVec2_c) {
     unsafe { raw::igSetCursorScreenPos(position) };
+}
+
+pub fn cursor_pos_x() -> f32 {
+    unsafe { raw::igGetCursorPosX() }
+}
+
+pub fn set_cursor_pos_x(x: f32) {
+    unsafe { raw::igSetCursorPosX(x) };
 }
 
 pub fn content_region_avail() -> raw::ImVec2_c {

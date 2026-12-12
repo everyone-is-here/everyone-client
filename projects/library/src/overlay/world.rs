@@ -409,14 +409,15 @@ fn player_name(player: &FramePlayer) -> &str {
 }
 
 pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
-    let Some((camera, projection_values)) = &frame.camera else {
-        return;
-    };
-
     let display_size = imgui::io().DisplaySize;
     if display_size.x <= 0.0 || display_size.y <= 0.0 {
         return;
     }
+
+    let Some((camera, projection_values)) = &frame.camera else {
+        draw_screen_texts(frame, startup_message);
+        return;
+    };
 
     let (camera_forward, camera_right, camera_up) = spatial::camera_basis(*camera);
     let camera_position = camera.position;
@@ -684,11 +685,7 @@ pub fn draw_chat(frame: &Frame) {
             Some(crate::client::SystemMessageKind::Success) => imgui::color(120, 220, 120, 255),
             None => imgui::color(255, 255, 255, 255),
         };
-        let text = if line.system.is_some() {
-            line.text.clone()
-        } else {
-            format!("{}: {}", line.player_name, line.text)
-        };
+        let text = format!("{}: {}", line.player_name, line.text);
         draw_backdrop_text(draw, font, font_size, imgui::vec2(margin, y), tint, &text);
         y += line_height;
     }
