@@ -28,7 +28,8 @@ pub use client::{Client, OriginTransform, PetRender, Status, SystemMessageKind};
 pub use config::Config;
 pub use events::{
     Event, EventQueue, KIND_COLLECTIBLE_NEARBY, KIND_CONNECTED, KIND_DISCONNECTED, KIND_INSPECT,
-    KIND_LIST_OBJECTS, KIND_NOTE, KIND_PLAYER_JOIN, KIND_PLAYER_UPDATE, KIND_SEARCH_OBJECTS,
+    KIND_LIST_CHILDREN, KIND_LIST_OBJECTS, KIND_NOTE, KIND_PLAYER_JOIN, KIND_PLAYER_UPDATE,
+    KIND_SEARCH_OBJECTS,
 };
 pub use local::{LocalState, origin_id};
 
@@ -70,6 +71,38 @@ pub fn inspection_limit(id: i32) -> i32 {
     mcp::page_limit(id)
 }
 
+#[repr(C)]
+pub struct EveryoneInspectionFilter {
+    pub path_len: i32,
+    pub name_len: i32,
+    pub depth: i32,
+    pub path: [u8; PATH_CAPACITY],
+    pub name_contains: [u8; NAME_CAPACITY],
+}
+
+#[unsafe(no_mangle)]
+#[allow(clippy::not_unsafe_ptr_arg_deref)]
+pub extern "C" fn everyone_library_inspection_filter(
+    id: i32,
+    out: *mut EveryoneInspectionFilter,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if out.is_null() {
+            return 0;
+        }
+        let Some((path, name_contains, depth)) = mcp::inspection_filter(id) else {
+            return 0;
+        };
+        let mut result: EveryoneInspectionFilter = unsafe { std::mem::zeroed() };
+        result.path_len = copy_string(&path, result.path.as_mut_slice());
+        result.name_len = copy_string(&name_contains, result.name_contains.as_mut_slice());
+        result.depth = depth;
+        unsafe { std::ptr::write(out, result) };
+        1
+    }))
+    .unwrap_or(0)
+}
+
 // Re-exported so engine bindings can build the local-state types without
 // depending on `everyone-protocol` directly.
 pub use everyone_protocol::message_types::{
@@ -82,6 +115,7 @@ use everyone_protocol::message_types::{Bool3, Quaternion, Vector3};
 pub const VERSION: &str = env!("EVERYONE_VERSION");
 
 const NAME_CAPACITY: usize = 128;
+const PATH_CAPACITY: usize = 512;
 const CLIENT_ERROR: i32 = 0i32.wrapping_sub(1);
 
 pub const MAX_PETS: usize = everyone_protocol::MAX_PETS;

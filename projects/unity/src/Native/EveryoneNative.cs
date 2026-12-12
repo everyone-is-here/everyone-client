@@ -15,6 +15,7 @@ namespace EveryoneClient.Native
         public const int KindInspect = 9;
         public const int KindSearchObjects = 10;
         public const int KindListObjects = 11;
+        public const int KindListChildren = 12;
 
         public const int SearchLocalPlayer = 0;
         public const int SearchMainCamera = 1;
@@ -114,6 +115,19 @@ namespace EveryoneClient.Native
             public string ShaderNameText => Encoding.UTF8.GetString(ShaderName, 0, ShaderNameLength);
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct InspectionFilterNative
+        {
+            public int PathLength;
+            public int NameLength;
+            public int Depth;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 512)] public byte[] Path;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)] public byte[] Name;
+
+            public string PathText => Encoding.UTF8.GetString(Path, 0, PathLength);
+            public string NameText => Encoding.UTF8.GetString(Name, 0, NameLength);
+        }
+
         private delegate int InitDelegate(IntPtr raiPalHost, IntPtr logPath);
         private delegate void ShutdownDelegate();
         private delegate void SubmitSceneDumpDelegate(IntPtr text, int copied);
@@ -122,6 +136,7 @@ namespace EveryoneClient.Native
         private delegate int InspectionQueryCountDelegate(int id, int include);
         private delegate int InspectionQueryDelegate(int id, int include, int index, IntPtr outQuery);
         private delegate int InspectionPageDelegate(int id);
+        private delegate int InspectionFilterDelegate(int id, IntPtr outFilter);
         private delegate void SubmitInspectionResultDelegate(int id, IntPtr json);
         private delegate int RenderingSettingsDelegate(IntPtr outSettings);
         private delegate float UnitsPerMeterDelegate();
@@ -169,6 +184,7 @@ namespace EveryoneClient.Native
         private static InspectionQueryDelegate _inspectionQuery;
         private static InspectionPageDelegate _inspectionOffset;
         private static InspectionPageDelegate _inspectionLimit;
+        private static InspectionFilterDelegate _inspectionFilter;
         private static SubmitInspectionResultDelegate _submitInspectionResult;
         private static RenderingSettingsDelegate _renderingSettings;
         private static UnitsPerMeterDelegate _unitsPerMeter;
@@ -213,6 +229,7 @@ namespace EveryoneClient.Native
             _inspectionQuery = GetExport<InspectionQueryDelegate>("everyone_library_inspection_query");
             _inspectionOffset = GetExport<InspectionPageDelegate>("everyone_library_inspection_offset");
             _inspectionLimit = GetExport<InspectionPageDelegate>("everyone_library_inspection_limit");
+            _inspectionFilter = GetExport<InspectionFilterDelegate>("everyone_library_inspection_filter");
             _submitInspectionResult = GetExport<SubmitInspectionResultDelegate>("everyone_library_submit_inspection_result");
             _renderingSettings = GetExport<RenderingSettingsDelegate>("everyone_library_rendering_settings");
             _unitsPerMeter = GetExport<UnitsPerMeterDelegate>("everyone_library_units_per_meter");
@@ -565,6 +582,34 @@ namespace EveryoneClient.Native
         public static int GetInspectionLimit(int id)
         {
             return _inspectionLimit?.Invoke(id) ?? 0;
+        }
+
+        public static InspectionFilterNative GetInspectionFilter(int id)
+        {
+            var empty = new InspectionFilterNative
+            {
+                Path = new byte[512],
+                Name = new byte[128]
+            };
+            if (_inspectionFilter == null)
+            {
+                return empty;
+            }
+
+            int size = Marshal.SizeOf(typeof(InspectionFilterNative));
+            IntPtr buffer = Marshal.AllocHGlobal(size);
+            try
+            {
+                if (_inspectionFilter(id, buffer) != 1)
+                {
+                    return empty;
+                }
+                return (InspectionFilterNative)Marshal.PtrToStructure(buffer, typeof(InspectionFilterNative));
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buffer);
+            }
         }
 
         public static void SubmitInspectionResult(int id, string json)

@@ -15,6 +15,8 @@ namespace EveryoneClient.Helpers;
 public static class Inspector
 {
     private const int MaxSearchMatches = 200;
+    private const int MaxRootNames = 40;
+    private const int MaxDontDestroyRoots = 100;
     private const string DontDestroySceneName = "DontDestroyOnLoad";
 
     private static readonly List<Scene> LoadedScenes = new();
@@ -61,12 +63,16 @@ public static class Inspector
         builder.Append(']');
 
         builder.Append(",\"dont_destroy_on_load\":[");
-        for (var index = 0; index < DontDestroyRoots.Count; index++)
+        var shownRoots = Math.Min(DontDestroyRoots.Count, MaxDontDestroyRoots);
+        for (var index = 0; index < shownRoots; index++)
         {
             if (index > 0) builder.Append(',');
-            builder.Append(Describe(DontDestroyRoots[index], null, string.Empty, false, false, null));
+            AppendRootSummary(builder, DontDestroyRoots[index]);
         }
         builder.Append(']');
+        builder.Append(",\"dont_destroy_on_load_count\":").Append(DontDestroyRoots.Count);
+        builder.Append(",\"dont_destroy_on_load_truncated\":")
+            .Append(DontDestroyRoots.Count > shownRoots ? "true" : "false");
 
         builder.Append(",\"player_source\":\"").Append(Escape(playerSource)).Append('"');
         builder.Append(",\"player\":");
@@ -153,7 +159,10 @@ public static class Inspector
         matchLimit = Math.Max(1, Math.Min(matchLimit, 500));
         var seen = new HashSet<int>();
         var results = new List<string>();
-        var truncated = false;
+        var total = 0;
+        var childPathRequested = false;
+        var childPathResolvedCount = 0;
+        var childPathMissingCount = 0;
 
         foreach (var query in include)
         {
@@ -167,6 +176,7 @@ public static class Inspector
                 var childPathMissing = !childPath.IsNullOrWhiteSpace();
                 if (!childPath.IsNullOrWhiteSpace())
                 {
+                    childPathRequested = true;
                     var child = gameObject.transform.Find(childPath);
                     if (child != null)
                     {
@@ -177,17 +187,21 @@ public static class Inspector
                 }
 
                 if (!seen.Add(resolved.GetInstanceID())) continue;
-                if (results.Count >= matchLimit)
+                total++;
+                if (childPathRequested)
                 {
-                    truncated = true;
-                    break;
+                    if (childPathResolved) childPathResolvedCount++;
+                    else if (childPathMissing) childPathMissingCount++;
                 }
 
-                results.Add(Describe(resolved, gameObject, childPath, childPathResolved, childPathMissing, query));
+                if (results.Count < matchLimit)
+                {
+                    results.Add(Describe(resolved, gameObject, childPath, childPathResolved, childPathMissing, query));
+                }
             }
-            if (truncated) break;
         }
 
+        var truncated = total > results.Count;
         var builder = new StringBuilder();
         builder.Append("{\"engine\":\"unity\",\"matches\":[");
         for (var index = 0; index < results.Count; index++)
@@ -196,11 +210,24 @@ public static class Inspector
             builder.Append(results[index]);
         }
         builder.Append(']');
+        builder.Append(",\"total\":").Append(total);
         builder.Append(",\"truncated\":").Append(truncated ? "true" : "false");
+        if (childPathRequested)
+        {
+            builder.Append(",\"child_path_resolved_count\":").Append(childPathResolvedCount);
+            builder.Append(",\"child_path_missing_count\":").Append(childPathMissingCount);
+        }
         builder.Append(",\"limitations\":[");
         builder.Append("\"Search scans every loaded scene, DontDestroyOnLoad, and inactive objects.\"");
-        builder.Append(",\"ChildPath is resolved with Transform.Find and falls back to the matched object when missing.\"");
-        builder.Append("]}");
+        builder.Append(",\"ChildPath is resolved with Transform.Find. A miss falls back to the matched parent; each match reports child_path_resolved and child_path_missing.\"");
+        builder.Append(']');
+        if (childPathMissingCount > 0)
+        {
+            builder.Append(",\"warnings\":[\"ChildPath missed for ")
+                .Append(childPathMissingCount)
+                .Append(" match(es); those results are the parent object, not the requested child. Fix the ChildPath before using the query.\"]");
+        }
+        builder.Append('}');
         return builder.ToString();
     }
 
@@ -240,6 +267,148 @@ public static class Inspector
         }
         builder.Append("]}");
         return builder.ToString();
+    }
+
+    public static string ListChildren(int id)
+    {
+        try
+        {
+            return ListChildrenCore(id);
+        }
+        catch (Exception exception)
+        {
+            return Error(exception);
+        }
+    }
+
+    private static string ListChildrenCore(int id)
+    {
+        var filter = EveryoneNative.GetInspectionFilter(id);
+        var requestedPath = NormalizePath(filter.PathText);
+        var nameContains = filter.NameText ?? string.Empty;
+        var depth = filter.Depth;
+        var offset = Math.Max(0, EveryoneNative.GetInspectionOffset(id));
+        var limit = EveryoneNative.GetInspectionLimit(id);
+        if (limit <= 0) limit = 200;
+
+        var objects = AllObjects();
+        var parent = FindParent(objects, requestedPath, out var matchKind, out var ambiguous);
+
+        var builder = new StringBuilder();
+        builder.Append("{\"engine\":\"unity\"");
+        builder.Append(",\"requested_path\":\"").Append(Escape(requestedPath)).Append('"');
+        builder.Append(",\"name_contains\":\"").Append(Escape(nameContains)).Append('"');
+        builder.Append(",\"depth\":").Append(depth);
+        if (parent == null)
+        {
+            builder.Append(",\"parent_found\":false");
+            builder.Append(",\"error\":\"Parent path not found or ambiguous. Use a path exactly as returned by inspect or search_objects, or a unique trailing path.\"");
+            builder.Append(",\"ambiguous_paths\":[");
+            for (var index = 0; index < ambiguous.Count; index++)
+            {
+                if (index > 0) builder.Append(',');
+                builder.Append('"').Append(Escape(ambiguous[index])).Append('"');
+            }
+            builder.Append("]}");
+            return builder.ToString();
+        }
+
+        var parentPath = PathFor(parent.transform);
+        var children = new List<GameObject>();
+        CollectChildren(parent.transform, depth <= 0 ? int.MaxValue : depth, nameContains, children);
+        var total = children.Count;
+        var end = Math.Min(total, offset + limit);
+
+        builder.Append(",\"parent_found\":true");
+        builder.Append(",\"parent_path\":\"").Append(Escape(parentPath)).Append('"');
+        builder.Append(",\"match\":\"").Append(matchKind).Append('"');
+        builder.Append(",\"offset\":").Append(offset);
+        builder.Append(",\"limit\":").Append(limit);
+        builder.Append(",\"total\":").Append(total);
+        builder.Append(",\"next_offset\":");
+        if (end < total) builder.Append(end);
+        else builder.Append("null");
+        builder.Append(",\"children\":[");
+        for (var index = offset; index < end; index++)
+        {
+            if (index > offset) builder.Append(',');
+            builder.Append(Describe(children[index], null, string.Empty, false, false, null, parentPath));
+        }
+        builder.Append("]}");
+        return builder.ToString();
+    }
+
+    private static GameObject FindParent(List<GameObject> objects, string requestedPath, out string matchKind, out List<string> ambiguous)
+    {
+        matchKind = "exact";
+        ambiguous = new List<string>();
+        if (string.IsNullOrEmpty(requestedPath)) return null;
+
+        foreach (var gameObject in objects)
+        {
+            if (string.Equals(PathFor(gameObject.transform), requestedPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return gameObject;
+            }
+        }
+
+        var suffix = "/" + requestedPath;
+        var suffixMatches = new List<GameObject>();
+        foreach (var gameObject in objects)
+        {
+            var path = PathFor(gameObject.transform);
+            if (path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(gameObject.name, requestedPath, StringComparison.OrdinalIgnoreCase))
+            {
+                suffixMatches.Add(gameObject);
+            }
+        }
+
+        if (suffixMatches.Count == 1)
+        {
+            matchKind = "suffix";
+            return suffixMatches[0];
+        }
+
+        foreach (var gameObject in suffixMatches)
+        {
+            ambiguous.Add(PathFor(gameObject.transform));
+        }
+        return null;
+    }
+
+    private static void CollectChildren(Transform parent, int remainingDepth, string nameContains, List<GameObject> result)
+    {
+        for (var index = 0; index < parent.childCount; index++)
+        {
+            var child = parent.GetChild(index);
+            if (child == null) continue;
+            var childObject = child.gameObject;
+            if (nameContains.IsNullOrWhiteSpace() ||
+                childObject.name.IndexOf(nameContains, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                result.Add(childObject);
+            }
+            if (remainingDepth > 1)
+            {
+                CollectChildren(child, remainingDepth - 1, nameContains, result);
+            }
+        }
+    }
+
+    private static string NormalizePath(string path)
+    {
+        if (string.IsNullOrEmpty(path)) return string.Empty;
+        return path.Trim().Trim('/').Replace('\\', '/');
+    }
+
+    private static string RelativePath(string parentPath, Transform transform)
+    {
+        var fullPath = PathFor(transform);
+        var prefix = parentPath + "/";
+        return fullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            ? fullPath.Substring(prefix.Length)
+            : transform.gameObject.name;
     }
 
     public static string DumpSceneText()
@@ -337,6 +506,17 @@ public static class Inspector
     {
         if (query == null) return false;
 
+        if (query.Component == GameSettings.MainCameraQuery)
+        {
+            return EveryoneClientBehaviour.MainCamera != null &&
+                   EveryoneClientBehaviour.MainCamera.gameObject == gameObject;
+        }
+
+        if (query.Component == GameSettings.PlayerQuery)
+        {
+            return SafeTag(gameObject).Equals("Player", StringComparison.OrdinalIgnoreCase);
+        }
+
         if (!query.Component.IsNullOrWhiteSpace() && !ComponentMatches(gameObject, query.Component)) return false;
         if (!query.Tag.IsNullOrWhiteSpace() && !SafeTag(gameObject).Equals(query.Tag, StringComparison.OrdinalIgnoreCase)) return false;
         if (!query.ObjectName.IsNullOrWhiteSpace() &&
@@ -385,18 +565,39 @@ public static class Inspector
     private static void AppendSceneSummary(StringBuilder builder, Scene scene)
     {
         var roots = scene.GetRootGameObjects();
+        var shown = Math.Min(roots.Length, MaxRootNames);
         builder.Append("{\"name\":\"").Append(Escape(scene.name)).Append('"');
         builder.Append(",\"path\":\"").Append(Escape(scene.path)).Append('"');
         builder.Append(",\"build_index\":").Append(scene.buildIndex);
         builder.Append(",\"is_loaded\":").Append(scene.isLoaded ? "true" : "false");
         builder.Append(",\"root_count\":").Append(roots.Length);
         builder.Append(",\"root_names\":[");
-        for (var index = 0; index < roots.Length; index++)
+        for (var index = 0; index < shown; index++)
         {
             if (index > 0) builder.Append(',');
             builder.Append('"').Append(Escape(roots[index].name)).Append('"');
         }
-        builder.Append("]}");
+        builder.Append("],\"root_names_shown\":").Append(shown);
+        builder.Append(",\"root_names_truncated\":").Append(roots.Length > shown ? "true" : "false");
+        builder.Append('}');
+    }
+
+    private static void AppendRootSummary(StringBuilder builder, GameObject gameObject)
+    {
+        builder.Append("{\"name\":\"").Append(Escape(gameObject.name)).Append('"');
+        builder.Append(",\"path\":\"").Append(Escape(PathFor(gameObject.transform))).Append('"');
+        builder.Append(",\"active_in_hierarchy\":").Append(gameObject.activeInHierarchy ? "true" : "false");
+        builder.Append(",\"child_count\":").Append(gameObject.transform.childCount);
+        var componentCount = 0;
+        try
+        {
+            componentCount = gameObject.GetComponents<Component>().Length;
+        }
+        catch (Exception)
+        {
+        }
+        builder.Append(",\"component_count\":").Append(componentCount);
+        builder.Append('}');
     }
 
     private static void AppendObjectOrNull(StringBuilder builder, GameObject gameObject, GameSettings.SearchQuery query)
@@ -415,11 +616,16 @@ public static class Inspector
         string childPath,
         bool childPathResolved,
         bool childPathMissing,
-        GameSettings.SearchQuery query)
+        GameSettings.SearchQuery query,
+        string relativeTo = null)
     {
         var builder = new StringBuilder();
         builder.Append("{\"name\":\"").Append(Escape(gameObject.name)).Append('"');
         builder.Append(",\"path\":\"").Append(Escape(PathFor(gameObject.transform))).Append('"');
+        if (!string.IsNullOrEmpty(relativeTo))
+        {
+            builder.Append(",\"child_path\":\"").Append(Escape(RelativePath(relativeTo, gameObject.transform))).Append('"');
+        }
         builder.Append(",\"scene\":\"").Append(Escape(gameObject.scene.name)).Append('"');
         builder.Append(",\"tag\":\"").Append(Escape(SafeTag(gameObject))).Append('"');
         builder.Append(",\"layer\":").Append(gameObject.layer);

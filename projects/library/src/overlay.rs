@@ -476,10 +476,7 @@ unsafe extern "C" fn on_keyboard_capture_failed(user: *mut c_void) {
 }
 
 unsafe extern "C" fn on_mcp_enabled(enabled: c_int, _user: *mut c_void) {
-    let Some(client) = CLIENT.get().cloned() else {
-        return;
-    };
-    crate::mcp::set_enabled(&client, enabled != 0);
+    crate::mcp::set_enabled(enabled != 0);
 }
 
 unsafe extern "C" fn on_spawn_player(_user: *mut c_void) {

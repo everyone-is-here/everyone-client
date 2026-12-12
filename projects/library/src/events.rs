@@ -14,6 +14,7 @@ pub const KIND_SETTINGS_RELOADED: i32 = 8;
 pub const KIND_INSPECT: i32 = 9;
 pub const KIND_SEARCH_OBJECTS: i32 = 10;
 pub const KIND_LIST_OBJECTS: i32 = 11;
+pub const KIND_LIST_CHILDREN: i32 = 12;
 
 #[derive(Clone, Debug, Default)]
 pub struct Event {
