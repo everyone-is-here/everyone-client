@@ -27,14 +27,14 @@ fn main() {
         .with_config(config)
         .generate()
         .expect("failed to generate C header")
-        .write_to_file(library.join("include/everyone_library.h"));
+        .write_to_file(library.join("generated/everyone_library.h"));
 
-    let header_text = std::fs::read_to_string(library.join("include/everyone_library.h"))
+    let header_text = std::fs::read_to_string(library.join("generated/everyone_library.h"))
         .expect("failed to read generated header");
     write_function_bindings(
         &header_text,
         &root.join("unity/src/Native/GeneratedDelegates.cs"),
-        &library.join("include/everyone_library_functions.h"),
+        &library.join("generated/everyone_library_functions.h"),
     );
 
     csbindgen::Builder::default()
@@ -57,7 +57,7 @@ fn main() {
         .layout_tests(false)
         .generate()
         .expect("failed to generate ImGui bindings")
-        .write_to_file(library.join("src/overlay/imgui_bindings.rs"))
+        .write_to_file(library.join("src/overlay/generated/imgui_bindings.rs"))
         .expect("failed to write ImGui bindings");
 
     let bridge = overlay.join("bridge/everyone_overlay.h");
@@ -67,7 +67,7 @@ fn main() {
         .layout_tests(false)
         .generate()
         .expect("failed to generate overlay bindings")
-        .write_to_file(library.join("src/overlay/bridge_bindings.rs"))
+        .write_to_file(library.join("src/overlay/generated/bridge_bindings.rs"))
         .expect("failed to write overlay bindings");
 }
 

@@ -247,20 +247,21 @@ impl Client {
         log::info!("Spawned debug player {name}");
     }
 
-    pub fn debug_start_record(&self) {
+    pub fn debug_start_record(&self) -> bool {
         if !self.local.has_transform() {
-            return;
+            return false;
         }
         let sample = local_sample(self);
         let mut debug = lock(&self.debug);
         if debug.recording() {
-            return;
+            return false;
         }
         let player = debug.new_player(true, sample);
         let (id, name) = (player.id, player.name.clone());
         debug.players.push(player);
         spawn(self, &name, id, sample);
         log::info!("Started recording {name}");
+        true
     }
 
     pub fn debug_stop_record(&self) {

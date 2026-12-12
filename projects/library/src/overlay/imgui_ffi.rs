@@ -1,3 +1,3 @@
 #![allow(warnings)]
 
-include!("imgui_bindings.rs");
+include!("generated/imgui_bindings.rs");

@@ -59,7 +59,6 @@ pub struct Actions {
     pub dump_scene: bool,
     pub spawn_player: bool,
     pub start_recording: bool,
-    pub stop_recording: bool,
     pub render_local: Option<bool>,
     pub config_edit: Option<ConfigValues>,
     pub global: Option<GlobalSettings>,
@@ -83,7 +82,6 @@ struct Shortcuts {
     discord: char,
     spawn_player: char,
     start_recording: char,
-    stop_recording: char,
     render_local_player: char,
     dump_scene: char,
 }
@@ -105,7 +103,6 @@ const SHORTCUTS: Shortcuts = Shortcuts {
     discord: 'D',
     spawn_player: 'P',
     start_recording: 'R',
-    stop_recording: 'T',
     render_local_player: 'L',
     dump_scene: 'D',
 };
@@ -882,7 +879,7 @@ fn draw_tools_tab(actions: &mut Actions, recording: bool, render_local: bool) {
 
     shortcut_prompt(SHORTCUTS.start_recording);
     imgui::begin_disabled(recording);
-    if imgui::button("Create Debug Player Recording")
+    if imgui::button("Start Debug Player Recording")
         || (!recording && imgui::is_key_pressed(imgui::key(SHORTCUTS.start_recording)))
     {
         actions.start_recording = true;
@@ -890,14 +887,7 @@ fn draw_tools_tab(actions: &mut Actions, recording: bool, render_local: bool) {
     imgui::end_disabled();
 
     imgui::same_line();
-    shortcut_prompt(SHORTCUTS.stop_recording);
-    imgui::begin_disabled(!recording);
-    if imgui::button("Stop Recording")
-        || (recording && imgui::is_key_pressed(imgui::key(SHORTCUTS.stop_recording)))
-    {
-        actions.stop_recording = true;
-    }
-    imgui::end_disabled();
+    imgui::text_disabled("Recording will stop next time you open the mod UI");
 
     let mut render_local = render_local;
     if checkbox_shortcut(

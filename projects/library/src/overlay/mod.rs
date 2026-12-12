@@ -99,6 +99,12 @@ pub fn start(client: Arc<Client>) -> bool {
     unsafe { bridge_ffi::everyone_overlay_native_start(log_path) == 0 }
 }
 
+fn stop_recording_if_any() {
+    if let Some(client) = CLIENT.get() {
+        client.debug_stop_record();
+    }
+}
+
 fn set_open(open: bool) {
     let mut state = state();
     state.open = open;
@@ -107,6 +113,10 @@ fn set_open(open: bool) {
         state.open_chat_tab = true;
     }
     unsafe { bridge_ffi::everyone_overlay_native_set_input_capture(c_int::from(open)) };
+    drop(state);
+    if open {
+        stop_recording_if_any();
+    }
 }
 
 fn toggle() {
@@ -166,11 +176,13 @@ pub extern "C" fn everyone_overlay_draw() {
     world::draw(&client, &frame, startup_message.as_deref());
     ui::draw(&client, &mut state, &mut actions);
 
+    let mut overlay_opened = false;
     if actions.toggle {
         state.open = !state.open;
         if state.open {
             state.focus = true;
             state.open_chat_tab = true;
+            overlay_opened = true;
         }
     }
     if actions.close {
@@ -189,6 +201,9 @@ pub extern "C" fn everyone_overlay_draw() {
     let open = state.open;
     drop(state);
 
+    if overlay_opened {
+        stop_recording_if_any();
+    }
     if actions.toggle || actions.close {
         unsafe { bridge_ffi::everyone_overlay_native_set_input_capture(c_int::from(open)) };
     }
@@ -291,10 +306,9 @@ fn apply_actions(client: &Arc<Client>, actions: ui::Actions) {
         client.debug_spawn_player();
     }
     if actions.start_recording {
-        client.debug_start_record();
-    }
-    if actions.stop_recording {
-        client.debug_stop_record();
+        if client.debug_start_record() {
+            set_open(false);
+        }
     }
     if let Some(enabled) = actions.render_local {
         client.set_render_local_player(enabled);

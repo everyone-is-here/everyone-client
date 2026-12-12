@@ -1,3 +1,3 @@
 #![allow(warnings)]
 
-include!("bridge_bindings.rs");
+include!("generated/bridge_bindings.rs");

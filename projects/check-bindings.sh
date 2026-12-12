@@ -7,10 +7,10 @@ cd "$ROOT_DIR"
 cargo run --quiet --manifest-path projects/ffi-gen/Cargo.toml
 
 paths=(
-    projects/library/include/everyone_library.h
-    projects/library/include/everyone_library_functions.h
-    projects/library/src/overlay/bridge_bindings.rs
-    projects/library/src/overlay/imgui_bindings.rs
+    projects/library/generated/everyone_library.h
+    projects/library/generated/everyone_library_functions.h
+    projects/library/src/overlay/generated/bridge_bindings.rs
+    projects/library/src/overlay/generated/imgui_bindings.rs
     projects/unity/src/Native/GeneratedDelegates.cs
     projects/unity/src/Native/GeneratedNative.cs
 )
