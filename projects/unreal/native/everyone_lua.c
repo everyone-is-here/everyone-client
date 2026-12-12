@@ -6,47 +6,27 @@
 #include "lua.h"
 #include "lauxlib.h"
 
-#include "everyone_library.h"
+#include "everyone_library_functions.h"
 
-typedef int32_t (*InitFn)(const char *, const char *);
-typedef void (*ShutdownFn)(void);
-typedef void (*SetEngineSpaceFn)(float, float, float, float, float, float,
-                                 float, float, float, float);
-typedef void (*SetPlayerPoseFn)(float, float, float, float, float, float,
-                                float);
-typedef void (*SetLocalSceneFn)(int32_t, int32_t, int32_t, int32_t, int32_t);
-typedef void (*SetCameraFn)(float, float, float, float, float, float, float,
-                            float, float, float);
-typedef void (*SetCameraModeFn)(int32_t);
-typedef void (*SetOverlayRenderingFn)(int32_t);
-typedef int32_t (*OriginIdFn)(const char *);
-typedef void (*SetOriginTransformFn)(int32_t, float, float, float, float, float,
-                                     float, float);
-typedef void (*ClearOriginsFn)(void);
-typedef int32_t (*ObjectSearchCountFn)(int32_t, int32_t);
-typedef int32_t (*ObjectSearchQueryFn)(int32_t, int32_t, int32_t, void *);
-typedef int32_t (*PollEventFn)(void *);
-typedef void (*SubmitSceneDumpFn)(const char *, const char *);
-typedef int32_t (*AbiVersionFn)(void);
 
 
 static HMODULE g_library;
-static InitFn g_init;
-static ShutdownFn g_shutdown;
-static SetEngineSpaceFn g_set_engine_space;
-static SetPlayerPoseFn g_set_player_pose;
-static SetLocalSceneFn g_set_local_scene;
-static SetCameraFn g_set_camera;
-static SetCameraModeFn g_set_camera_mode;
-static SetOverlayRenderingFn g_set_overlay_rendering;
-static OriginIdFn g_origin_id;
-static SetOriginTransformFn g_set_origin_transform;
-static ClearOriginsFn g_clear_origins;
-static ObjectSearchCountFn g_object_search_count;
-static ObjectSearchQueryFn g_object_search_query;
-static PollEventFn g_poll_event;
-static SubmitSceneDumpFn g_submit_scene_dump;
-static AbiVersionFn g_abi_version;
+static everyone_library_init_fn g_init;
+static everyone_library_shutdown_fn g_shutdown;
+static everyone_library_set_engine_space_fn g_set_engine_space;
+static everyone_library_set_player_pose_fn g_set_player_pose;
+static everyone_library_set_local_scene_fn g_set_local_scene;
+static everyone_library_set_camera_fn g_set_camera;
+static everyone_library_set_camera_mode_fn g_set_camera_mode;
+static everyone_library_set_overlay_rendering_fn g_set_overlay_rendering;
+static everyone_library_origin_id_fn g_origin_id;
+static everyone_library_set_origin_transform_fn g_set_origin_transform;
+static everyone_library_clear_origins_fn g_clear_origins;
+static everyone_library_object_search_count_fn g_object_search_count;
+static everyone_library_object_search_query_fn g_object_search_query;
+static everyone_library_poll_event_fn g_poll_event;
+static everyone_library_submit_scene_dump_fn g_submit_scene_dump;
+static everyone_library_abi_version_fn g_abi_version;
 
 static void raise_last_error(lua_State *L, const char *operation) {
   luaL_error(L, "%s failed (Windows error %lu)", operation,
@@ -122,7 +102,7 @@ static int l_ping(lua_State *L) {
     resolve(L, kRequiredExports[index]);
   }
   if (g_abi_version == NULL) {
-    g_abi_version = (AbiVersionFn)(void *)resolve(L, "everyone_library_abi_version");
+    g_abi_version = (everyone_library_abi_version_fn)(void *)resolve(L, "everyone_library_abi_version");
   }
   const int32_t abi_version = g_abi_version();
   if (abi_version != ABI_VERSION) {
@@ -143,7 +123,7 @@ static int l_start(lua_State *L) {
   const char *log_path = luaL_optstring(L, 2, NULL);
 
   if (g_init == NULL) {
-    g_init = (InitFn)(void *)resolve(L, "everyone_library_init");
+    g_init = (everyone_library_init_fn)(void *)resolve(L, "everyone_library_init");
   }
 
   const int32_t result = g_init(host, log_path);
@@ -157,7 +137,7 @@ static int l_start(lua_State *L) {
 
 static int l_shutdown(lua_State *L) {
   if (g_shutdown == NULL) {
-    g_shutdown = (ShutdownFn)(void *)resolve(L, "everyone_library_shutdown");
+    g_shutdown = (everyone_library_shutdown_fn)(void *)resolve(L, "everyone_library_shutdown");
   }
   g_shutdown();
   return 0;
@@ -166,7 +146,7 @@ static int l_shutdown(lua_State *L) {
 static int l_set_engine_space(lua_State *L) {
   if (g_set_engine_space == NULL) {
     g_set_engine_space =
-        (SetEngineSpaceFn)(void *)resolve(L, "everyone_library_set_engine_space");
+        (everyone_library_set_engine_space_fn)(void *)resolve(L, "everyone_library_set_engine_space");
   }
   g_set_engine_space(
       (float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2),
@@ -180,7 +160,7 @@ static int l_set_engine_space(lua_State *L) {
 static int l_set_player_pose(lua_State *L) {
   if (g_set_player_pose == NULL) {
     g_set_player_pose =
-        (SetPlayerPoseFn)(void *)resolve(L, "everyone_library_set_player_pose");
+        (everyone_library_set_player_pose_fn)(void *)resolve(L, "everyone_library_set_player_pose");
   }
   g_set_player_pose(
       (float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2),
@@ -193,7 +173,7 @@ static int l_set_player_pose(lua_State *L) {
 static int l_set_local_scene(lua_State *L) {
   if (g_set_local_scene == NULL) {
     g_set_local_scene =
-        (SetLocalSceneFn)(void *)resolve(L, "everyone_library_set_local_scene");
+        (everyone_library_set_local_scene_fn)(void *)resolve(L, "everyone_library_set_local_scene");
   }
   g_set_local_scene(
       (int32_t)luaL_checkinteger(L, 1), (int32_t)luaL_checkinteger(L, 2),
@@ -205,7 +185,7 @@ static int l_set_local_scene(lua_State *L) {
 static int l_set_camera(lua_State *L) {
   if (g_set_camera == NULL) {
     g_set_camera =
-        (SetCameraFn)(void *)resolve(L, "everyone_library_set_camera");
+        (everyone_library_set_camera_fn)(void *)resolve(L, "everyone_library_set_camera");
   }
   g_set_camera(
       (float)luaL_checknumber(L, 1), (float)luaL_checknumber(L, 2),
@@ -218,7 +198,7 @@ static int l_set_camera(lua_State *L) {
 
 static int l_set_camera_mode(lua_State *L) {
   if (g_set_camera_mode == NULL) {
-    g_set_camera_mode = (SetCameraModeFn)(void *)resolve(
+    g_set_camera_mode = (everyone_library_set_camera_mode_fn)(void *)resolve(
         L, "everyone_library_set_camera_mode");
   }
   g_set_camera_mode((int32_t)luaL_checkinteger(L, 1));
@@ -227,7 +207,7 @@ static int l_set_camera_mode(lua_State *L) {
 
 static int l_origin_id(lua_State *L) {
   if (g_origin_id == NULL) {
-    g_origin_id = (OriginIdFn)(void *)resolve(L, "everyone_library_origin_id");
+    g_origin_id = (everyone_library_origin_id_fn)(void *)resolve(L, "everyone_library_origin_id");
   }
   lua_pushinteger(L, (lua_Integer)g_origin_id(luaL_checkstring(L, 1)));
   return 1;
@@ -235,7 +215,7 @@ static int l_origin_id(lua_State *L) {
 
 static int l_set_origin_transform(lua_State *L) {
   if (g_set_origin_transform == NULL) {
-    g_set_origin_transform = (SetOriginTransformFn)(void *)resolve(
+    g_set_origin_transform = (everyone_library_set_origin_transform_fn)(void *)resolve(
         L, "everyone_library_set_origin_transform");
   }
   g_set_origin_transform(
@@ -249,7 +229,7 @@ static int l_set_origin_transform(lua_State *L) {
 static int l_clear_origins(lua_State *L) {
   if (g_clear_origins == NULL) {
     g_clear_origins =
-        (ClearOriginsFn)(void *)resolve(L, "everyone_library_clear_origins");
+        (everyone_library_clear_origins_fn)(void *)resolve(L, "everyone_library_clear_origins");
   }
   g_clear_origins();
   return 0;
@@ -257,7 +237,7 @@ static int l_clear_origins(lua_State *L) {
 
 static int l_object_search_count(lua_State *L) {
   if (g_object_search_count == NULL) {
-    g_object_search_count = (ObjectSearchCountFn)(void *)resolve(
+    g_object_search_count = (everyone_library_object_search_count_fn)(void *)resolve(
         L, "everyone_library_object_search_count");
   }
   lua_pushinteger(L, (lua_Integer)g_object_search_count(
@@ -268,7 +248,7 @@ static int l_object_search_count(lua_State *L) {
 
 static int l_object_search_query(lua_State *L) {
   if (g_object_search_query == NULL) {
-    g_object_search_query = (ObjectSearchQueryFn)(void *)resolve(
+    g_object_search_query = (everyone_library_object_search_query_fn)(void *)resolve(
         L, "everyone_library_object_search_query");
   }
   EveryoneSearchQuery query;
@@ -294,7 +274,7 @@ static int l_object_search_query(lua_State *L) {
 
 static int l_set_overlay_rendering(lua_State *L) {
   if (g_set_overlay_rendering == NULL) {
-    g_set_overlay_rendering = (SetOverlayRenderingFn)(void *)resolve(
+    g_set_overlay_rendering = (everyone_library_set_overlay_rendering_fn)(void *)resolve(
         L, "everyone_library_set_overlay_rendering");
   }
   g_set_overlay_rendering(lua_toboolean(L, 1) ? 1 : 0);
@@ -304,7 +284,7 @@ static int l_set_overlay_rendering(lua_State *L) {
 static int l_poll_event(lua_State *L) {
   if (g_poll_event == NULL) {
     g_poll_event =
-        (PollEventFn)(void *)resolve(L, "everyone_library_poll_event");
+        (everyone_library_poll_event_fn)(void *)resolve(L, "everyone_library_poll_event");
   }
   EveryoneClientEvent event;
   memset(&event, 0, sizeof(event));
@@ -320,7 +300,7 @@ static int l_submit_scene_dump(lua_State *L) {
   const char *scene_name = luaL_checkstring(L, 1);
   const char *text = luaL_checkstring(L, 2);
   if (g_submit_scene_dump == NULL) {
-    g_submit_scene_dump = (SubmitSceneDumpFn)(void *)resolve(
+    g_submit_scene_dump = (everyone_library_submit_scene_dump_fn)(void *)resolve(
         L, "everyone_library_submit_scene_dump");
   }
   g_submit_scene_dump(scene_name, text);

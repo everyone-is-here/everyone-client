@@ -82,40 +82,6 @@ namespace EveryoneClient.Native
         }
 
 
-        private delegate int AbiVersionDelegate();
-        private delegate int InitDelegate(IntPtr raiPalHost, IntPtr logPath);
-        private delegate void ShutdownDelegate();
-        private delegate void SubmitSceneDumpDelegate(IntPtr sceneName, IntPtr text);
-        private delegate int ObjectSearchCountDelegate(int kind, int include);
-        private delegate int ObjectSearchQueryDelegate(int kind, int include, int index, IntPtr outQuery);
-        private delegate int RenderingSettingsDelegate(IntPtr outSettings);
-        private delegate float UnitsPerMeterDelegate();
-        private delegate int OriginIdDelegate(IntPtr path);
-        private delegate void SetOriginTransformDelegate(
-            int id,
-            float positionX, float positionY, float positionZ,
-            float rotationX, float rotationY, float rotationZ, float rotationW);
-        private delegate void ClearOriginsDelegate();
-        private delegate void SetCameraModeDelegate(int firstPerson);
-        private delegate void SetEngineSpaceDelegate(
-            float unitsPerMeter,
-            float rightX, float rightY, float rightZ,
-            float forwardX, float forwardY, float forwardZ,
-            float upX, float upY, float upZ);
-        private delegate void SetPlayerPoseDelegate(
-            float positionX, float positionY, float positionZ,
-            float rotationX, float rotationY, float rotationZ, float rotationW);
-        private delegate void SetCameraDelegate(
-            float positionX, float positionY, float positionZ,
-            float rotationX, float rotationY, float rotationZ, float rotationW,
-            float scaleX, float scaleY, float fov);
-        private delegate void SetCameraViewportDelegate(
-            float x, float y, float width, float height, float screenWidth, float screenHeight);
-        private delegate void SetSceneDelegate(int scene, int origin, int signX, int signY, int signZ);
-        private delegate int ShapeBoxCountDelegate(int shape);
-        private delegate int ShapeBoxDelegate(int shape, int index, IntPtr outBox);
-        private delegate int PollDelegate(IntPtr outEvent);
-        private delegate int RenderFrameDelegate(IntPtr frame);
 
         private static bool _initialized;
         private static bool _loadFailed;
@@ -138,10 +104,10 @@ namespace EveryoneClient.Native
         private static SetPlayerPoseDelegate _setPlayerPose;
         private static SetCameraDelegate _setCamera;
         private static SetCameraViewportDelegate _setCameraViewport;
-        private static SetSceneDelegate _setLocalScene;
+        private static SetLocalSceneDelegate _setLocalScene;
         private static ShapeBoxCountDelegate _shapeBoxCount;
         private static ShapeBoxDelegate _shapeBox;
-        private static PollDelegate _pollEvent;
+        private static PollEventDelegate _pollEvent;
         private static RenderFrameDelegate _renderFrame;
 
         public static bool Start(string raiPalHost)
@@ -178,10 +144,10 @@ namespace EveryoneClient.Native
             _setPlayerPose = GetExport<SetPlayerPoseDelegate>("everyone_library_set_player_pose");
             _setCamera = GetExport<SetCameraDelegate>("everyone_library_set_camera");
             _setCameraViewport = GetExport<SetCameraViewportDelegate>("everyone_library_set_camera_viewport");
-            _setLocalScene = GetExport<SetSceneDelegate>("everyone_library_set_local_scene");
+            _setLocalScene = GetExport<SetLocalSceneDelegate>("everyone_library_set_local_scene");
             _shapeBoxCount = GetExport<ShapeBoxCountDelegate>("everyone_library_shape_box_count");
             _shapeBox = GetExport<ShapeBoxDelegate>("everyone_library_shape_box");
-            _pollEvent = GetExport<PollDelegate>("everyone_library_poll_event");
+            _pollEvent = GetExport<PollEventDelegate>("everyone_library_poll_event");
             _renderFrame = GetExport<RenderFrameDelegate>("everyone_library_render_frame");
 
             if (_abiVersion == null || _init == null || _pollEvent == null || _setPlayerPose == null)
