@@ -13,7 +13,7 @@ use crate::rai_pal;
 pub const MOD_ID: &str = "everyone";
 pub const FILE_NAME: &str = "global-settings.json";
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct ServerSettings {
     pub address: String,
@@ -29,7 +29,7 @@ impl Default for ServerSettings {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ListenerSource {
     #[default]
     Player,
@@ -37,14 +37,6 @@ pub enum ListenerSource {
 }
 
 impl ListenerSource {
-    pub fn from_overlay(value: i32) -> Self {
-        if value == LISTENER_CAMERA {
-            Self::Camera
-        } else {
-            Self::Player
-        }
-    }
-
     pub fn overlay_value(self) -> i32 {
         match self {
             Self::Player => LISTENER_PLAYER,
@@ -53,7 +45,7 @@ impl ListenerSource {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct VoiceSettings {
     pub enabled: bool,
@@ -75,7 +67,7 @@ impl Default for VoiceSettings {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct GlobalSettings {
     pub server: ServerSettings,

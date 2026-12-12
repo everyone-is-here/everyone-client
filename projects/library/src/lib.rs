@@ -4,8 +4,6 @@ mod client;
 mod config;
 mod debug;
 mod events;
-#[cfg(feature = "overlay")]
-mod ffi;
 mod game_id;
 mod global_settings;
 mod local;
@@ -34,10 +32,7 @@ pub use events::{
 pub use local::{LocalState, origin_id};
 
 pub fn set_camera_mode(first_person: Option<bool>) {
-    if settings::set_camera_mode(first_person) {
-        #[cfg(feature = "overlay")]
-        overlay::refresh_configs();
-    }
+    settings::set_camera_mode(first_person);
 }
 
 // Re-exported so engine bindings can build the local-state types without
@@ -47,14 +42,27 @@ pub use everyone_protocol::message_types::{
     Vector3 as ProtocolVector3,
 };
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ShapeBox {
+    pub position: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: [f32; 3],
+    pub mesh: i32,
+    pub material: i32,
+}
+
 use everyone_protocol::message_types::{Bool3, Quaternion, Vector3};
 
 pub const VERSION: &str = env!("EVERYONE_VERSION");
+pub const ABI_VERSION: i32 = 2;
 
-const NAME_CAPACITY: usize = 128;
 const CLIENT_ERROR: i32 = 0i32.wrapping_sub(1);
 
-pub const MAX_PETS: usize = everyone_protocol::MAX_PETS;
+pub const MAX_PETS: usize = 4;
+const _: () = assert!(MAX_PETS == everyone_protocol::MAX_PETS);
+pub const MAX_RENDER_PLAYERS: usize = 64;
+pub const MAX_RENDER_COLLECTIBLES: usize = 64;
 
 #[repr(C)]
 pub struct EveryoneRenderPlayer {
@@ -63,8 +71,8 @@ pub struct EveryoneRenderPlayer {
     pub scale_signs: [i32; 3],
     pub position: [f32; 3],
     pub rotation: [f32; 4],
-    pub pet_positions: [f32; 3 * MAX_PETS],
-    pub pet_rotations: [f32; 4 * MAX_PETS],
+    pub pet_positions: [f32; 12],
+    pub pet_rotations: [f32; 16],
 }
 
 #[repr(C)]
@@ -81,8 +89,8 @@ pub struct EveryoneRenderLocal {
     pub pet_count: i32,
     pub player_position: [f32; 3],
     pub player_rotation: [f32; 4],
-    pub pet_positions: [f32; 3 * MAX_PETS],
-    pub pet_rotations: [f32; 4 * MAX_PETS],
+    pub pet_positions: [f32; 12],
+    pub pet_rotations: [f32; 16],
     pub camera_position: [f32; 3],
     pub camera_forward: [f32; 3],
     pub camera_right: [f32; 3],
@@ -90,6 +98,17 @@ pub struct EveryoneRenderLocal {
     pub camera_scale_x: f32,
     pub camera_scale_y: f32,
     pub camera_fov: f32,
+}
+
+#[repr(C)]
+pub struct EveryoneRenderFrame {
+    pub local: *mut EveryoneRenderLocal,
+    pub players: *mut EveryoneRenderPlayer,
+    pub max_players: i32,
+    pub player_count: i32,
+    pub collectibles: *mut EveryoneRenderCollectible,
+    pub max_collectibles: i32,
+    pub collectible_count: i32,
 }
 
 // Fixed-size byte arrays avoid any cross-FFI allocation or ownership question.
@@ -139,6 +158,11 @@ fn c_string(ptr: *const c_char) -> Option<String> {
             .to_string_lossy()
             .into_owned(),
     )
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn everyone_library_abi_version() -> i32 {
+    ABI_VERSION
 }
 
 #[unsafe(no_mangle)]
@@ -409,10 +433,10 @@ pub struct EveryoneSearchQuery {
     pub tag_len: i32,
     pub object_name_len: i32,
     pub child_path_len: i32,
-    pub component: [u8; NAME_CAPACITY],
-    pub tag: [u8; NAME_CAPACITY],
-    pub object_name: [u8; NAME_CAPACITY],
-    pub child_path: [u8; NAME_CAPACITY],
+    pub component: [u8; 128],
+    pub tag: [u8; 128],
+    pub object_name: [u8; 128],
+    pub child_path: [u8; 128],
 }
 
 fn object_search(client: &Client, kind: i32) -> Option<settings::ObjectSearch> {
@@ -489,7 +513,7 @@ pub struct EveryoneRenderingSettings {
     pub render_queue: i32,
     pub layer: i32,
     pub sort_order: i32,
-    pub shader_name: [u8; NAME_CAPACITY],
+    pub shader_name: [u8; 128],
 }
 
 #[unsafe(no_mangle)]
@@ -530,26 +554,22 @@ pub extern "C" fn everyone_library_world_text_scale() -> i32 {
 
 #[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "C" fn everyone_library_render_frame(
-    local: *mut EveryoneRenderLocal,
-    players: *mut EveryoneRenderPlayer,
-    max_players: i32,
-    player_count: *mut i32,
-    collectibles: *mut EveryoneRenderCollectible,
-    max_collectibles: i32,
-    collectible_count: *mut i32,
-) -> i32 {
+pub extern "C" fn everyone_library_render_frame(frame: *mut EveryoneRenderFrame) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
+        if frame.is_null() {
+            return 0;
+        }
         let Some(client) = CLIENT.get() else {
             return 0;
         };
 
         client.advance_render();
-        let frame = crate::render::frame(client);
+        let render = crate::render::frame(client);
         let units = client.local.units_per_meter();
         let scale3 = |value: [f32; 3]| [value[0] * units, value[1] * units, value[2] * units];
+        let frame = unsafe { &mut *frame };
 
-        if !local.is_null() {
+        if !frame.local.is_null() {
             let mut out: EveryoneRenderLocal = unsafe { std::mem::zeroed() };
             out.has_player = i32::from(client.local.has_transform());
             let player_position = client.local.position();
@@ -561,13 +581,13 @@ pub extern "C" fn everyone_library_render_frame(
                 player_rotation.z,
                 player_rotation.w,
             ];
-            out.pet_count = frame.local_pets.len() as i32;
-            for (index, pet) in frame.local_pets.iter().take(MAX_PETS).enumerate() {
+            out.pet_count = render.local_pets.len() as i32;
+            for (index, pet) in render.local_pets.iter().take(MAX_PETS).enumerate() {
                 let pet_position = scale3(pet.position);
                 out.pet_positions[index * 3..index * 3 + 3].copy_from_slice(&pet_position);
                 out.pet_rotations[index * 4..index * 4 + 4].copy_from_slice(&pet.rotation);
             }
-            if let Some((camera, projection)) = &frame.camera {
+            if let Some((camera, projection)) = &render.camera {
                 let (forward, right, up) = crate::spatial::camera_basis(*camera);
                 out.has_camera = 1;
                 out.camera_position = scale3(camera.position);
@@ -578,15 +598,16 @@ pub extern "C" fn everyone_library_render_frame(
                 out.camera_scale_y = projection[1];
                 out.camera_fov = projection[2];
             }
-            unsafe { std::ptr::write(local, out) };
+            unsafe { std::ptr::write(frame.local, out) };
         }
 
-        if !players.is_null() && !player_count.is_null() {
-            let mut count = 0usize;
-            for player in &frame.players {
-                if count >= max_players.max(0) as usize {
-                    break;
-                }
+        frame.player_count = 0;
+        if !frame.players.is_null() {
+            for player in render
+                .players
+                .iter()
+                .take(frame.max_players.max(0) as usize)
+            {
                 let mut out: EveryoneRenderPlayer = unsafe { std::mem::zeroed() };
                 out.id = player.id;
                 out.pet_count = player.pets.len() as i32;
@@ -598,33 +619,33 @@ pub extern "C" fn everyone_library_render_frame(
                     out.pet_positions[index * 3..index * 3 + 3].copy_from_slice(&pet_position);
                     out.pet_rotations[index * 4..index * 4 + 4].copy_from_slice(&pet.rotation);
                 }
-                unsafe { std::ptr::write(players.add(count), out) };
-                count += 1;
+                unsafe { std::ptr::write(frame.players.add(frame.player_count as usize), out) };
+                frame.player_count += 1;
             }
-            unsafe { *player_count = count as i32 };
         }
 
-        if !collectible_count.is_null() {
-            unsafe { *collectible_count = 0 };
-        }
-
-        if !collectibles.is_null() && !collectible_count.is_null() {
-            let mut count = 0usize;
-            for collectible in &frame.collectibles {
-                if count >= max_collectibles.max(0) as usize {
-                    break;
-                }
+        frame.collectible_count = 0;
+        if !frame.collectibles.is_null() {
+            for collectible in render
+                .collectibles
+                .iter()
+                .take(frame.max_collectibles.max(0) as usize)
+            {
                 let mut out: EveryoneRenderCollectible = unsafe { std::mem::zeroed() };
                 out.id = collectible.id;
                 out.position = scale3(collectible.position);
                 out.origin = collectible.origin;
-                unsafe { std::ptr::write(collectibles.add(count), out) };
-                count += 1;
+                unsafe {
+                    std::ptr::write(
+                        frame.collectibles.add(frame.collectible_count as usize),
+                        out,
+                    );
+                }
+                frame.collectible_count += 1;
             }
-            unsafe { *collectible_count = count as i32 };
         }
 
-        frame.players.len() as i32
+        render.players.len() as i32
     }))
     .unwrap_or(0)
 }
@@ -694,11 +715,7 @@ pub extern "C" fn everyone_library_shape_box_count(shape: i32) -> i32 {
 
 #[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub extern "C" fn everyone_library_shape_box(
-    shape: i32,
-    index: i32,
-    out: *mut shapes::ShapeBox,
-) -> i32 {
+pub extern "C" fn everyone_library_shape_box(shape: i32, index: i32, out: *mut ShapeBox) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         if out.is_null() || index < 0 {
             return 0;

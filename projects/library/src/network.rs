@@ -31,9 +31,8 @@ const CONNECTED_TEXT: &str = "connected";
 const AUTH_FAILED_TEXT: &str = "Authentication failed. Keep Rai Pal open, and make sure you're signed in within the app. Retrying...";
 
 #[cfg(feature = "overlay")]
-fn report_status(client: &Client, text: &str, kind: SystemMessageKind, connected: bool) {
+fn report_status(client: &Client, text: &str, kind: SystemMessageKind, _connected: bool) {
     client.add_system_chat(text, kind);
-    crate::overlay::set_connected(connected);
 }
 
 #[cfg(feature = "overlay")]
@@ -64,10 +63,7 @@ pub fn spawn(client: Arc<Client>) {
                 client.clear_chat();
                 client.events.push(Event::disconnected());
                 #[cfg(feature = "overlay")]
-                {
-                    crate::overlay::set_connected(false);
-                    report_connecting(&client);
-                }
+                report_connecting(&client);
             }
 
             if client.is_fatal() || client.is_shutdown() {

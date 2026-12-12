@@ -96,8 +96,6 @@ impl Client {
         self.voice_enabled.store(enabled, Ordering::Release);
 
         if enabled {
-            #[cfg(feature = "overlay")]
-            crate::overlay::set_mic_devices(&self.mic.names(), self.mic.selected());
             self.mic.set_active(true);
             self.spawn_voice_if_needed();
         } else {

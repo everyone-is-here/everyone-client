@@ -305,12 +305,6 @@ impl Client {
         let settings = crate::settings::copy_to_my_config(id)?;
         if crate::settings::selected_config_id().as_deref() == Some(crate::settings::MY_CONFIG_ID) {
             self.apply_settings(settings);
-        } else {
-            #[cfg(feature = "overlay")]
-            {
-                crate::overlay::refresh_configs();
-                crate::overlay::refresh_config_values();
-            }
         }
         Ok(())
     }
@@ -328,9 +322,6 @@ impl Client {
         }
         if crate::settings::selected_config_id().as_deref() == Some(crate::settings::MY_CONFIG_ID) {
             self.apply_settings(settings.clone());
-        } else {
-            #[cfg(feature = "overlay")]
-            crate::overlay::refresh_config_values();
         }
         Ok(settings)
     }
@@ -369,9 +360,6 @@ impl Client {
     pub fn refresh_configs(&self) -> Result<()> {
         if let Some(settings) = crate::settings::refresh(&self.config)? {
             self.apply_settings(settings);
-        } else {
-            #[cfg(feature = "overlay")]
-            crate::overlay::refresh_configs();
         }
         Ok(())
     }
@@ -383,11 +371,6 @@ impl Client {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = settings;
         self.events.push(Event::settings_reloaded());
-        #[cfg(feature = "overlay")]
-        {
-            crate::overlay::refresh_configs();
-            crate::overlay::refresh_config_values();
-        }
     }
 
     pub fn is_shutdown(&self) -> bool {
@@ -620,8 +603,6 @@ impl Client {
         self.local_features
             .store(features.bits(), Ordering::Release);
         self.set_local_pet_count(pet_count_for(features));
-        #[cfg(feature = "overlay")]
-        crate::overlay::set_features(features.bits() as i32);
     }
 
     pub fn set_local_info(&self, collected: Vec<i32>) {

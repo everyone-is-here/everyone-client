@@ -149,6 +149,7 @@ list(APPEND INGAMEOVERLAY_SOURCES
   src/Internal.cpp
   src/RendererHookInternal.cpp
   src/RendererResourceInternal.cpp
+  deps/cimgui/cimgui.cpp
 )
 
 list(APPEND PRIVATE_INGAMEOVERLAY_HEADERS
@@ -159,6 +160,7 @@ list(APPEND PRIVATE_INGAMEOVERLAY_HEADERS
 )
 
 list(APPEND IMGUI_SOURCES
+  deps/ImGui/imgui_demo.cpp
   deps/ImGui/imgui.cpp
   deps/ImGui/imgui_draw.cpp
   deps/ImGui/imgui_tables.cpp
@@ -247,6 +249,8 @@ target_include_directories(ingame_overlay
   PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/deps/ImGui>
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/deps/ImGui/misc/freetype>
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/deps/cimgui>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/VulkanSDK/include>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/glad2/include>
 
@@ -259,7 +263,6 @@ target_compile_definitions(ingame_overlay
   $<$<BOOL:${EVERYONE_OVERLAY_DEBUG_LOG}>:EVERYONE_OVERLAY_DEBUG_LOG>
   $<$<BOOL:${INGAMEOVERLAY_USE_SPDLOG}>:INGAMEOVERLAY_USE_SPDLOG>
   $<BUILD_INTERFACE:${IMGUI_USER_CONFIG_VALUE}>
-  $<BUILD_INTERFACE:IMGUI_DISABLE_DEMO_WINDOWS>
   PUBLIC
   $<INSTALL_INTERFACE:${IMGUI_USER_CONFIG_NAME_VALUE}>
   IMGUI_IMPL_OPENGL_LOADER_CUSTOM

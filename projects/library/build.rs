@@ -31,6 +31,7 @@ fn main() {
     let target = env::var("TARGET").expect("TARGET");
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     generate_ffi_bindings(&source, &out_dir);
+    generate_imgui_bindings(&source, &out_dir);
 
     let build_dir = out_dir.join("overlay-build");
     let lib_dir = build_dir.join("lib");
@@ -84,8 +85,10 @@ fn main() {
         _ => {}
     }
 
+    println!("cargo:rerun-if-changed={}", source.join("CMakeLists.txt").display());
+
     // Rebuild when the overlay's own sources change.
-    for path in ["bridge", "src", "include", "deps/ImGui"] {
+    for path in ["bridge", "src", "include", "deps/ImGui", "deps/cimgui"] {
         println!("cargo:rerun-if-changed={}", source.join(path).display());
     }
 }
@@ -101,6 +104,58 @@ fn generate_ffi_bindings(overlay_dir: &Path, output_dir: &Path) {
         .unwrap_or_else(|error| panic!("failed to generate overlay FFI bindings: {error}"))
         .write_to_file(output_dir.join("everyone_overlay_bindings.rs"))
         .expect("failed to write overlay FFI bindings");
+}
+
+fn generate_imgui_bindings(overlay_dir: &Path, output_dir: &Path) {
+    let imgui_dir = overlay_dir.join("deps/ImGui");
+    let header = overlay_dir.join("deps/cimgui/cimgui.h");
+    println!("cargo:rerun-if-changed={}", header.display());
+
+    bindgen::Builder::default()
+        .header(header.to_string_lossy())
+        .clang_args(system_include_args())
+        .clang_arg("-DCIMGUI_DEFINE_ENUMS_AND_STRUCTS")
+        .clang_arg(format!("-I{}", imgui_dir.display()))
+        .clang_arg(format!("-I{}", imgui_dir.join("misc/freetype").display()))
+        .allowlist_function("(ig|Im|CIMGUI).*")
+        .allowlist_type("(Im|CIMGUI).*")
+        .allowlist_var("(Im|CIMGUI).*")
+        .generate()
+        .unwrap_or_else(|error| panic!("failed to generate ImGui bindings: {error}"))
+        .write_to_file(output_dir.join("cimgui_bindings.rs"))
+        .expect("failed to write ImGui bindings");
+}
+
+fn system_include_args() -> Vec<String> {
+    let compiler = env::var("CC").unwrap_or_else(|_| "cc".to_string());
+    let Ok(output) = Command::new(compiler)
+        .args(["-E", "-x", "c", "-v", "/dev/null"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    let mut args = Vec::new();
+    let mut in_search = false;
+    for line in stderr.lines() {
+        if line.contains("search starts here") {
+            in_search = true;
+            continue;
+        }
+        if !in_search {
+            continue;
+        }
+        if line.contains("End of search list") {
+            break;
+        }
+        let path = line.trim();
+        if !path.is_empty() {
+            args.push("-isystem".to_string());
+            args.push(path.to_string());
+        }
+    }
+    args
 }
 
 fn emit_version() {

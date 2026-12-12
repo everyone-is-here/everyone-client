@@ -261,8 +261,6 @@ impl Client {
         debug.players.push(player);
         spawn(self, &name, id, sample);
         log::info!("Started recording {name}");
-        drop(debug);
-        refresh_debug_overlay(self);
     }
 
     pub fn debug_stop_record(&self) {
@@ -273,8 +271,6 @@ impl Client {
         player.recording = false;
         player.playback_index = 0;
         log::info!("Stopped recording {}", player.name);
-        drop(debug);
-        refresh_debug_overlay(self);
     }
 
     pub fn debug_toggle_record(&self) {
@@ -300,13 +296,7 @@ impl Client {
         if let Some(id) = removed {
             self.remove_player(id);
         }
-        refresh_debug_overlay(self);
     }
-}
-
-fn refresh_debug_overlay(client: &Client) {
-    #[cfg(feature = "overlay")]
-    crate::overlay::refresh_debug(client);
 }
 
 pub(crate) fn advance(client: &Client) {

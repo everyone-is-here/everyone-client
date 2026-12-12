@@ -1,12 +1,4 @@
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct ShapeBox {
-    pub position: [f32; 3],
-    pub rotation: [f32; 4],
-    pub scale: [f32; 3],
-    pub mesh: i32,
-    pub material: i32,
-}
+pub use crate::ShapeBox;
 
 pub const MESH_CUBE: i32 = 0;
 
