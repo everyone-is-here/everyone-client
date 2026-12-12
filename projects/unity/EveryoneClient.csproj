@@ -35,6 +35,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="analyzers\EveryoneClient.Analyzers\EveryoneClient.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      SkipGetTargetFrameworkProperties="true" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="HarmonyX" Version="2.5.2" IncludeAssets="compile" />
     <PackageReference Include="Microsoft.Unity.Analyzers" Version="1.16.1">
       <PrivateAssets>all</PrivateAssets>
@@ -136,6 +143,7 @@
 
   <!-- Without this, everything in the lib folder would be included in the project. -->
   <ItemGroup>
+    <Compile Remove="analyzers\**" />
     <Compile Remove="lib\**" />
     <EmbeddedResource Remove="lib\**" />
     <None Remove="lib\**" />
