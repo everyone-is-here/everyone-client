@@ -105,11 +105,9 @@ pub fn text(value: &str) {
 }
 
 pub fn text_disabled_wrapped(value: &str) {
+    let tint = unsafe { raw::igGetColorU32_Col(COLOR_TEXT_DISABLED, 1.0) };
     unsafe {
-        raw::igPushStyleColor_Vec4(
-            COLOR_TEXT_DISABLED,
-            style().Colors[COLOR_TEXT_DISABLED as usize],
-        );
+        raw::igPushStyleColor_U32(COLOR_TEXT, tint);
         raw::igPushTextWrapPos(0.0);
     }
     text(value);
@@ -120,16 +118,11 @@ pub fn text_disabled_wrapped(value: &str) {
 }
 
 pub fn text_disabled(value: &str) {
-    unsafe {
-        raw::igPushStyleColor_Vec4(
-            COLOR_TEXT_DISABLED,
-            style().Colors[COLOR_TEXT_DISABLED as usize],
-        );
-    }
+    let tint = unsafe { raw::igGetColorU32_Col(COLOR_TEXT_DISABLED, 1.0) };
+    unsafe { raw::igPushStyleColor_U32(COLOR_TEXT, tint) };
     text(value);
     unsafe { raw::igPopStyleColor(1) };
 }
-
 pub fn text_bold(value: &str) {
     text(value);
     let position = item_rect_min();
