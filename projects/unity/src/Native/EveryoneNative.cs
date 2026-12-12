@@ -9,16 +9,6 @@ namespace EveryoneClient.Native
 {
     public static class EveryoneNative
     {
-        public const int KindPlayerUpdate = 1;
-        public const int KindNote = 2;
-        public const int KindSceneDump = 7;
-        public const int KindSettingsReloaded = 8;
-
-        public const int SearchLocalPlayer = 0;
-        public const int SearchMainCamera = 1;
-        public const int SearchOrigin = 2;
-
-        [StructLayout(LayoutKind.Sequential)]
         public struct Event
         {
             public int Kind;
@@ -26,62 +16,56 @@ namespace EveryoneClient.Native
             public int Scene;
             public int Origin;
             public int PetCount;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public int[] ScaleSigns;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] Position;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] Rotation;
+            public int[] ScaleSigns;
+            public float[] Position;
+            public float[] Rotation;
             public int CollectibleId;
         }
 
-        [StructLayout(LayoutKind.Sequential)]
         public struct ShapeBox
         {
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] Position;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] Rotation;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] Scale;
+            public float[] Position;
+            public float[] Rotation;
+            public float[] Scale;
             public int Mesh;
             public int Material;
         }
 
-        [StructLayout(LayoutKind.Sequential)]
         public struct RenderPlayer
         {
             public int Id;
             public int PetCount;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public int[] ScaleSigns;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] Position;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] Rotation;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 12)] public float[] PetPositions;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)] public float[] PetRotations;
+            public int[] ScaleSigns;
+            public float[] Position;
+            public float[] Rotation;
+            public float[] PetPositions;
+            public float[] PetRotations;
         }
 
-        [StructLayout(LayoutKind.Sequential)]
         public struct RenderCollectible
         {
             public int Id;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] Position;
+            public float[] Position;
             public int Origin;
         }
 
-        [StructLayout(LayoutKind.Sequential)]
         public struct RenderLocal
         {
             public int HasPlayer;
             public int HasCamera;
             public int PetCount;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] PlayerPosition;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)] public float[] PlayerRotation;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 12)] public float[] PetPositions;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)] public float[] PetRotations;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] CameraPosition;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] CameraForward;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] CameraRight;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public float[] CameraUp;
+            public float[] PlayerPosition;
+            public float[] PlayerRotation;
+            public float[] PetPositions;
+            public float[] PetRotations;
+            public float[] CameraPosition;
+            public float[] CameraForward;
+            public float[] CameraRight;
+            public float[] CameraUp;
             public float CameraScaleX;
             public float CameraScaleY;
             public float CameraFov;
         }
-
-
 
         private static bool _initialized;
         private static bool _loadFailed;
@@ -128,27 +112,27 @@ namespace EveryoneClient.Native
                 return false;
             }
 
-            _abiVersion = GetExport<AbiVersionDelegate>("everyone_library_abi_version");
-            _init = GetExport<InitDelegate>("everyone_library_init");
-            _shutdown = GetExport<ShutdownDelegate>("everyone_library_shutdown");
-            _submitSceneDump = GetExport<SubmitSceneDumpDelegate>("everyone_library_submit_scene_dump");
-            _objectSearchCount = GetExport<ObjectSearchCountDelegate>("everyone_library_object_search_count");
-            _objectSearchQuery = GetExport<ObjectSearchQueryDelegate>("everyone_library_object_search_query");
-            _renderingSettings = GetExport<RenderingSettingsDelegate>("everyone_library_rendering_settings");
-            _unitsPerMeter = GetExport<UnitsPerMeterDelegate>("everyone_library_units_per_meter");
-            _originId = GetExport<OriginIdDelegate>("everyone_library_origin_id");
-            _setOriginTransform = GetExport<SetOriginTransformDelegate>("everyone_library_set_origin_transform");
-            _clearOrigins = GetExport<ClearOriginsDelegate>("everyone_library_clear_origins");
-            _setCameraMode = GetExport<SetCameraModeDelegate>("everyone_library_set_camera_mode");
-            _setEngineSpace = GetExport<SetEngineSpaceDelegate>("everyone_library_set_engine_space");
-            _setPlayerPose = GetExport<SetPlayerPoseDelegate>("everyone_library_set_player_pose");
-            _setCamera = GetExport<SetCameraDelegate>("everyone_library_set_camera");
-            _setCameraViewport = GetExport<SetCameraViewportDelegate>("everyone_library_set_camera_viewport");
-            _setLocalScene = GetExport<SetLocalSceneDelegate>("everyone_library_set_local_scene");
-            _shapeBoxCount = GetExport<ShapeBoxCountDelegate>("everyone_library_shape_box_count");
-            _shapeBox = GetExport<ShapeBoxDelegate>("everyone_library_shape_box");
-            _pollEvent = GetExport<PollEventDelegate>("everyone_library_poll_event");
-            _renderFrame = GetExport<RenderFrameDelegate>("everyone_library_render_frame");
+            _abiVersion = GetExport<AbiVersionDelegate>(nameof(NativeMethods.everyone_library_abi_version));
+            _init = GetExport<InitDelegate>(nameof(NativeMethods.everyone_library_init));
+            _shutdown = GetExport<ShutdownDelegate>(nameof(NativeMethods.everyone_library_shutdown));
+            _submitSceneDump = GetExport<SubmitSceneDumpDelegate>(nameof(NativeMethods.everyone_library_submit_scene_dump));
+            _objectSearchCount = GetExport<ObjectSearchCountDelegate>(nameof(NativeMethods.everyone_library_object_search_count));
+            _objectSearchQuery = GetExport<ObjectSearchQueryDelegate>(nameof(NativeMethods.everyone_library_object_search_query));
+            _renderingSettings = GetExport<RenderingSettingsDelegate>(nameof(NativeMethods.everyone_library_rendering_settings));
+            _unitsPerMeter = GetExport<UnitsPerMeterDelegate>(nameof(NativeMethods.everyone_library_units_per_meter));
+            _originId = GetExport<OriginIdDelegate>(nameof(NativeMethods.everyone_library_origin_id));
+            _setOriginTransform = GetExport<SetOriginTransformDelegate>(nameof(NativeMethods.everyone_library_set_origin_transform));
+            _clearOrigins = GetExport<ClearOriginsDelegate>(nameof(NativeMethods.everyone_library_clear_origins));
+            _setCameraMode = GetExport<SetCameraModeDelegate>(nameof(NativeMethods.everyone_library_set_camera_mode));
+            _setEngineSpace = GetExport<SetEngineSpaceDelegate>(nameof(NativeMethods.everyone_library_set_engine_space));
+            _setPlayerPose = GetExport<SetPlayerPoseDelegate>(nameof(NativeMethods.everyone_library_set_player_pose));
+            _setCamera = GetExport<SetCameraDelegate>(nameof(NativeMethods.everyone_library_set_camera));
+            _setCameraViewport = GetExport<SetCameraViewportDelegate>(nameof(NativeMethods.everyone_library_set_camera_viewport));
+            _setLocalScene = GetExport<SetLocalSceneDelegate>(nameof(NativeMethods.everyone_library_set_local_scene));
+            _shapeBoxCount = GetExport<ShapeBoxCountDelegate>(nameof(NativeMethods.everyone_library_shape_box_count));
+            _shapeBox = GetExport<ShapeBoxDelegate>(nameof(NativeMethods.everyone_library_shape_box));
+            _pollEvent = GetExport<PollEventDelegate>(nameof(NativeMethods.everyone_library_poll_event));
+            _renderFrame = GetExport<RenderFrameDelegate>(nameof(NativeMethods.everyone_library_render_frame));
 
             if (_abiVersion == null || _init == null || _pollEvent == null || _setPlayerPose == null)
             {
@@ -158,9 +142,9 @@ namespace EveryoneClient.Native
             }
 
             int abiVersion = _abiVersion();
-            if (abiVersion != 2)
+            if (abiVersion != NativeMethods.ABI_VERSION)
             {
-                EveryoneClientCore.LogError($"everyone-library ABI {abiVersion} does not match the client (2).");
+                EveryoneClientCore.LogError($"everyone-library ABI {abiVersion} does not match the client ({NativeMethods.ABI_VERSION}).");
                 _loadFailed = true;
                 return false;
             }

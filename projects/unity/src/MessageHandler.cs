@@ -6,6 +6,7 @@ using EveryoneClient.Generated;
 using EveryoneClient.DataTypes;
 using EveryoneClient.Helpers;
 using EveryoneClient.Settings;
+using CsBindgen;
 
 namespace EveryoneClient;
 
@@ -15,13 +16,13 @@ public static class MessageHandler
   {
     switch (nativeEvent.Kind)
     {
-      case EveryoneNative.KindPlayerUpdate:
+      case NativeMethods.KIND_PLAYER_UPDATE:
         OnPlayerUpdate(ToPlayerUpdate(nativeEvent));
         break;
-      case EveryoneNative.KindNote:
+      case NativeMethods.KIND_NOTE:
         OnNote(ToNote(nativeEvent));
         break;
-      case EveryoneNative.KindSceneDump:
+      case NativeMethods.KIND_SCENE_DUMP:
         try
         {
           SceneDumper.Dump();
@@ -31,7 +32,7 @@ public static class MessageHandler
           EveryoneClientCore.LogError($"Scene dump failed: {exception}");
         }
         break;
-      case EveryoneNative.KindSettingsReloaded:
+      case NativeMethods.KIND_SETTINGS_RELOADED:
         GameSettingsManager.Load();
         break;
     }

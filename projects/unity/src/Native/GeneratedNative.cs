@@ -15,6 +15,14 @@ namespace CsBindgen
         const string __DllName = "everyone_library";
 
         internal const int ABI_VERSION = 2;
+        internal const int KIND_PLAYER_JOIN = 0;
+        internal const int KIND_PLAYER_UPDATE = 1;
+        internal const int KIND_NOTE = 2;
+        internal const int KIND_COLLECTIBLE_NEARBY = 3;
+        internal const int KIND_CONNECTED = 5;
+        internal const int KIND_DISCONNECTED = 6;
+        internal const int KIND_SCENE_DUMP = 7;
+        internal const int KIND_SETTINGS_RELOADED = 8;
         internal const nuint MAX_PETS = 4;
         internal const nuint MAX_RENDER_PLAYERS = 64;
         internal const nuint MAX_RENDER_COLLECTIBLES = 64;
@@ -80,9 +88,6 @@ namespace CsBindgen
 
         [DllImport(__DllName, EntryPoint = "everyone_library_rendering_settings", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         internal static extern int everyone_library_rendering_settings(EveryoneRenderingSettings* @out);
-
-        [DllImport(__DllName, EntryPoint = "everyone_library_world_text_scale", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-        internal static extern int everyone_library_world_text_scale();
 
         [DllImport(__DllName, EntryPoint = "everyone_library_render_frame", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         internal static extern int everyone_library_render_frame(EveryoneRenderFrame* frame);

@@ -3,14 +3,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use everyone_protocol::message_types::{Bool3, Quaternion, Vector3};
 
-pub const KIND_PLAYER_JOIN: i32 = 0;
-pub const KIND_PLAYER_UPDATE: i32 = 1;
-pub const KIND_NOTE: i32 = 2;
-pub const KIND_COLLECTIBLE_NEARBY: i32 = 3;
-pub const KIND_CONNECTED: i32 = 5;
-pub const KIND_DISCONNECTED: i32 = 6;
-pub const KIND_SCENE_DUMP: i32 = 7;
-pub const KIND_SETTINGS_RELOADED: i32 = 8;
+use crate::{
+    KIND_COLLECTIBLE_NEARBY, KIND_CONNECTED, KIND_DISCONNECTED, KIND_NOTE, KIND_PLAYER_JOIN,
+    KIND_PLAYER_UPDATE, KIND_SCENE_DUMP, KIND_SETTINGS_RELOADED,
+};
 
 #[derive(Clone, Debug, Default)]
 pub struct Event {

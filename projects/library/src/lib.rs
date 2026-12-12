@@ -25,10 +25,7 @@ use std::sync::{Arc, OnceLock};
 
 pub use client::{Client, OriginTransform, PetRender, Status, SystemMessageKind};
 pub use config::Config;
-pub use events::{
-    Event, EventQueue, KIND_COLLECTIBLE_NEARBY, KIND_CONNECTED, KIND_DISCONNECTED, KIND_NOTE,
-    KIND_PLAYER_JOIN, KIND_PLAYER_UPDATE,
-};
+pub use events::{Event, EventQueue};
 pub use local::{LocalState, origin_id};
 
 pub fn set_camera_mode(first_person: Option<bool>) {
@@ -56,6 +53,15 @@ use everyone_protocol::message_types::{Bool3, Quaternion, Vector3};
 
 pub const VERSION: &str = env!("EVERYONE_VERSION");
 pub const ABI_VERSION: i32 = 2;
+
+pub const KIND_PLAYER_JOIN: i32 = 0;
+pub const KIND_PLAYER_UPDATE: i32 = 1;
+pub const KIND_NOTE: i32 = 2;
+pub const KIND_COLLECTIBLE_NEARBY: i32 = 3;
+pub const KIND_CONNECTED: i32 = 5;
+pub const KIND_DISCONNECTED: i32 = 6;
+pub const KIND_SCENE_DUMP: i32 = 7;
+pub const KIND_SETTINGS_RELOADED: i32 = 8;
 
 const CLIENT_ERROR: i32 = 0i32.wrapping_sub(1);
 
@@ -541,17 +547,6 @@ pub extern "C" fn everyone_library_rendering_settings(out: *mut EveryoneRenderin
     }))
     .unwrap_or(0)
 }
-
-#[unsafe(no_mangle)]
-pub extern "C" fn everyone_library_world_text_scale() -> i32 {
-    catch_unwind(AssertUnwindSafe(|| {
-        i32::from(
-            crate::settings::resolved_world_text_scale() == crate::settings::WorldTextScale::Static,
-        )
-    }))
-    .unwrap_or(0)
-}
-
 #[unsafe(no_mangle)]
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub extern "C" fn everyone_library_render_frame(frame: *mut EveryoneRenderFrame) -> i32 {

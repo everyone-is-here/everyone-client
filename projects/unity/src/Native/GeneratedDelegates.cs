@@ -24,7 +24,6 @@ namespace EveryoneClient.Native
     internal delegate int ObjectSearchCountDelegate(int kind, int include);
     internal delegate int ObjectSearchQueryDelegate(int kind, int include, int index, IntPtr @out);
     internal delegate int RenderingSettingsDelegate(IntPtr @out);
-    internal delegate int WorldTextScaleDelegate();
     internal delegate int RenderFrameDelegate(IntPtr frame);
     internal delegate int PollEventDelegate(IntPtr @out);
     internal delegate int ShapeBoxCountDelegate(int shape);

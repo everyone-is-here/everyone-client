@@ -21,7 +21,6 @@ typedef void (*everyone_library_clear_origins_fn)(void);
 typedef int32_t (*everyone_library_object_search_count_fn)(int32_t kind, int32_t include);
 typedef int32_t (*everyone_library_object_search_query_fn)(int32_t kind, int32_t include, int32_t index, struct EveryoneSearchQuery *out);
 typedef int32_t (*everyone_library_rendering_settings_fn)(struct EveryoneRenderingSettings *out);
-typedef int32_t (*everyone_library_world_text_scale_fn)(void);
 typedef int32_t (*everyone_library_render_frame_fn)(struct EveryoneRenderFrame *frame);
 typedef int32_t (*everyone_library_poll_event_fn)(struct EveryoneClientEvent *out);
 typedef int32_t (*everyone_library_shape_box_count_fn)(int32_t shape);

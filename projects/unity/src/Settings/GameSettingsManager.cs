@@ -1,5 +1,6 @@
 using System;
 using EveryoneClient.Native;
+using CsBindgen;
 
 namespace EveryoneClient.Settings;
 
@@ -29,9 +30,9 @@ public static class GameSettingsManager
         var settings = new GameSettings
         {
             UnitsPerMeter = EveryoneNative.GetUnitsPerMeter(),
-            LocalPlayer = GetObjectSearch(EveryoneNative.SearchLocalPlayer),
-            MainCamera = GetObjectSearch(EveryoneNative.SearchMainCamera),
-            Origin = GetObjectSearch(EveryoneNative.SearchOrigin),
+            LocalPlayer = GetObjectSearch(NativeMethods.SEARCH_LOCAL_PLAYER),
+            MainCamera = GetObjectSearch(NativeMethods.SEARCH_MAIN_CAMERA),
+            Origin = GetObjectSearch(NativeMethods.SEARCH_ORIGIN),
             Rendering = EveryoneNative.GetRenderingSettings(),
         };
 

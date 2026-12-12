@@ -8,6 +8,22 @@
 
 #define ABI_VERSION 2
 
+#define KIND_PLAYER_JOIN 0
+
+#define KIND_PLAYER_UPDATE 1
+
+#define KIND_NOTE 2
+
+#define KIND_COLLECTIBLE_NEARBY 3
+
+#define KIND_CONNECTED 5
+
+#define KIND_DISCONNECTED 6
+
+#define KIND_SCENE_DUMP 7
+
+#define KIND_SETTINGS_RELOADED 8
+
 #define MAX_PETS 4
 
 #define MAX_RENDER_PLAYERS 64
@@ -31,22 +47,6 @@
 #define MAX_QUEUED_SAMPLES (FRAME_SAMPLES * 25)
 
 #define OPUS_MAX_PACKET_SIZE 4000
-
-#define KIND_PLAYER_JOIN 0
-
-#define KIND_PLAYER_UPDATE 1
-
-#define KIND_NOTE 2
-
-#define KIND_COLLECTIBLE_NEARBY 3
-
-#define KIND_CONNECTED 5
-
-#define KIND_DISCONNECTED 6
-
-#define KIND_SCENE_DUMP 7
-
-#define KIND_SETTINGS_RELOADED 8
 
 #define LISTENER_PLAYER 0
 
@@ -274,8 +274,6 @@ int32_t everyone_library_object_search_query(int32_t kind,
                                              struct EveryoneSearchQuery *out);
 
 int32_t everyone_library_rendering_settings(struct EveryoneRenderingSettings *out);
-
-int32_t everyone_library_world_text_scale(void);
 
 int32_t everyone_library_render_frame(struct EveryoneRenderFrame *frame);
 
