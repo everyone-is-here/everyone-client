@@ -261,13 +261,13 @@ static int l_object_search_query(lua_State *L) {
     return 1;
   }
   lua_createtable(L, 0, 4);
-  lua_pushlstring(L, query.component, (size_t)query.component_len);
+  lua_pushlstring(L, (const char *)query.component, (size_t)query.component_len);
   lua_setfield(L, -2, "component");
-  lua_pushlstring(L, query.tag, (size_t)query.tag_len);
+  lua_pushlstring(L, (const char *)query.tag, (size_t)query.tag_len);
   lua_setfield(L, -2, "tag");
-  lua_pushlstring(L, query.object_name, (size_t)query.object_name_len);
+  lua_pushlstring(L, (const char *)query.object_name, (size_t)query.object_name_len);
   lua_setfield(L, -2, "object_name");
-  lua_pushlstring(L, query.child_path, (size_t)query.child_path_len);
+  lua_pushlstring(L, (const char *)query.child_path, (size_t)query.child_path_len);
   lua_setfield(L, -2, "child_path");
   return 1;
 }
