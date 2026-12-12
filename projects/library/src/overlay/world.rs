@@ -1,6 +1,6 @@
 use super::imgui::{self, Color};
 use super::imgui_ffi as raw;
-use crate::client::Client;
+use crate::client::{Client, OriginTransform};
 use crate::render::{Frame, FramePlayer};
 use crate::settings::{self, WorldTextScale};
 use crate::shapes::{self, ShapeBox};
@@ -57,6 +57,23 @@ struct ShapeInstance {
     rotation: [f32; 4],
     signs: [f32; 3],
     distance: f32,
+}
+
+fn to_local(
+    client: &Client,
+    local_origin: i32,
+    local_transform: OriginTransform,
+    origin: i32,
+    position: [f32; 3],
+    rotation: [f32; 4],
+) -> ([f32; 3], [f32; 4]) {
+    if origin == local_origin {
+        return (position, rotation);
+    }
+    client
+        .origin_transform(origin)
+        .unwrap_or(OriginTransform::IDENTITY)
+        .relative_to(local_transform, position, rotation)
 }
 
 fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -449,17 +466,29 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
     };
 
     let (engine_right, engine_up, engine_forward) = client.local.engine_axes();
+    let local_origin = client.local.origin();
+    let local_transform = client
+        .origin_transform(local_origin)
+        .unwrap_or(OriginTransform::IDENTITY);
     let world_text_static = settings::resolved_world_text_scale() == WorldTextScale::Static;
     let mut instances = Vec::new();
 
     if client.local.overlay_rendering() {
         for player in &frame.players {
-            let player_distance = distance(player.position, camera_position);
+            let (position, rotation) = to_local(
+                client,
+                local_origin,
+                local_transform,
+                player.origin,
+                player.position,
+                player.rotation,
+            );
+            let player_distance = distance(position, camera_position);
             if shape_visible(player_distance) {
                 instances.push(ShapeInstance {
                     shape: shapes::boxes(shapes::SHAPE_PLAYER),
-                    position: player.position,
-                    rotation: player.rotation,
+                    position,
+                    rotation,
                     signs: [
                         player.scale_signs[0] as f32,
                         player.scale_signs[1] as f32,
@@ -470,12 +499,20 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
             }
 
             for pet in &player.pets {
-                let pet_distance = distance(pet.position, camera_position);
+                let (position, rotation) = to_local(
+                    client,
+                    local_origin,
+                    local_transform,
+                    player.origin,
+                    pet.position,
+                    pet.rotation,
+                );
+                let pet_distance = distance(position, camera_position);
                 if shape_visible(pet_distance) {
                     instances.push(ShapeInstance {
                         shape: shapes::boxes(shapes::SHAPE_PET),
-                        position: pet.position,
-                        rotation: pet.rotation,
+                        position,
+                        rotation,
                         signs: [1.0, 1.0, 1.0],
                         distance: pet_distance,
                     });
@@ -506,11 +543,19 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
             let rotation = spatial::quaternion_multiply(spin_right, spin_up);
 
             for collectible in &frame.collectibles {
-                let distance = distance(collectible.position, camera_position);
+                let (position, _) = to_local(
+                    client,
+                    local_origin,
+                    local_transform,
+                    collectible.origin,
+                    collectible.position,
+                    [0.0, 0.0, 0.0, 1.0],
+                );
+                let distance = distance(position, camera_position);
                 if shape_visible(distance) {
                     instances.push(ShapeInstance {
                         shape: shapes::boxes(shapes::SHAPE_COLLECTIBLE),
-                        position: collectible.position,
+                        position,
                         rotation,
                         signs: [1.0, 1.0, 1.0],
                         distance,
@@ -563,9 +608,17 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
             continue;
         }
 
-        let dx = player.position[0] - camera_position[0];
-        let dy = player.position[1] - camera_position[1];
-        let dz = player.position[2] - camera_position[2];
+        let (position, _) = to_local(
+            client,
+            local_origin,
+            local_transform,
+            player.origin,
+            player.position,
+            player.rotation,
+        );
+        let dx = position[0] - camera_position[0];
+        let dy = position[1] - camera_position[1];
+        let dz = position[2] - camera_position[2];
         let player_distance = (dx * dx + dy * dy + dz * dz).sqrt();
         if player_distance < SHAPE_MIN_DISTANCE {
             continue;
