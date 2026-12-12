@@ -67,6 +67,10 @@ has_client() {
     return 1
 }
 
+generate_bindings() {
+    cargo run --quiet --manifest-path projects/ffi-gen/Cargo.toml
+}
+
 build_native_image() {
     if [[ -n "${EVERYONE_LIBRARY_IMAGE:-}" ]]; then
         podman pull "$CONTAINER_IMAGE"
@@ -168,6 +172,7 @@ case "$mode" in
     build|local)
         [[ ${#clients[@]} -gt 0 ]] || clients=("${CLIENTS[@]}")
         require_podman
+        generate_bindings
         build_native_image
 
         library_keys=()

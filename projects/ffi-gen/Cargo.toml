@@ -1,0 +1,8 @@
+[package]
+name = "everyone-ffi-gen"
+version = "0.0.0"
+edition = "2024"
+
+[dependencies]
+cbindgen = "0.29"
+csbindgen = "1.9"

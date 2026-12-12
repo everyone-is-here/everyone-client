@@ -6,6 +6,8 @@
 #include "lua.h"
 #include "lauxlib.h"
 
+#include "everyone_library.h"
+
 typedef int32_t (*InitFn)(const char *, const char *);
 typedef void (*ShutdownFn)(void);
 typedef void (*SetEngineSpaceFn)(float, float, float, float, float, float,
@@ -25,29 +27,8 @@ typedef int32_t (*ObjectSearchCountFn)(int32_t, int32_t);
 typedef int32_t (*ObjectSearchQueryFn)(int32_t, int32_t, int32_t, void *);
 typedef int32_t (*PollEventFn)(void *);
 typedef void (*SubmitSceneDumpFn)(const char *, const char *);
+typedef int32_t (*AbiVersionFn)(void);
 
-typedef struct {
-  int32_t component_len;
-  int32_t tag_len;
-  int32_t object_name_len;
-  int32_t child_path_len;
-  char component[128];
-  char tag[128];
-  char object_name[128];
-  char child_path[128];
-} EveryoneSearchQuery;
-
-typedef struct {
-  int32_t kind;
-  int32_t player_id;
-  int32_t scene;
-  int32_t origin;
-  int32_t pet_count;
-  int32_t scale_signs[3];
-  float position[3];
-  float rotation[4];
-  int32_t collectible_id;
-} EveryoneClientEvent;
 
 static HMODULE g_library;
 static InitFn g_init;
@@ -65,6 +46,7 @@ static ObjectSearchCountFn g_object_search_count;
 static ObjectSearchQueryFn g_object_search_query;
 static PollEventFn g_poll_event;
 static SubmitSceneDumpFn g_submit_scene_dump;
+static AbiVersionFn g_abi_version;
 
 static void raise_last_error(lua_State *L, const char *operation) {
   luaL_error(L, "%s failed (Windows error %lu)", operation,
@@ -123,6 +105,7 @@ static FARPROC resolve(lua_State *L, const char *name) {
 static int l_ping(lua_State *L) {
   native_library(L);
   static const char *kRequiredExports[] = {
+      "everyone_library_abi_version",
       "everyone_library_init",
       "everyone_library_shutdown",
       "everyone_library_set_engine_space",
@@ -137,6 +120,14 @@ static int l_ping(lua_State *L) {
        index < sizeof(kRequiredExports) / sizeof(kRequiredExports[0]);
        ++index) {
     resolve(L, kRequiredExports[index]);
+  }
+  if (g_abi_version == NULL) {
+    g_abi_version = (AbiVersionFn)(void *)resolve(L, "everyone_library_abi_version");
+  }
+  const int32_t abi_version = g_abi_version();
+  if (abi_version != ABI_VERSION) {
+    return luaL_error(L, "everyone_library ABI %d does not match the client (%d)",
+                      (int)abi_version, ABI_VERSION);
   }
   lua_pushliteral(L, "everyone_lua native module is alive");
   lua_pushinteger(L, (lua_Integer)LUA_VERSION_NUM);

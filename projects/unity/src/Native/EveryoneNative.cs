@@ -3,6 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using EveryoneClient.Settings;
+using CsBindgen;
 
 namespace EveryoneClient.Native
 {
@@ -80,36 +81,8 @@ namespace EveryoneClient.Native
             public float CameraFov;
         }
 
-        [StructLayout(LayoutKind.Sequential)]
-        public struct SearchQueryNative
-        {
-            public int ComponentLength;
-            public int TagLength;
-            public int ObjectNameLength;
-            public int ChildPathLength;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)] public byte[] Component;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)] public byte[] Tag;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)] public byte[] ObjectName;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)] public byte[] ChildPath;
 
-            public string ComponentText => Encoding.UTF8.GetString(Component, 0, ComponentLength);
-            public string TagText => Encoding.UTF8.GetString(Tag, 0, TagLength);
-            public string ObjectNameText => Encoding.UTF8.GetString(ObjectName, 0, ObjectNameLength);
-            public string ChildPathText => Encoding.UTF8.GetString(ChildPath, 0, ChildPathLength);
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct RenderingSettingsNative
-        {
-            public int ShaderNameLength;
-            public int RenderQueue;
-            public int Layer;
-            public int SortOrder;
-            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 128)] public byte[] ShaderName;
-
-            public string ShaderNameText => Encoding.UTF8.GetString(ShaderName, 0, ShaderNameLength);
-        }
-
+        private delegate int AbiVersionDelegate();
         private delegate int InitDelegate(IntPtr raiPalHost, IntPtr logPath);
         private delegate void ShutdownDelegate();
         private delegate void SubmitSceneDumpDelegate(IntPtr sceneName, IntPtr text);
@@ -142,16 +115,14 @@ namespace EveryoneClient.Native
         private delegate int ShapeBoxCountDelegate(int shape);
         private delegate int ShapeBoxDelegate(int shape, int index, IntPtr outBox);
         private delegate int PollDelegate(IntPtr outEvent);
-        private delegate int RenderFrameDelegate(
-            IntPtr local,
-            IntPtr players, int maxPlayers, IntPtr playerCount,
-            IntPtr collectibles, int maxCollectibles, IntPtr collectibleCount);
+        private delegate int RenderFrameDelegate(IntPtr frame);
 
         private static bool _initialized;
         private static bool _loadFailed;
         private static IntPtr _handle = IntPtr.Zero;
-        private static readonly int EventSize = Marshal.SizeOf(typeof(Event));
+        private static readonly int EventSize = Marshal.SizeOf(typeof(EveryoneClientEvent));
 
+        private static AbiVersionDelegate _abiVersion;
         private static InitDelegate _init;
         private static ShutdownDelegate _shutdown;
         private static SubmitSceneDumpDelegate _submitSceneDump;
@@ -191,6 +162,7 @@ namespace EveryoneClient.Native
                 return false;
             }
 
+            _abiVersion = GetExport<AbiVersionDelegate>("everyone_library_abi_version");
             _init = GetExport<InitDelegate>("everyone_library_init");
             _shutdown = GetExport<ShutdownDelegate>("everyone_library_shutdown");
             _submitSceneDump = GetExport<SubmitSceneDumpDelegate>("everyone_library_submit_scene_dump");
@@ -212,9 +184,17 @@ namespace EveryoneClient.Native
             _pollEvent = GetExport<PollDelegate>("everyone_library_poll_event");
             _renderFrame = GetExport<RenderFrameDelegate>("everyone_library_render_frame");
 
-            if (_init == null || _pollEvent == null || _setPlayerPose == null)
+            if (_abiVersion == null || _init == null || _pollEvent == null || _setPlayerPose == null)
             {
                 EveryoneClientCore.LogError("everyone-library is missing required exports.");
+                _loadFailed = true;
+                return false;
+            }
+
+            int abiVersion = _abiVersion();
+            if (abiVersion != 2)
+            {
+                EveryoneClientCore.LogError($"everyone-library ABI {abiVersion} does not match the client (2).");
                 _loadFailed = true;
                 return false;
             }
@@ -330,7 +310,7 @@ namespace EveryoneClient.Native
                 return false;
             }
 
-            IntPtr buffer = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(ShapeBox)));
+            IntPtr buffer = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(CsBindgen.ShapeBox)));
             try
             {
                 if (_shapeBox(shape, index, buffer) != 1)
@@ -338,7 +318,18 @@ namespace EveryoneClient.Native
                     return false;
                 }
 
-                box = (ShapeBox)Marshal.PtrToStructure(buffer, typeof(ShapeBox));
+                unsafe
+                {
+                    var native = (CsBindgen.ShapeBox)Marshal.PtrToStructure(buffer, typeof(CsBindgen.ShapeBox));
+                    box = new ShapeBox
+                    {
+                        Position = ReadFloats(native.position, 3),
+                        Rotation = ReadFloats(native.rotation, 4),
+                        Scale = ReadFloats(native.scale, 3),
+                        Mesh = native.mesh,
+                        Material = native.material,
+                    };
+                }
                 return true;
             }
             finally
@@ -363,7 +354,22 @@ namespace EveryoneClient.Native
                     return false;
                 }
 
-                evt = (Event)Marshal.PtrToStructure(buffer, typeof(Event));
+                unsafe
+                {
+                    var native = (EveryoneClientEvent)Marshal.PtrToStructure(buffer, typeof(EveryoneClientEvent));
+                    evt = new Event
+                    {
+                        Kind = native.kind,
+                        PlayerId = native.player_id,
+                        Scene = native.scene,
+                        Origin = native.origin,
+                        PetCount = native.pet_count,
+                        CollectibleId = native.collectible_id,
+                        ScaleSigns = ReadInts(native.scale_signs, 3),
+                        Position = ReadFloats(native.position, 3),
+                        Rotation = ReadFloats(native.rotation, 4),
+                    };
+                }
                 return true;
             }
             finally
@@ -387,46 +393,131 @@ namespace EveryoneClient.Native
                 return 0;
             }
 
-            int playerSize = Marshal.SizeOf(typeof(RenderPlayer));
-            int collectibleSize = Marshal.SizeOf(typeof(RenderCollectible));
-            IntPtr localPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(RenderLocal)));
+            int playerSize = Marshal.SizeOf(typeof(EveryoneRenderPlayer));
+            int collectibleSize = Marshal.SizeOf(typeof(EveryoneRenderCollectible));
+            IntPtr framePtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(EveryoneRenderFrame)));
+            IntPtr localPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(EveryoneRenderLocal)));
             IntPtr playersPtr = Marshal.AllocHGlobal(playerSize * players.Length);
-            IntPtr playerCountPtr = Marshal.AllocHGlobal(sizeof(int));
             IntPtr collectiblesPtr = Marshal.AllocHGlobal(collectibleSize * collectibles.Length);
-            IntPtr collectibleCountPtr = Marshal.AllocHGlobal(sizeof(int));
             try
             {
-                int result = _renderFrame(
-                    localPtr, playersPtr, players.Length, playerCountPtr,
-                    collectiblesPtr, collectibles.Length, collectibleCountPtr);
+                unsafe
+                {
+                    var frame = new EveryoneRenderFrame
+                    {
+                        local = (EveryoneRenderLocal*)localPtr,
+                        players = (EveryoneRenderPlayer*)playersPtr,
+                        max_players = players.Length,
+                        collectibles = (EveryoneRenderCollectible*)collectiblesPtr,
+                        max_collectibles = collectibles.Length,
+                    };
+                    Marshal.StructureToPtr(frame, framePtr, false);
+                }
+                int result = _renderFrame(framePtr);
+                var output = (EveryoneRenderFrame)Marshal.PtrToStructure(framePtr, typeof(EveryoneRenderFrame));
 
-                local = (RenderLocal)Marshal.PtrToStructure(localPtr, typeof(RenderLocal));
-                playerCount = Marshal.ReadInt32(playerCountPtr);
-                collectibleCount = Marshal.ReadInt32(collectibleCountPtr);
+                unsafe { local = ReadLocal(output.local); }
+                playerCount = output.player_count;
+                collectibleCount = output.collectible_count;
 
                 for (int i = 0; i < playerCount; i++)
                 {
-                    players[i] = (RenderPlayer)Marshal.PtrToStructure(
-                        new IntPtr(playersPtr.ToInt64() + i * playerSize), typeof(RenderPlayer));
+                    unsafe { players[i] = ReadPlayer((EveryoneRenderPlayer*)new IntPtr(playersPtr.ToInt64() + i * playerSize)); }
                 }
 
                 for (int i = 0; i < collectibleCount; i++)
                 {
-                    collectibles[i] = (RenderCollectible)Marshal.PtrToStructure(
-                        new IntPtr(collectiblesPtr.ToInt64() + i * collectibleSize), typeof(RenderCollectible));
+                    unsafe { collectibles[i] = ReadCollectible((EveryoneRenderCollectible*)new IntPtr(collectiblesPtr.ToInt64() + i * collectibleSize)); }
                 }
                 return result;
             }
             finally
             {
+                Marshal.FreeHGlobal(framePtr);
                 Marshal.FreeHGlobal(localPtr);
                 Marshal.FreeHGlobal(playersPtr);
-                Marshal.FreeHGlobal(playerCountPtr);
                 Marshal.FreeHGlobal(collectiblesPtr);
-                Marshal.FreeHGlobal(collectibleCountPtr);
             }
         }
 
+        private static unsafe int[] ReadInts(int* source, int count)
+        {
+            var result = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                result[i] = source[i];
+            }
+            return result;
+        }
+
+        private static unsafe float[] ReadFloats(float* source, int count)
+        {
+            var result = new float[count];
+            for (int i = 0; i < count; i++)
+            {
+                result[i] = source[i];
+            }
+            return result;
+        }
+
+        private static unsafe string ReadUtf8(byte* source, int count)
+        {
+            if (count <= 0)
+            {
+                return string.Empty;
+            }
+            var bytes = new byte[count];
+            Marshal.Copy((IntPtr)source, bytes, 0, count);
+            return Encoding.UTF8.GetString(bytes);
+        }
+
+        private static unsafe RenderLocal ReadLocal(EveryoneRenderLocal* pointer)
+        {
+            var native = (EveryoneRenderLocal)Marshal.PtrToStructure((IntPtr)pointer, typeof(EveryoneRenderLocal));
+            return new RenderLocal
+            {
+                HasPlayer = native.has_player,
+                HasCamera = native.has_camera,
+                PetCount = native.pet_count,
+                PlayerPosition = ReadFloats(native.player_position, 3),
+                PlayerRotation = ReadFloats(native.player_rotation, 4),
+                PetPositions = ReadFloats(native.pet_positions, 12),
+                PetRotations = ReadFloats(native.pet_rotations, 16),
+                CameraPosition = ReadFloats(native.camera_position, 3),
+                CameraForward = ReadFloats(native.camera_forward, 3),
+                CameraRight = ReadFloats(native.camera_right, 3),
+                CameraUp = ReadFloats(native.camera_up, 3),
+                CameraScaleX = native.camera_scale_x,
+                CameraScaleY = native.camera_scale_y,
+                CameraFov = native.camera_fov,
+            };
+        }
+
+        private static unsafe RenderPlayer ReadPlayer(EveryoneRenderPlayer* pointer)
+        {
+            var native = (EveryoneRenderPlayer)Marshal.PtrToStructure((IntPtr)pointer, typeof(EveryoneRenderPlayer));
+            return new RenderPlayer
+            {
+                Id = native.id,
+                PetCount = native.pet_count,
+                ScaleSigns = ReadInts(native.scale_signs, 3),
+                Position = ReadFloats(native.position, 3),
+                Rotation = ReadFloats(native.rotation, 4),
+                PetPositions = ReadFloats(native.pet_positions, 12),
+                PetRotations = ReadFloats(native.pet_rotations, 16),
+            };
+        }
+
+        private static unsafe RenderCollectible ReadCollectible(EveryoneRenderCollectible* pointer)
+        {
+            var native = (EveryoneRenderCollectible)Marshal.PtrToStructure((IntPtr)pointer, typeof(EveryoneRenderCollectible));
+            return new RenderCollectible
+            {
+                Id = native.id,
+                Position = ReadFloats(native.position, 3),
+                Origin = native.origin,
+            };
+        }
         public static float GetUnitsPerMeter()
         {
             return _unitsPerMeter?.Invoke() ?? 1f;
@@ -482,7 +573,7 @@ namespace EveryoneClient.Native
             int includeFlag = include ? 1 : 0;
             int count = _objectSearchCount(kind, includeFlag);
             var result = new GameSettings.SearchQuery[count];
-            int size = Marshal.SizeOf(typeof(SearchQueryNative));
+            int size = Marshal.SizeOf(typeof(EveryoneSearchQuery));
 
             for (int i = 0; i < count; i++)
             {
@@ -495,7 +586,7 @@ namespace EveryoneClient.Native
                         continue;
                     }
 
-                    result[i] = ReadSearchQuery(buffer);
+                    unsafe { result[i] = ReadSearchQuery(buffer); }
                 }
                 finally
                 {
@@ -506,15 +597,15 @@ namespace EveryoneClient.Native
             return result;
         }
 
-        private static GameSettings.SearchQuery ReadSearchQuery(IntPtr buffer)
+        private static unsafe GameSettings.SearchQuery ReadSearchQuery(IntPtr buffer)
         {
-            var query = (SearchQueryNative)Marshal.PtrToStructure(buffer, typeof(SearchQueryNative));
+            var query = (EveryoneSearchQuery)Marshal.PtrToStructure(buffer, typeof(EveryoneSearchQuery));
             return new GameSettings.SearchQuery
             {
-                Component = query.ComponentText,
-                Tag = query.TagText,
-                ObjectName = query.ObjectNameText,
-                ChildPath = query.ChildPathText,
+                Component = ReadUtf8(query.component, query.component_len),
+                Tag = ReadUtf8(query.tag, query.tag_len),
+                ObjectName = ReadUtf8(query.object_name, query.object_name_len),
+                ChildPath = ReadUtf8(query.child_path, query.child_path_len),
             };
         }
 
@@ -526,7 +617,7 @@ namespace EveryoneClient.Native
                 return result;
             }
 
-            IntPtr buffer = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(RenderingSettingsNative)));
+            IntPtr buffer = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(EveryoneRenderingSettings)));
             try
             {
                 if (_renderingSettings(buffer) != 1)
@@ -534,11 +625,14 @@ namespace EveryoneClient.Native
                     return result;
                 }
 
-                var native = (RenderingSettingsNative)Marshal.PtrToStructure(buffer, typeof(RenderingSettingsNative));
-                result.ShaderName = native.ShaderNameText;
-                result.RenderQueue = native.RenderQueue;
-                result.Layer = native.Layer;
-                result.SortOrder = native.SortOrder;
+                unsafe
+                {
+                    var native = (EveryoneRenderingSettings)Marshal.PtrToStructure(buffer, typeof(EveryoneRenderingSettings));
+                    result.ShaderName = ReadUtf8(native.shader_name, native.shader_name_len);
+                    result.RenderQueue = native.render_queue;
+                    result.Layer = native.layer;
+                    result.SortOrder = native.sort_order;
+                }
             }
             finally
             {

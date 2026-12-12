@@ -73,7 +73,7 @@ for source in "$LUA_SRC"/src/*.c; do
     LUA_OBJECTS+=("$object")
 done
 
-"$CC" -O2 -DNDEBUG -D_WIN32_WINNT=0x0A00 -I"$LUA_SRC/src" \
+"$CC" -O2 -DNDEBUG -D_WIN32_WINNT=0x0A00 -I"$LUA_SRC/src" -I"$PROJECTS_DIR/library/include" \
     -shared -o "$NATIVE_DIR/everyone_lua.dll" \
     "$SCRIPT_DIR/native/everyone_lua.c" "${LUA_OBJECTS[@]}"
 
