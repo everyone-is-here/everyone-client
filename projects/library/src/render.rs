@@ -207,13 +207,14 @@ fn step_pet_chain(
     pets.truncate(count);
 
     for index in 0..count {
-        let (follow, min_distance, speed) = if index == 0 {
-            (owner, PET_MIN_DISTANCE, PET_SPEED)
+        let (follow, min_distance, speed, offset) = if index == 0 {
+            (owner, PET_MIN_DISTANCE, PET_SPEED, true)
         } else {
             (
                 pets[index - 1].position,
                 PET_FOLLOW_MIN_DISTANCE,
                 PET_FOLLOW_SPEED,
+                false,
             )
         };
         pets[index] = pet_step(
@@ -222,6 +223,7 @@ fn step_pet_chain(
             owner,
             min_distance,
             speed,
+            offset,
             up,
             right_axis,
             up_axis,
@@ -496,16 +498,18 @@ fn pet_step(
     look: [f32; 3],
     min_distance: f32,
     speed: f32,
+    offset: bool,
     up: [f32; 3],
     right_axis: [f32; 3],
     up_axis: [f32; 3],
     forward_axis: [f32; 3],
     dt: f32,
 ) -> PetRender {
+    let offset_amount = if offset { PET_OFFSET } else { 0.0 };
     let center = [
-        follow[0] - up[0] * PET_OFFSET,
-        follow[1] - up[1] * PET_OFFSET,
-        follow[2] - up[2] * PET_OFFSET,
+        follow[0] - up[0] * offset_amount,
+        follow[1] - up[1] * offset_amount,
+        follow[2] - up[2] * offset_amount,
     ];
     let target = closest_point_on_circle(current.position, center, up, min_distance);
     let factor = (speed * dt).clamp(0.0, 1.0);
