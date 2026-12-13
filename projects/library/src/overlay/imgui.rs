@@ -58,10 +58,6 @@ pub fn vec2(x: f32, y: f32) -> raw::ImVec2_c {
     raw::ImVec2_c { x, y }
 }
 
-pub fn color(r: u8, g: u8, b: u8, a: u8) -> Color {
-    u32::from(r) | (u32::from(g) << 8) | (u32::from(b) << 16) | (u32::from(a) << 24)
-}
-
 pub fn display_size() -> raw::ImVec2_c {
     unsafe { (*raw::igGetIO_Nil()).DisplaySize }
 }

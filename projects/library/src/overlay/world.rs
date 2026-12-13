@@ -1,5 +1,6 @@
 use super::imgui::{self, Color};
 use super::imgui_ffi as raw;
+use super::theme;
 use crate::client::{Client, OriginTransform};
 use crate::render::{Frame, FramePlayer};
 use crate::settings::{self, WorldTextScale};
@@ -13,7 +14,6 @@ const SHAPE_MIN_DISTANCE: f32 = 0.3;
 const SHAPE_MAX_DISTANCE: f32 = 30.0;
 const PLAYER_LABEL_OFFSET: f32 = 0.3;
 const PLAYER_NAME_FULL_SIZE_DISTANCE: f32 = 5.0;
-const WORLD_TEXT_BACKDROP: Color = 0xA000_0000;
 const SHADE_AMBIENT: f32 = 0.45;
 const SHADE_DIFFUSE: f32 = 0.55;
 const DEG_TO_RAD: f32 = 0.017_453_292;
@@ -177,7 +177,7 @@ fn draw_backdrop_text(
             position.x + text_size.x + pad_x,
             position.y + text_size.y + pad_y,
         ),
-        WORLD_TEXT_BACKDROP,
+        theme::TEXT_BACKDROP,
     );
     imgui::add_text(draw, font, size, position, tint, text);
 }
@@ -298,9 +298,9 @@ fn draw_shape(
 
         let alpha = (alpha * 255.0 + 0.5) as u8;
         let base = if box_.material == shapes::MATERIAL_PRIMARY {
-            imgui::color(255, 255, 255, alpha)
+            theme::with_alpha(theme::SHAPE_PRIMARY, alpha)
         } else {
-            imgui::color(0, 0, 0, alpha)
+            theme::with_alpha(theme::SHAPE_SECONDARY, alpha)
         };
 
         for face in FACES {
@@ -397,7 +397,7 @@ fn draw_screen_texts(frame: &Frame, startup_message: Option<&str>) {
             font,
             note_font_size,
             imgui::vec2((size.x - text_size.x) * 0.5, y),
-            imgui::color(255, 255, 255, 255),
+            theme::text(),
             text,
         );
         y += line_height;
@@ -655,7 +655,7 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
                 position[0] - text_size.x * 0.5,
                 position[1] - PLAYER_LABEL_OFFSET * pixels_per_unit - text_size.y,
             ),
-            imgui::color(255, 255, 255, 255),
+            theme::text(),
             name,
         );
     }
@@ -678,12 +678,10 @@ pub fn draw_chat(frame: &Frame) {
 
     for line in &frame.chat {
         let tint = match line.system {
-            Some(crate::client::SystemMessageKind::Info) => {
-                imgui::color_u32(super::imgui::COLOR_TEXT_DISABLED)
-            }
-            Some(crate::client::SystemMessageKind::Error) => imgui::color(255, 120, 120, 255),
-            Some(crate::client::SystemMessageKind::Success) => imgui::color(120, 220, 120, 255),
-            None => imgui::color(255, 255, 255, 255),
+            Some(crate::client::SystemMessageKind::Info) => theme::text_disabled(),
+            Some(crate::client::SystemMessageKind::Error) => theme::ERROR,
+            Some(crate::client::SystemMessageKind::Success) => theme::SUCCESS,
+            None => theme::text(),
         };
         let text = format!("{}: {}", line.player_name, line.text);
         draw_backdrop_text(draw, font, font_size, imgui::vec2(margin, y), tint, &text);

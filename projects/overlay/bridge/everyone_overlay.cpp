@@ -3,6 +3,7 @@
 #include <mutex>
 #include <thread>
 
+#include <imgui.h>
 #include <InGameOverlay/RendererDetector.h>
 
 #include "debug_log.h"
@@ -13,6 +14,21 @@ std::mutex g_mutex;
 std::thread *g_worker = nullptr;
 std::atomic<bool> g_started{false};
 InGameOverlay::RendererHook_t *g_renderer = nullptr;
+ImFontAtlas *g_font_atlas = nullptr;
+
+void SetupFontAtlas(const unsigned char *font_data, int font_size) {
+  if (font_data == nullptr || font_size <= 0)
+    return;
+
+  g_font_atlas = IM_NEW(ImFontAtlas)();
+  ImFontConfig config;
+  config.FontDataOwnedByAtlas = false;
+  config.OversampleH = 2;
+  config.OversampleV = 2;
+  config.PixelSnapH = false;
+  g_font_atlas->AddFontFromMemoryTTF(
+      const_cast<unsigned char *>(font_data), font_size, 18.0f, &config);
+}
 
 void ApplyInputCaptureLocked(bool open) {
   if (g_renderer == nullptr)
@@ -78,16 +94,20 @@ void WorkerMain() {
 
   InGameOverlay::ToggleKey toggle_keys[] = {InGameOverlay::ToggleKey::F3};
   const bool hook_started = renderer->StartHook(
-      []() { everyone_overlay_toggle(); }, toggle_keys, keyboard_capture ? 1 : 0);
+      []() { everyone_overlay_toggle(); }, toggle_keys, keyboard_capture ? 1 : 0,
+      g_font_atlas);
   DebugLog("[everyone-overlay] StartHook returned %d", hook_started ? 1 : 0);
 }
 } // namespace
 
-extern "C" int everyone_overlay_native_start(const char *log_path) {
+extern "C" int everyone_overlay_native_start(const char *log_path,
+                                             const unsigned char *font_data,
+                                             int font_size) {
   if (g_started.exchange(true))
     return 0;
 
   DebugLogSetPath(log_path);
+  SetupFontAtlas(font_data, font_size);
   g_worker = new std::thread(WorkerMain);
   return 0;
 }

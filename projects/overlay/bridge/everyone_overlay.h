@@ -5,7 +5,8 @@
 extern "C" {
 #endif
 
-int everyone_overlay_native_start(const char *log_path);
+int everyone_overlay_native_start(const char *log_path,
+                                  const unsigned char *font_data, int font_size);
 void everyone_overlay_native_set_input_capture(int open);
 
 void everyone_overlay_draw(void);

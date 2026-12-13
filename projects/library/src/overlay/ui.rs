@@ -4,6 +4,7 @@ use everyone_protocol::message_types::{PlayerFeature, PlayerFeatures};
 
 use super::imgui::{self, Key};
 use super::imgui_ffi as raw;
+use super::theme;
 use super::{ConfigValues, OverlayState};
 use crate::client::Client;
 
@@ -300,9 +301,9 @@ fn draw_feature_status(unlocked: bool) {
     let radius = size * 0.28;
     let thickness = (size * 0.1).max(1.0);
     let tint = if unlocked {
-        imgui::color(86, 200, 120, 255)
+        theme::SUCCESS
     } else {
-        imgui::color(150, 150, 150, 255)
+        theme::text_disabled()
     };
 
     if unlocked {

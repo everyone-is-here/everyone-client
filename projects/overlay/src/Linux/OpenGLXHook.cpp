@@ -173,7 +173,12 @@ void OpenGLXHook_t::_PrepareForOverlay(Display* display, GLXDrawable drawable)
 
         ImGui::Render();
 
+        const GLboolean srgb_enabled = glIsEnabled(GL_FRAMEBUFFER_SRGB);
+        if (srgb_enabled)
+            glDisable(GL_FRAMEBUFFER_SRGB);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+        if (srgb_enabled)
+            glEnable(GL_FRAMEBUFFER_SRGB);
 
         if (screenshotType == ScreenshotType_t::AfterOverlay)
             _HandleScreenshot();

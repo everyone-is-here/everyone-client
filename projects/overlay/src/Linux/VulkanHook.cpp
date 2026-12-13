@@ -1455,7 +1455,7 @@ VulkanHook_t::VulkanHook_t() :
     _VulkanImageSampler(VK_NULL_HANDLE),
     _VulkanImageDescriptorSetLayout(VK_NULL_HANDLE),
     _VulkanRenderPass(VK_NULL_HANDLE),
-    _VulkanTargetFormat(VK_FORMAT_R8G8B8A8_UNORM),
+    _VulkanTargetFormat(VK_FORMAT_B8G8R8A8_UNORM),
     _VulkanDevice(VK_NULL_HANDLE),
     _VulkanQueue(VK_NULL_HANDLE),
     _ImGuiFontAtlas(nullptr),

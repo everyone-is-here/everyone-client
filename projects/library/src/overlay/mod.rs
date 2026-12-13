@@ -1,6 +1,7 @@
 mod bridge_ffi;
 mod imgui;
 mod imgui_ffi;
+mod theme;
 mod ui;
 mod world;
 
@@ -92,7 +93,14 @@ pub fn start(client: Arc<Client>) -> bool {
     let log_path = LOG_PATH
         .get()
         .map_or(std::ptr::null(), |path| path.as_ptr());
-    unsafe { bridge_ffi::everyone_overlay_native_start(log_path) == 0 }
+    let font_data = theme::FONT_DATA;
+    unsafe {
+        bridge_ffi::everyone_overlay_native_start(
+            log_path,
+            font_data.as_ptr(),
+            font_data.len() as c_int,
+        ) == 0
+    }
 }
 
 fn stop_recording_if_any() {
@@ -159,6 +167,7 @@ pub extern "C" fn everyone_overlay_draw() {
     };
 
     client.advance_render();
+    theme::apply();
     let frame = crate::render::frame(&client);
 
     let mut actions = ui::Actions::default();
