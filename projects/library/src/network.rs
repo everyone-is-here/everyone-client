@@ -76,6 +76,8 @@ pub fn spawn(client: Arc<Client>) {
 }
 
 fn run_session(client: &Arc<Client>) -> Result<()> {
+    let _ = client.take_reconnect_request();
+
     #[cfg(feature = "overlay")]
     report_connecting(client);
 
@@ -116,6 +118,11 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
 
     loop {
         if client.is_shutdown() {
+            return Ok(());
+        }
+
+        if client.take_reconnect_request() {
+            log::info!("Reconnect requested; reconnecting");
             return Ok(());
         }
 

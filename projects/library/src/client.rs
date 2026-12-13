@@ -207,6 +207,7 @@ pub struct Client {
     pub(crate) voice_audio_started: AtomicBool,
     #[cfg(feature = "audio")]
     pub(crate) mic: crate::audio::MicManager,
+    reconnect_requested: AtomicBool,
     fatal: AtomicBool,
     shutdown: AtomicBool,
 }
@@ -251,6 +252,7 @@ impl Client {
             voice_audio_started: AtomicBool::new(false),
             #[cfg(feature = "audio")]
             mic: crate::audio::MicManager::new(),
+            reconnect_requested: AtomicBool::new(false),
             fatal: AtomicBool::new(false),
             shutdown: AtomicBool::new(false),
         });
@@ -302,10 +304,9 @@ impl Client {
     }
 
     pub fn copy_to_my_config(&self, id: &str) -> Result<()> {
-        let settings = crate::settings::copy_to_my_config(id)?;
-        if crate::settings::selected_config_id().as_deref() == Some(crate::settings::MY_CONFIG_ID) {
-            self.apply_settings(settings);
-        }
+        crate::settings::copy_to_my_config(id)?;
+        let settings = crate::settings::use_config(crate::settings::MY_CONFIG_ID)?;
+        self.apply_settings(settings);
         Ok(())
     }
 
@@ -365,6 +366,7 @@ impl Client {
     }
 
     fn apply_settings(&self, settings: Settings) {
+        crate::settings::set(settings.clone());
         self.local.set_base_scale(settings.base_scale);
         *self
             .settings
@@ -802,6 +804,14 @@ impl Client {
 
     pub fn shutdown(&self) {
         self.shutdown.store(true, Ordering::Release);
+    }
+
+    pub fn request_reconnect(&self) {
+        self.reconnect_requested.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn take_reconnect_request(&self) -> bool {
+        self.reconnect_requested.swap(false, Ordering::AcqRel)
     }
 }
 

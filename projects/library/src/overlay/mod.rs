@@ -29,8 +29,6 @@ pub struct OverlayState {
     pub open_chat_tab: bool,
     pub input: [u8; 256],
     pub active_tab: ui::Tab,
-    pub edit_config_open: bool,
-    pub last_selected_config_id: String,
     pub upload_pending: bool,
     pub delete_confirm_id: String,
     pub delete_confirm_label: String,
@@ -48,8 +46,6 @@ impl OverlayState {
             open_chat_tab: false,
             input: [0; 256],
             active_tab: ui::Tab::Chat,
-            edit_config_open: false,
-            last_selected_config_id: String::new(),
             upload_pending: false,
             delete_confirm_id: String::new(),
             delete_confirm_label: String::new(),
@@ -188,12 +184,6 @@ pub extern "C" fn everyone_overlay_draw() {
     if actions.close {
         state.open = false;
     }
-    if actions.toggle_edit {
-        state.edit_config_open = !state.edit_config_open;
-    }
-    if actions.open_edit {
-        state.edit_config_open = true;
-    }
 
     if state.open {
         world::draw_chat(&frame);
@@ -301,6 +291,9 @@ fn apply_actions(client: &Arc<Client>, actions: ui::Actions) {
 
     if actions.dump_scene {
         client.request_scene_dump();
+    }
+    if actions.reconnect {
+        client.request_reconnect();
     }
     if actions.spawn_player {
         client.debug_spawn_player();

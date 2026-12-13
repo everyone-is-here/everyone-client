@@ -1,6 +1,6 @@
 use std::ffi::CStr;
 
-use everyone_protocol::message_types::PlayerFeature;
+use everyone_protocol::message_types::{PlayerFeature, PlayerFeatures};
 
 use super::imgui::{self, Key};
 use super::imgui_ffi as raw;
@@ -33,21 +33,64 @@ impl Tab {
         Self::Features,
     ];
 
-    fn label(self) -> &'static str {
+    fn label(self, features: PlayerFeatures) -> String {
         match self {
-            Self::Chat => "Chat",
-            Self::Voice => "Voice chat",
-            Self::Configs => "Configs",
-            Self::Tools => "Tools",
-            Self::Features => "Available Features",
+            Self::Chat => "Chat".to_string(),
+            Self::Voice => "Voice chat".to_string(),
+            Self::Configs => "Configs".to_string(),
+            Self::Tools => "Tools".to_string(),
+            Self::Features => {
+                let unlocked = PATREON_FEATURES
+                    .iter()
+                    .chain(DISCORD_FEATURES.iter())
+                    .filter(|feature| features.allows(feature.feature))
+                    .count();
+                let total = PATREON_FEATURES.len() + DISCORD_FEATURES.len();
+                format!("Available Features ({unlocked}/{total})")
+            }
         }
     }
 }
 
+struct FeatureInfo {
+    feature: PlayerFeature,
+    label: &'static str,
+    description: Option<&'static str>,
+}
+
+const PATREON_FEATURES: [FeatureInfo; 2] = [
+    FeatureInfo {
+        feature: PlayerFeature::RewardLow,
+        label: "1 Mod Enjoyer Pet",
+        description: Some("Requires Mod Enjoyer Patreon Tier"),
+    },
+    FeatureInfo {
+        feature: PlayerFeature::RewardHigh,
+        label: "3 Mod Connoisseur Pets",
+        description: Some("Requires Mod Connoisseur Patreon Tier"),
+    },
+];
+
+const DISCORD_FEATURES: [FeatureInfo; 3] = [
+    FeatureInfo {
+        feature: PlayerFeature::CollectibleCollector,
+        label: "1 Collector Pet",
+        description: Some("Complete the scavenger hunt on Discord"),
+    },
+    FeatureInfo {
+        feature: PlayerFeature::Voice,
+        label: "Proximity Voice Chat",
+        description: None,
+    },
+    FeatureInfo {
+        feature: PlayerFeature::Notes,
+        label: "Drop Notes",
+        description: None,
+    },
+];
+
 #[derive(Default)]
 pub struct Actions {
-    pub toggle_edit: bool,
-    pub open_edit: bool,
     pub toggle: bool,
     pub close: bool,
     pub submit: Option<String>,
@@ -59,6 +102,7 @@ pub struct Actions {
     pub dump_scene: bool,
     pub spawn_player: bool,
     pub start_recording: bool,
+    pub reconnect: bool,
     pub render_local: Option<bool>,
     pub config_edit: Option<ConfigValues>,
     pub global: Option<GlobalSettings>,
@@ -74,7 +118,6 @@ struct Shortcuts {
     reset_settings: char,
     refresh_configs: char,
     next_config: char,
-    edit_config: char,
     upload_config: char,
     copy_config: char,
     delete_config: char,
@@ -95,7 +138,6 @@ const SHORTCUTS: Shortcuts = Shortcuts {
     reset_settings: 'R',
     refresh_configs: 'R',
     next_config: 'N',
-    edit_config: 'E',
     upload_config: 'S',
     copy_config: 'C',
     delete_config: 'D',
@@ -310,6 +352,12 @@ fn draw_feature_row(unlocked: bool, label: &str, description: Option<&str>) {
         imgui::unindent(indent);
     }
     imgui::pop_id();
+}
+
+fn draw_feature_rows(features: PlayerFeatures, rows: &[FeatureInfo]) {
+    for row in rows {
+        draw_feature_row(features.allows(row.feature), row.label, row.description);
+    }
 }
 
 fn input_string(state: &OverlayState) -> String {
@@ -548,14 +596,11 @@ fn draw_action_buttons(
     selected: bool,
     actions: &mut Actions,
 ) {
-    let is_my = config.id == MY_CONFIG_ID;
-
     let style = imgui::style();
     let shortcut_width = imgui::text_size("[C]").x + style.ItemSpacing.x;
     let upload_width = imgui::text_size("Share").x + style.FramePadding.x * 2.0;
     let copy_width = imgui::text_size("Copy").x + style.FramePadding.x * 2.0;
     let delete_width = imgui::text_size("Delete").x + style.FramePadding.x * 2.0;
-    let edit_width = imgui::text_size("Edit").x + style.FramePadding.x * 2.0;
     let selected_width = if selected { shortcut_width } else { 0.0 };
     let mut buttons_width = 0.0;
 
@@ -573,12 +618,6 @@ fn draw_action_buttons(
             buttons_width += style.ItemSpacing.x;
         }
         buttons_width += selected_width + copy_width;
-    }
-    if is_my {
-        if buttons_width > 0.0 {
-            buttons_width += style.ItemSpacing.x;
-        }
-        buttons_width += selected_width + edit_width;
     }
     if buttons_width > 0.0 {
         imgui::set_cursor_pos_x(
@@ -623,23 +662,6 @@ fn draw_action_buttons(
         }
         imgui::set_tooltip("Overwrite my config with a copy of this config");
     }
-
-    if is_my {
-        if config.can_upload || config.can_edit || config.can_copy {
-            imgui::same_line();
-        }
-        if selected {
-            shortcut_prompt(SHORTCUTS.edit_config);
-        }
-        if imgui::small_button("Edit") {
-            if selected {
-                actions.toggle_edit = true;
-            } else {
-                actions.open_edit = true;
-                actions.use_config = Some(config.id.clone());
-            }
-        }
-    }
 }
 
 fn draw_config_table(
@@ -658,19 +680,16 @@ fn draw_config_table(
     let upload_width = imgui::text_size("Share").x + style.FramePadding.x * 2.0;
     let copy_width = imgui::text_size("Copy").x + style.FramePadding.x * 2.0;
     let delete_width = imgui::text_size("Delete").x + style.FramePadding.x * 2.0;
-    let edit_width = imgui::text_size("Edit").x + style.FramePadding.x * 2.0;
     let upload_prompt_width = shortcut_width + upload_width;
     let copy_prompt_width = shortcut_width + copy_width;
     let delete_copy_width =
         shortcut_width + delete_width + style.ItemSpacing.x + shortcut_width + copy_width;
     let share_copy_width = upload_prompt_width + style.ItemSpacing.x + copy_prompt_width;
-    let upload_edit_width = upload_prompt_width + style.ItemSpacing.x + shortcut_width + edit_width;
     let action_width = [
         upload_prompt_width,
         delete_copy_width,
         copy_prompt_width,
         share_copy_width,
-        upload_edit_width,
     ]
     .into_iter()
     .fold(0.0_f32, f32::max)
@@ -795,28 +814,13 @@ fn draw_configs_tab(
         .iter()
         .position(|config| selected_id == Some(config.id.as_str()));
 
-    if let Some(selected) = selected_id
-        && selected != state.last_selected_config_id
-    {
-        if selected != MY_CONFIG_ID {
-            state.edit_config_open = false;
-        }
-        state.last_selected_config_id = selected.to_string();
-    }
-
     if imgui::is_key_pressed(imgui::key(SHORTCUTS.next_config)) && !configs.is_empty() {
         let next = selected_index.map_or(0, |index| (index + 1) % configs.len());
         actions.use_config = Some(configs[next].id.clone());
-        if configs[next].id != MY_CONFIG_ID {
-            state.edit_config_open = false;
-        }
     }
 
     if let Some(index) = selected_index {
         let selected = &configs[index];
-        if selected.id == MY_CONFIG_ID && imgui::is_key_pressed(imgui::key(SHORTCUTS.edit_config)) {
-            state.edit_config_open = !state.edit_config_open;
-        }
         if selected.can_upload
             && !state.upload_pending
             && imgui::is_key_pressed(imgui::key(SHORTCUTS.upload_config))
@@ -846,8 +850,7 @@ fn draw_configs_tab(
         .collect();
     let all_rows: Vec<&ConfigEntry> = configs.iter().collect();
 
-    let edit_visible =
-        state.edit_config_open && selected_id == Some(MY_CONFIG_ID) && !my_rows.is_empty();
+    let edit_visible = selected_id == Some(MY_CONFIG_ID) && !my_rows.is_empty();
 
     if edit_visible {
         draw_config_table(state, actions, "##configs_my", &my_rows, selected_id);
@@ -924,16 +927,7 @@ fn draw_features_tab(client: &Client, actions: &mut Actions) {
         actions.open_url = Some(PATREON_URL.to_string());
     }
     imgui::spacing();
-    draw_feature_row(
-        client.features().allows(PlayerFeature::RewardLow),
-        "1 Mod Enjoyer Pet",
-        Some("Requires Mod Enjoyer Patreon Tier"),
-    );
-    draw_feature_row(
-        client.features().allows(PlayerFeature::RewardHigh),
-        "3 Mod Connoisseur Pets",
-        Some("Requires Mod Connoisseur Patreon Tier"),
-    );
+    draw_feature_rows(client.features(), &PATREON_FEATURES);
 
     imgui::dummy(imgui::vec2(0.0, imgui::text_line_height()));
     imgui::text_bold("Discord Member Features");
@@ -944,23 +938,12 @@ fn draw_features_tab(client: &Client, actions: &mut Actions) {
         actions.open_url = Some(DISCORD_URL.to_string());
     }
     imgui::spacing();
-    draw_feature_row(
-        client
-            .features()
-            .allows(PlayerFeature::CollectibleCollector),
-        "1 Collector Pet",
-        Some("Complete the scavenger hunt on Discord"),
-    );
-    draw_feature_row(
-        client.features().allows(PlayerFeature::Voice),
-        "Proximity Voice Chat",
-        None,
-    );
-    draw_feature_row(
-        client.features().allows(PlayerFeature::Notes),
-        "Drop Notes",
-        None,
-    );
+    draw_feature_rows(client.features(), &DISCORD_FEATURES);
+
+    imgui::dummy(imgui::vec2(0.0, imgui::text_line_height()));
+    if imgui::button("Re-check feature access (will disconnect you momentarily)") {
+        actions.reconnect = true;
+    }
 }
 
 pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) {
@@ -974,7 +957,8 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) {
         return;
     }
 
-    let features_bits = client.features().bits();
+    let features = client.features();
+    let features_bits = features.bits();
     let settings = settings::get();
     let configs = settings::configs();
     let selected_id = settings::selected_config_id();
@@ -1016,7 +1000,7 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) {
             } else {
                 0
             };
-            if !imgui::begin_tab_item(tab.label(), flags) {
+            if !imgui::begin_tab_item(&tab.label(features), flags) {
                 continue;
             }
 
