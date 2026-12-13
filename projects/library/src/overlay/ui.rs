@@ -36,9 +36,8 @@ impl Tab {
     fn label(self, features: PlayerFeatures) -> String {
         match self {
             Self::Chat => "Chat".to_string(),
-            Self::Voice => "Voice chat".to_string(),
-            Self::Configs => "Configs".to_string(),
-            Self::Tools => "Tools".to_string(),
+            Self::Voice => "Voice".to_string(),
+            Self::Configs => "Game Config".to_string(),
             Self::Features => {
                 let unlocked = PATREON_FEATURES
                     .iter()
@@ -46,8 +45,9 @@ impl Tab {
                     .filter(|feature| features.allows(feature.feature))
                     .count();
                 let total = PATREON_FEATURES.len() + DISCORD_FEATURES.len();
-                format!("Available Features ({unlocked}/{total})")
+                format!("Unlock Features ({unlocked}/{total})")
             }
+            Self::Tools => "Tools".to_string(),
         }
     }
 }
@@ -906,15 +906,15 @@ fn draw_tools_tab(actions: &mut Actions, recording: bool, render_local: bool) {
 
     imgui::separator();
     imgui::spacing();
+    imgui::text_disabled_wrapped(
+        "Find this folder by clicking the mod in Rai Pal. You can also tell your AI agent to inspect this dump and edit my-config.json",
+    );
     shortcut_prompt(SHORTCUTS.dump_scene);
     if imgui::button("Dump Scene to File")
         || imgui::is_key_pressed(imgui::key(SHORTCUTS.dump_scene))
     {
         actions.dump_scene = true;
     }
-    imgui::set_tooltip(
-        "Find this folder by clicking the mod in Rai Pal. You can also tell your AI agent to inspect this dump and edit my-config.json",
-    );
 }
 
 fn draw_features_tab(client: &Client, actions: &mut Actions) {
