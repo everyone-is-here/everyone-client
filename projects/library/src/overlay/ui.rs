@@ -947,7 +947,7 @@ fn draw_features_tab(client: &Client, actions: &mut Actions) {
     }
 }
 
-pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) {
+pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) -> f32 {
     if imgui::take_toggle_character(state.toggle_character) {
         actions.toggle = true;
     }
@@ -955,7 +955,7 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) {
     imgui::set_mouse_draw_cursor(state.open);
 
     if !state.open {
-        return;
+        return 0.0;
     }
 
     let features = client.features();
@@ -965,7 +965,7 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) {
     let selected_id = settings::selected_config_id();
     let mut global = global_settings::get();
 
-    let margin = 16.0 * TEXT_SCALE;
+    let margin = theme::WINDOW_MARGIN;
     let display_size = imgui::display_size();
     imgui::set_next_window_pos(imgui::vec2(margin, margin));
     imgui::set_next_window_size(imgui::vec2((display_size.x - margin * 2.0).max(1.0), 0.0));
@@ -1084,6 +1084,8 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) {
         }
     }
 
+    let window_bottom = imgui::window_pos().y + imgui::window_size().y;
     imgui::pop_font();
     imgui::end_window();
+    window_bottom
 }

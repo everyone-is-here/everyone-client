@@ -20,6 +20,8 @@ pub const WINDOW_NO_BRING_TO_FRONT: raw::ImGuiWindowFlags =
     raw::ImGuiWindowFlags__ImGuiWindowFlags_NoBringToFrontOnFocus as raw::ImGuiWindowFlags;
 pub const WINDOW_ALWAYS_AUTO_RESIZE: raw::ImGuiWindowFlags =
     raw::ImGuiWindowFlags__ImGuiWindowFlags_AlwaysAutoResize as raw::ImGuiWindowFlags;
+pub const WINDOW_NO_SAVED_SETTINGS: raw::ImGuiWindowFlags =
+    raw::ImGuiWindowFlags__ImGuiWindowFlags_NoSavedSettings as raw::ImGuiWindowFlags;
 pub const CONFIG_ALWAYS: raw::ImGuiCond = raw::ImGuiCond__ImGuiCond_Always as raw::ImGuiCond;
 pub const CHILD_BORDERS: raw::ImGuiChildFlags =
     raw::ImGuiChildFlags__ImGuiChildFlags_Borders as raw::ImGuiChildFlags;
@@ -118,6 +120,17 @@ pub fn text_disabled(value: &str) {
     unsafe { raw::igPushStyleColor_U32(COLOR_TEXT, tint) };
     text(value);
     unsafe { raw::igPopStyleColor(1) };
+}
+pub fn text_colored_wrapped(color: Color, value: &str) {
+    unsafe {
+        raw::igPushStyleColor_U32(COLOR_TEXT, color);
+        raw::igPushTextWrapPos(0.0);
+    }
+    text(value);
+    unsafe {
+        raw::igPopTextWrapPos();
+        raw::igPopStyleColor(1);
+    }
 }
 pub fn text_bold(value: &str) {
     text(value);
@@ -360,7 +373,7 @@ pub fn pop_id() {
 }
 
 pub fn push_font() {
-    unsafe { raw::igPushFont(ptr::null_mut(), style().FontSizeBase * 1.5) };
+    unsafe { raw::igPushFont(ptr::null_mut(), style().FontSizeBase) };
 }
 
 pub fn pop_font() {
@@ -369,6 +382,18 @@ pub fn pop_font() {
 
 pub fn set_next_window_pos(position: raw::ImVec2_c) {
     unsafe { raw::igSetNextWindowPos(position, CONFIG_ALWAYS, vec2(0.0, 0.0)) };
+}
+
+pub fn set_next_window_pos_pivot(position: raw::ImVec2_c, pivot: raw::ImVec2_c) {
+    unsafe { raw::igSetNextWindowPos(position, CONFIG_ALWAYS, pivot) };
+}
+
+pub fn set_next_window_size_constraints(min: raw::ImVec2_c, max: raw::ImVec2_c) {
+    unsafe { raw::igSetNextWindowSizeConstraints(min, max, None, ptr::null_mut()) };
+}
+
+pub fn scroll_here_y(center_y_ratio: f32) {
+    unsafe { raw::igSetScrollHereY(center_y_ratio) };
 }
 
 pub fn set_next_window_size(size: raw::ImVec2_c) {

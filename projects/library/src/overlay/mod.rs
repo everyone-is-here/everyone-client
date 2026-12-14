@@ -37,6 +37,7 @@ pub struct OverlayState {
     pub startup_deadline: f64,
     pub keyboard_capture: bool,
     pub toggle_character: char,
+    pub chat_marker: String,
 }
 
 impl OverlayState {
@@ -54,6 +55,7 @@ impl OverlayState {
             startup_deadline: 0.0,
             keyboard_capture: true,
             toggle_character: TOGGLE_KEY,
+            chat_marker: String::new(),
         }
     }
 }
@@ -179,7 +181,7 @@ pub extern "C" fn everyone_overlay_draw() {
     let startup_message = (time < state.startup_deadline).then(|| ui::startup_message(&state));
 
     world::draw(&client, &frame, startup_message.as_deref());
-    ui::draw(&client, &mut state, &mut actions);
+    let main_bottom = ui::draw(&client, &mut state, &mut actions);
 
     let mut overlay_opened = false;
     if actions.toggle {
@@ -195,7 +197,9 @@ pub extern "C" fn everyone_overlay_draw() {
     }
 
     if state.open {
-        world::draw_chat(&frame);
+        world::draw_chat(&frame, &mut state, main_bottom);
+    } else {
+        state.chat_marker.clear();
     }
     let open = state.open;
     drop(state);

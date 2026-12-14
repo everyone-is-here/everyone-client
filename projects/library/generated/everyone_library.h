@@ -54,7 +54,7 @@
 
 #define NOTE_REVEAL_DISTANCE 1.0
 
-#define CHAT_DISPLAY_LINES 10
+#define CHAT_DISPLAY_LINES 50
 
 #define MESH_CUBE 0
 
@@ -157,6 +157,8 @@ typedef struct ShapeBox {
   int32_t mesh;
   int32_t material;
 } ShapeBox;
+
+
 
 
 

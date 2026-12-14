@@ -13,7 +13,7 @@ const PET_FOLLOW_SPEED: f32 = 1.6;
 const PET_ROTATION_SPEED: f32 = 3.0;
 pub const NOTE_REVEAL_DISTANCE: f32 = 1.0;
 pub const CHAT_TAG_DURATION: Duration = Duration::from_secs(10);
-pub const CHAT_DISPLAY_LINES: usize = 10;
+pub const CHAT_DISPLAY_LINES: usize = 50;
 
 pub struct FramePlayer {
     pub id: i32,

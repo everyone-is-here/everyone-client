@@ -3,12 +3,14 @@ use super::imgui_ffi as raw;
 use super::theme;
 use crate::client::{Client, OriginTransform};
 use crate::render::{Frame, FramePlayer};
+use super::OverlayState;
 use crate::settings::{self, WorldTextScale};
 use crate::shapes::{self, ShapeBox};
 use crate::spatial;
 
-const TEXT_SCALE: f32 = 1.5;
 const WORLD_TEXT_SCALE: f32 = 2.0;
+const CHAT_WIDTH: f32 = 630.0;
+const CHAT_MAX_HEIGHT: f32 = 200.0;
 const PLAYER_NAME_TEXT_SCALE: f32 = WORLD_TEXT_SCALE * 2.0 / 3.0;
 const SHAPE_MIN_DISTANCE: f32 = 0.3;
 const SHAPE_MAX_DISTANCE: f32 = 30.0;
@@ -386,7 +388,7 @@ fn draw_screen_texts(frame: &Frame, startup_message: Option<&str>) {
     let draw = imgui::background_draw_list();
     let font = imgui::font();
     let size = imgui::display_size();
-    let note_font_size = imgui::font_size() * WORLD_TEXT_SCALE;
+    let note_font_size = imgui::font_size();
     let line_height = note_font_size * 1.2;
     let mut y = size.y * 0.75 - line_height * nearby.len() as f32 * 0.5;
 
@@ -663,18 +665,43 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
     draw_screen_texts(frame, startup_message);
 }
 
-pub fn draw_chat(frame: &Frame) {
+pub fn draw_chat(frame: &Frame, state: &mut OverlayState, main_bottom: f32) {
     if frame.chat.is_empty() {
+        state.chat_marker.clear();
         return;
     }
 
-    let draw = imgui::background_draw_list();
-    let font = imgui::font();
-    let font_size = imgui::font_size() * TEXT_SCALE;
-    let line_height = font_size * 1.2;
-    let margin = 16.0 * TEXT_SCALE;
-    let size = imgui::display_size();
-    let mut y = size.y - margin - line_height * frame.chat.len() as f32;
+    let marker = frame
+        .chat
+        .last()
+        .map(|line| format!("{}: {}", line.player_name, line.text))
+        .unwrap_or_default();
+    let scroll_to_bottom = marker != state.chat_marker;
+    state.chat_marker = marker;
+
+    let display_size = imgui::display_size();
+    let margin = theme::WINDOW_MARGIN;
+    let available = (display_size.y - margin - main_bottom - margin).max(1.0);
+    let max_height = available.min(CHAT_MAX_HEIGHT);
+    imgui::set_next_window_pos_pivot(
+        imgui::vec2(margin, display_size.y - margin),
+        imgui::vec2(0.0, 1.0),
+    );
+    imgui::set_next_window_size_constraints(
+        imgui::vec2(CHAT_WIDTH, 0.0),
+        imgui::vec2(CHAT_WIDTH, max_height),
+    );
+    imgui::set_next_window_bg_alpha(0.8);
+    imgui::begin_window(
+        "##chat",
+        imgui::WINDOW_NO_TITLE_BAR
+            | imgui::WINDOW_NO_RESIZE
+            | imgui::WINDOW_NO_MOVE
+            | imgui::WINDOW_NO_COLLAPSE
+            | imgui::WINDOW_NO_BRING_TO_FRONT
+            | imgui::WINDOW_NO_SAVED_SETTINGS
+            | imgui::WINDOW_ALWAYS_AUTO_RESIZE,
+    );
 
     for line in &frame.chat {
         let tint = match line.system {
@@ -684,7 +711,11 @@ pub fn draw_chat(frame: &Frame) {
             None => theme::text(),
         };
         let text = format!("{}: {}", line.player_name, line.text);
-        draw_backdrop_text(draw, font, font_size, imgui::vec2(margin, y), tint, &text);
-        y += line_height;
+        imgui::text_colored_wrapped(tint, &text);
     }
+    if scroll_to_bottom {
+        imgui::scroll_here_y(1.0);
+    }
+
+    imgui::end_window();
 }

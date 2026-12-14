@@ -63,10 +63,7 @@ const COLORS: &[(u32, [f32; 4])] = &[
         raw::ImGuiCol__ImGuiCol_ScrollbarGrabActive,
         [0.294_117_66, 0.294_117_66, 0.294_117_66, 1.0],
     ),
-    (
-        raw::ImGuiCol__ImGuiCol_CheckMark,
-        [0.294_117_66, 0.294_117_66, 0.294_117_66, 1.0],
-    ),
+    (raw::ImGuiCol__ImGuiCol_CheckMark, ACCENT),
     (raw::ImGuiCol__ImGuiCol_CheckboxSelectedBg, ACCENT),
     (raw::ImGuiCol__ImGuiCol_SliderGrab, ACCENT),
     (raw::ImGuiCol__ImGuiCol_SliderGrabActive, ACCENT_ACTIVE),
@@ -144,6 +141,7 @@ const COLORS: &[(u32, [f32; 4])] = &[
     ),
 ];
 
+pub(crate) const WINDOW_MARGIN: f32 = 16.0;
 pub(crate) const FONT_DATA: &[u8] =
     include_bytes!("../../../overlay/deps/ImGui/misc/fonts/Roboto-Medium.ttf");
 pub(crate) const TEXT_BACKDROP: Color = 0xA000_0000;
@@ -169,7 +167,7 @@ pub(crate) fn apply() {
 
     style.Alpha = 1.0;
     style.DisabledAlpha = 0.1;
-    style.WindowPadding = vec2(5.0, 8.0);
+    style.WindowPadding = vec2(10.0, 16.0);
     style.WindowRounding = 10.0;
     style.WindowBorderSize = 0.0;
     style.WindowMinSize = vec2(30.0, 30.0);
@@ -181,7 +179,7 @@ pub(crate) fn apply() {
     style.PopupBorderSize = 0.0;
     style.FramePadding = vec2(10.0, 3.5);
     style.FrameRounding = 10.0;
-    style.FrameBorderSize = 0.0;
+    style.FrameBorderSize = 1.0;
     style.ItemSpacing = vec2(10.0, 8.0);
     style.ItemInnerSpacing = vec2(5.0, 5.0);
     style.CellPadding = vec2(4.0, 2.0);
