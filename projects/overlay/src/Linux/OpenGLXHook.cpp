@@ -28,6 +28,8 @@
 #include <imgui_internal.h>
 #include <backends/imgui_impl_opengl3.h>
 
+#include "../../bridge/debug_log.h"
+
 namespace InGameOverlay {
 
 #define TRY_HOOK_FUNCTION_OR_FAIL(NAME) do { if (!HookFunc(std::make_pair<void**, void*>(&(void*&)_##NAME, (void*)&OpenGLXHook_t::_My##NAME))) { \
@@ -173,12 +175,24 @@ void OpenGLXHook_t::_PrepareForOverlay(Display* display, GLXDrawable drawable)
 
         ImGui::Render();
 
+        GLint previous_framebuffer = 0;
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous_framebuffer);
+        static GLint logged_framebuffer = -1;
+        if (previous_framebuffer != logged_framebuffer)
+        {
+            DebugLog("[everyone-overlay][gl] framebuffer %d", previous_framebuffer);
+            logged_framebuffer = previous_framebuffer;
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
         const GLboolean srgb_enabled = glIsEnabled(GL_FRAMEBUFFER_SRGB);
         if (srgb_enabled)
             glDisable(GL_FRAMEBUFFER_SRGB);
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
         if (srgb_enabled)
             glEnable(GL_FRAMEBUFFER_SRGB);
+
+        glBindFramebuffer(GL_FRAMEBUFFER, previous_framebuffer);
 
         if (screenshotType == ScreenshotType_t::AfterOverlay)
             _HandleScreenshot();
