@@ -422,17 +422,14 @@ pub fn draw_preview(colors: PlayerColors, min: raw::ImVec2_c) {
     imgui::pop_clip_rect(draw);
 }
 
-fn draw_screen_texts(frame: &Frame, startup_message: Option<&str>) {
-    let mut nearby: Vec<&str> = frame
+fn draw_screen_texts(frame: &Frame, startup_keys: Option<&[String]>) {
+    let nearby: Vec<&str> = frame
         .notes
         .iter()
         .filter(|note| note.revealed)
         .map(|note| note.text.as_str())
         .collect();
-    if let Some(message) = startup_message {
-        nearby.push(message);
-    }
-    if nearby.is_empty() {
+    if nearby.is_empty() && startup_keys.is_none() {
         return;
     }
 
@@ -454,6 +451,9 @@ fn draw_screen_texts(frame: &Frame, startup_message: Option<&str>) {
     for text in nearby {
         imgui::text(text);
     }
+    if let Some(keys) = startup_keys {
+        super::ui::draw_startup_message(keys);
+    }
     imgui::end_window();
 }
 
@@ -461,14 +461,14 @@ fn player_name(player: &FramePlayer) -> &str {
     player.name.as_str()
 }
 
-pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
+pub fn draw(client: &Client, frame: &Frame, startup_keys: Option<&[String]>) {
     let display_size = imgui::display_size();
     if display_size.x <= 0.0 || display_size.y <= 0.0 {
         return;
     }
 
     let Some((camera, projection_values)) = &frame.camera else {
-        draw_screen_texts(frame, startup_message);
+        draw_screen_texts(frame, startup_keys);
         return;
     };
 
@@ -722,7 +722,7 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
         );
     }
 
-    draw_screen_texts(frame, startup_message);
+    draw_screen_texts(frame, startup_keys);
 }
 
 pub fn draw_chat(frame: &Frame, state: &mut OverlayState, main_bottom: f32) {

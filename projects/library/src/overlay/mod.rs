@@ -200,12 +200,12 @@ pub extern "C" fn everyone_overlay_draw() {
     if state.startup_deadline == 0.0 {
         state.startup_deadline = time + STARTUP_MESSAGE_SECONDS;
     }
-    let startup_message = (time < state.startup_deadline).then(|| ui::startup_message(&state));
+    let startup_keys = (time < state.startup_deadline).then(|| ui::startup_keys(&state));
 
     imgui::set_alpha(crate::global_settings::sanitize_in_game_ui_opacity(
         global.in_game_ui_opacity,
     ));
-    world::draw(&client, &frame, startup_message.as_deref());
+    world::draw(&client, &frame, startup_keys.as_deref());
     imgui::set_alpha(crate::global_settings::sanitize_everyone_menu_opacity(
         global.everyone_menu_opacity,
     ));

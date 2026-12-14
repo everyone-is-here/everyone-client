@@ -39,6 +39,8 @@ pub const TABLE_WIDTH_STRETCH: raw::ImGuiTableColumnFlags =
     raw::ImGuiTableColumnFlags__ImGuiTableColumnFlags_WidthStretch as raw::ImGuiTableColumnFlags;
 pub const TAB_SET_SELECTED: raw::ImGuiTabItemFlags =
     raw::ImGuiTabItemFlags__ImGuiTabItemFlags_SetSelected as raw::ImGuiTabItemFlags;
+pub const TAB_ITEM_LEADING: raw::ImGuiTabItemFlags =
+    raw::ImGuiTabItemFlags__ImGuiTabItemFlags_Leading as raw::ImGuiTabItemFlags;
 pub const COLOR_TEXT_DISABLED: raw::ImGuiCol =
     raw::ImGuiCol__ImGuiCol_TextDisabled as raw::ImGuiCol;
 pub const COLOR_TEXT: raw::ImGuiCol = raw::ImGuiCol__ImGuiCol_Text as raw::ImGuiCol;
@@ -240,7 +242,11 @@ pub fn input_width(width: f32) {
 }
 
 pub fn same_line() {
-    unsafe { raw::igSameLine(0.0, -1.0) };
+    same_line_with_spacing(-1.0);
+}
+
+pub fn same_line_with_spacing(spacing: f32) {
+    unsafe { raw::igSameLine(0.0, spacing) };
 }
 
 pub fn spacing() {
@@ -376,6 +382,11 @@ pub fn begin_tab_item(label: &str, flags: raw::ImGuiTabItemFlags) -> bool {
     unsafe { raw::igBeginTabItem(label.as_ptr(), ptr::null_mut(), flags) }
 }
 
+pub fn tab_item_spacing(id: &str, flags: raw::ImGuiTabItemFlags, width: f32) {
+    let id = string(id);
+    unsafe { raw::igTabItemSpacing(id.as_ptr(), flags, width) };
+}
+
 pub fn end_tab_item() {
     unsafe { raw::igEndTabItem() };
 }
@@ -393,11 +404,19 @@ pub fn queue_first_tab_focus(tab_bar_id: raw::ImGuiID) {
     if tab_bar.is_null() {
         return;
     }
-    let tab = unsafe { raw::igTabBarFindTabByOrder(tab_bar, 0) };
-    if tab.is_null() {
+    let mut order = 0;
+    loop {
+        let tab = unsafe { raw::igTabBarFindTabByOrder(tab_bar, order) };
+        if tab.is_null() {
+            return;
+        }
+        if unsafe { (*tab).Flags } & TAB_ITEM_LEADING != 0 {
+            order += 1;
+            continue;
+        }
+        unsafe { raw::igTabBarQueueFocus_TabItemPtr(tab_bar, tab) };
         return;
     }
-    unsafe { raw::igTabBarQueueFocus_TabItemPtr(tab_bar, tab) };
 }
 
 pub fn begin_combo(label: &str, preview: &str) -> bool {
@@ -429,6 +448,10 @@ pub fn pop_id() {
 
 pub fn push_font() {
     unsafe { raw::igPushFont(ptr::null_mut(), style().FontSizeBase) };
+}
+
+pub fn push_font_scaled(scale: f32) {
+    unsafe { raw::igPushFont(ptr::null_mut(), style().FontSizeBase * scale) };
 }
 
 pub fn pop_font() {
@@ -603,7 +626,38 @@ pub fn add_rect_filled(
     max: raw::ImVec2_c,
     tint: Color,
 ) {
-    unsafe { raw::ImDrawList_AddRectFilled(draw, min, max, with_style_alpha(tint), 0.0, 0) };
+    add_rect_filled_rounded(draw, min, max, tint, 0.0);
+}
+
+pub fn add_rect_filled_rounded(
+    draw: *mut raw::ImDrawList,
+    min: raw::ImVec2_c,
+    max: raw::ImVec2_c,
+    tint: Color,
+    rounding: f32,
+) {
+    unsafe { raw::ImDrawList_AddRectFilled(draw, min, max, with_style_alpha(tint), rounding, 0) };
+}
+
+pub fn add_rect(
+    draw: *mut raw::ImDrawList,
+    min: raw::ImVec2_c,
+    max: raw::ImVec2_c,
+    tint: Color,
+    rounding: f32,
+    thickness: f32,
+) {
+    unsafe {
+        raw::ImDrawList_AddRect(
+            draw,
+            min,
+            max,
+            with_style_alpha(tint),
+            rounding,
+            thickness,
+            0,
+        )
+    };
 }
 
 pub fn add_line(

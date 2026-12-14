@@ -1,6 +1,6 @@
 use everyone_protocol::message_types::{PlayerColors, PlayerFeature, PlayerFeatures};
 
-use super::imgui::{self, Key};
+use super::imgui;
 use super::imgui_ffi as raw;
 use super::theme;
 use super::{ConfigValues, OverlayState};
@@ -10,6 +10,7 @@ use crate::global_settings::{self, GlobalSettings, ListenerSource};
 use crate::settings::{self, ConfigEntry};
 
 const TEXT_SCALE: f32 = 1.5;
+const BADGE_FONT_SCALE: f32 = 0.75;
 const MY_CONFIG_ID: &str = "my";
 const DISCORD_URL: &str = "https://discord.com/invite/ShY9HN3TH2";
 const PATREON_URL: &str = "https://patreon.raicuparta.com";
@@ -143,6 +144,7 @@ struct Shortcuts {
     start_recording: char,
     render_local_player: char,
     dump_scene: char,
+    recheck_features: char,
 }
 
 const SHORTCUTS: Shortcuts = Shortcuts {
@@ -163,6 +165,7 @@ const SHORTCUTS: Shortcuts = Shortcuts {
     start_recording: 'R',
     render_local_player: 'L',
     dump_scene: 'D',
+    recheck_features: 'R',
 };
 
 struct CommandSuggestion {
@@ -189,66 +192,133 @@ const COMMAND_SUGGESTIONS: [CommandSuggestion; 3] = [
     },
 ];
 
-fn toggle_key_label(character: char) -> String {
-    format!("[{}]", character)
-}
-
-pub fn toggle_shortcut_labels(state: &OverlayState) -> String {
-    let mut label = String::new();
+pub(super) fn startup_keys(state: &OverlayState) -> Vec<String> {
+    let mut keys = Vec::new();
     if state.keyboard_capture {
-        label.push_str("[F3]");
+        keys.push("F3".to_string());
     }
     if state.toggle_character != '\0' {
-        if !label.is_empty() {
-            label.push(' ');
-        }
-        label.push_str(&toggle_key_label(state.toggle_character));
+        keys.push(state.toggle_character.to_string());
     }
-    label
+    keys
 }
 
-pub fn toggle_keys_label(state: &OverlayState) -> String {
-    let mut label = String::new();
-    if state.keyboard_capture {
-        label.push_str("F3");
-    }
-    if state.toggle_character != '\0' {
-        if !label.is_empty() {
-            label.push_str(" or ");
-        }
-        label.push(state.toggle_character);
-    }
-    label
+fn toggle_shortcut_keys(state: &OverlayState) -> Vec<String> {
+    let mut keys = startup_keys(state);
+    keys.push("Esc".to_string());
+    keys
 }
 
-pub fn startup_message(state: &OverlayState) -> String {
-    format!(
-        "Press {} to toggle the Everyone UI",
-        toggle_keys_label(state)
-    )
+fn badge_spacing() -> f32 {
+    imgui::style().ItemInnerSpacing.x
+}
+
+fn shortcut_badge_size(label: &str) -> raw::ImVec2_c {
+    let label = label.to_ascii_uppercase();
+    imgui::push_font_scaled(BADGE_FONT_SCALE);
+    let text_size = imgui::text_size(&label);
+    imgui::pop_font();
+    let style = imgui::style();
+    let padding = imgui::vec2(style.FramePadding.x * 0.5, style.FramePadding.y * 0.5);
+    let height = text_size.y + padding.y * 2.0;
+    let width = if label.chars().count() == 1 {
+        height
+    } else {
+        text_size.x + padding.x * 2.0
+    };
+    imgui::vec2(width, height)
+}
+
+fn shortcut_slot_width() -> f32 {
+    shortcut_badge_size("A").x + badge_spacing()
+}
+
+fn shortcut_badge_with_height(label: &str, row_height: f32) {
+    let label = label.to_ascii_uppercase();
+    let size = shortcut_badge_size(&label);
+    let row_height = row_height.max(size.y);
+    let start = imgui::cursor_screen_pos();
+    let top = start.y + (row_height - size.y) * 0.5;
+    let max = imgui::vec2(start.x + size.x, top + size.y);
+    let draw = imgui::window_draw_list();
+    let color = theme::text_disabled();
+    imgui::add_rect(
+        draw,
+        imgui::vec2(start.x, top),
+        max,
+        color,
+        0.0,
+        imgui::style().FrameBorderSize.max(1.0),
+    );
+    imgui::push_font_scaled(BADGE_FONT_SCALE);
+    let text_size = imgui::text_size(&label);
+    let font = imgui::font();
+    let font_size = imgui::font_size();
+    imgui::pop_font();
+    imgui::add_text(
+        draw,
+        font,
+        font_size,
+        imgui::vec2(
+            start.x + (size.x - text_size.x) * 0.5,
+            top + (size.y - text_size.y) * 0.5,
+        ),
+        color,
+        &label,
+    );
+    imgui::dummy(imgui::vec2(size.x, row_height));
+}
+
+fn shortcut_prompt_text_with_height(label: &str, row_height: f32) {
+    shortcut_badge_with_height(label, row_height);
+    imgui::same_line_with_spacing(badge_spacing());
 }
 
 fn shortcut_prompt_text(label: &str) {
-    imgui::text_disabled(label);
-    imgui::same_line();
+    shortcut_prompt_text_with_height(label, imgui::frame_height());
 }
 
-fn shortcut_label(key: Key) -> String {
-    if key == 0 {
-        return "[]".to_string();
-    }
-    let character = if (raw::ImGuiKey_ImGuiKey_0..=raw::ImGuiKey_ImGuiKey_9).contains(&key) {
-        (b'0' + (key - raw::ImGuiKey_ImGuiKey_0) as u8) as char
-    } else if (raw::ImGuiKey_ImGuiKey_A..=raw::ImGuiKey_ImGuiKey_Z).contains(&key) {
-        (b'A' + (key - raw::ImGuiKey_ImGuiKey_A) as u8) as char
-    } else {
-        return "[]".to_string();
-    };
-    format!("[{character}]")
+fn shortcut_prompt_with_height(character: char, row_height: f32) {
+    shortcut_prompt_text_with_height(&character.to_string(), row_height);
 }
 
 fn shortcut_prompt(character: char) {
-    shortcut_prompt_text(&shortcut_label(imgui::key(character)));
+    shortcut_prompt_with_height(character, imgui::frame_height());
+}
+
+fn shortcut_slot(character: Option<char>, row_height: f32) {
+    if let Some(character) = character {
+        shortcut_prompt_with_height(character, row_height);
+    } else {
+        let size = shortcut_badge_size("A");
+        imgui::dummy(imgui::vec2(size.x, row_height.max(size.y)));
+        imgui::same_line_with_spacing(badge_spacing());
+    }
+}
+
+fn shortcut_hint(key: &str, label: &str) {
+    shortcut_badge_with_height(key, imgui::text_line_height());
+    imgui::same_line_with_spacing(badge_spacing());
+    imgui::text_disabled(label);
+}
+
+pub(super) fn draw_startup_message(keys: &[String]) {
+    if keys.is_empty() {
+        imgui::text("Open Everyone Menu");
+        return;
+    }
+    for (index, key) in keys.iter().enumerate() {
+        if index > 0 {
+            imgui::same_line();
+        }
+        shortcut_badge_with_height(key, imgui::text_line_height());
+        if index + 1 < keys.len() {
+            imgui::same_line();
+            imgui::text("or");
+        }
+    }
+    imgui::same_line_with_spacing(badge_spacing());
+    imgui::text(": Open Everyone Menu");
 }
 
 fn checkbox_shortcut(character: char, label: &str, value: &mut bool) -> bool {
@@ -275,8 +345,6 @@ fn edit_config_value(
 ) -> bool {
     let mut changed = false;
     imgui::push_id(label);
-    imgui::text(label);
-    imgui::same_line();
     if imgui::button("--") {
         *value -= step_large;
         changed = true;
@@ -288,7 +356,8 @@ fn edit_config_value(
     }
     imgui::same_line();
     imgui::input_width(140.0 * text_scale());
-    if imgui::input_float("##value", value, format) {
+    let format = format!("{label}: {format}");
+    if imgui::input_float("##value", value, &format) {
         changed = true;
     }
     imgui::same_line();
@@ -413,15 +482,13 @@ fn draw_global_settings_tab(
     let before = global.clone();
     imgui::spacing();
 
-    imgui::text("UI Scale");
-    imgui::same_line();
     imgui::input_width(200.0 * text_scale());
     imgui::slider_float(
         "##ui_scale",
         &mut state.ui_scale_input,
         theme::MIN_UI_SCALE,
         theme::MAX_UI_SCALE,
-        "%.2f",
+        "UI Scale: %.2f",
     );
     if imgui::is_item_deactivated_after_edit() {
         global.ui_scale = theme::sanitize_ui_scale(state.ui_scale_input);
@@ -433,44 +500,36 @@ fn draw_global_settings_tab(
     }
 
     imgui::spacing();
-    imgui::text("Background Opacity");
-    imgui::same_line();
     imgui::input_width(200.0 * text_scale());
     imgui::slider_float(
         "##background_opacity",
         &mut global.background_opacity,
         global_settings::MIN_BACKGROUND_OPACITY,
         global_settings::MAX_BACKGROUND_OPACITY,
-        "%.2f",
+        "Background Opacity: %.2f",
     );
 
     imgui::spacing();
-    imgui::text("Everyone Menu Opacity");
-    imgui::same_line();
     imgui::input_width(200.0 * text_scale());
     imgui::slider_float(
         "##everyone_menu_opacity",
         &mut global.everyone_menu_opacity,
         global_settings::MIN_EVERYONE_MENU_OPACITY,
         global_settings::MAX_EVERYONE_MENU_OPACITY,
-        "%.2f",
+        "Everyone Menu Opacity: %.2f",
     );
 
     imgui::spacing();
-    imgui::text("In-game UI Opacity");
-    imgui::same_line();
     imgui::input_width(200.0 * text_scale());
     imgui::slider_float(
         "##in_game_ui_opacity",
         &mut global.in_game_ui_opacity,
         global_settings::MIN_IN_GAME_UI_OPACITY,
         global_settings::MAX_IN_GAME_UI_OPACITY,
-        "%.2f",
+        "In-game UI Opacity: %.2f",
     );
 
     imgui::spacing();
-    imgui::text("Server");
-    imgui::same_line();
     imgui::input_width(300.0 * text_scale());
     imgui::input_text(
         "##server",
@@ -478,6 +537,8 @@ fn draw_global_settings_tab(
         &mut state.server_input,
         0,
     );
+    imgui::same_line();
+    imgui::text("Server");
     imgui::same_line();
     let server_changed = buffer_string(&state.server_input) != global.server;
     imgui::begin_disabled(!server_changed);
@@ -535,15 +596,15 @@ fn draw_user_tab(
     imgui::dummy(preview_size);
     imgui::set_cursor_screen_pos(imgui::vec2(right_x, preview_start.y));
 
-    imgui::text("Primary Color");
-    imgui::same_line();
     imgui::color_edit3("##primary_color", &mut state.primary_color);
+    imgui::same_line();
+    imgui::text("Primary Color");
 
     let next_y = imgui::cursor_screen_pos().y;
     imgui::set_cursor_screen_pos(imgui::vec2(right_x, next_y));
-    imgui::text("Secondary Color");
-    imgui::same_line();
     imgui::color_edit3("##secondary_color", &mut state.secondary_color);
+    imgui::same_line();
+    imgui::text("Secondary Color");
 
     let next_y = imgui::cursor_screen_pos().y;
     imgui::set_cursor_screen_pos(imgui::vec2(right_x, next_y));
@@ -629,20 +690,21 @@ fn draw_chat_tab(
         } else {
             "Chat unavailable. Commands still work."
         };
-        let submitted = imgui::input_text(
+        let input_submitted = imgui::input_text(
             "##message",
             hint,
             &mut state.input,
             imgui::INPUT_ENTER_RETURNS_TRUE,
         );
         let input_active = imgui::is_item_active();
+        imgui::same_line();
+        shortcut_prompt_text("Enter");
+        let submitted = input_submitted || imgui::button("Send");
 
-        imgui::text_disabled(if chat_available {
-            "[Enter] to send"
-        } else {
-            "Chat is unavailable"
-        });
-        imgui::text_disabled("[/] to see available commands");
+        if !chat_available {
+            imgui::text_disabled("Chat is unavailable");
+        }
+        shortcut_hint("/", "to see available commands");
 
         if submitted {
             let text = input_string(state);
@@ -665,14 +727,15 @@ fn draw_chat_tab(
         imgui::begin_disabled(true);
         imgui::input_width(420.0 * text_scale());
         imgui::input_text("##message", "Start typing...", &mut state.input, 0);
+        imgui::same_line();
+        shortcut_prompt_text("Enter");
+        imgui::button("Send");
         imgui::end_disabled();
 
-        imgui::text_disabled(if chat_available {
-            "[Enter] to send"
-        } else {
-            "Chat is unavailable"
-        });
-        imgui::text_disabled("[/] to see available commands");
+        if !chat_available {
+            imgui::text_disabled("Chat is unavailable");
+        }
+        shortcut_hint("/", "to see available commands");
     }
 }
 
@@ -703,8 +766,6 @@ fn draw_voice_tab(client: &Client, global: &mut GlobalSettings) -> bool {
     );
 
     shortcut_prompt(SHORTCUTS.mic_device);
-    imgui::text("Mic device");
-    imgui::same_line();
 
     #[cfg(feature = "audio")]
     let mic_devices = client.mic.names();
@@ -712,7 +773,7 @@ fn draw_voice_tab(client: &Client, global: &mut GlobalSettings) -> bool {
     let mic_devices: Vec<String> = Vec::new();
 
     if mic_devices.is_empty() {
-        imgui::text("No microphones found");
+        imgui::text_disabled("No microphones found");
     } else {
         if imgui::is_key_pressed(imgui::key(SHORTCUTS.mic_device)) {
             global.voice.mic_index = (global.voice.mic_index + 1) % mic_devices.len();
@@ -733,11 +794,11 @@ fn draw_voice_tab(client: &Client, global: &mut GlobalSettings) -> bool {
             }
             imgui::end_combo();
         }
+        imgui::same_line();
+        imgui::text("Mic device");
     }
 
     shortcut_prompt(SHORTCUTS.listener);
-    imgui::text("Chat listener");
-    imgui::same_line();
 
     if imgui::is_key_pressed(imgui::key(SHORTCUTS.listener)) {
         global.voice.listener = match global.voice.listener {
@@ -760,6 +821,8 @@ fn draw_voice_tab(client: &Client, global: &mut GlobalSettings) -> bool {
         }
         imgui::end_combo();
     }
+    imgui::same_line();
+    imgui::text("Chat listener");
 
     imgui::spacing();
     shortcut_prompt(SHORTCUTS.reset_settings);
@@ -776,45 +839,49 @@ fn draw_voice_tab(client: &Client, global: &mut GlobalSettings) -> bool {
     *global != before
 }
 
+fn action_button_width(label: &str) -> f32 {
+    imgui::text_size(label).x + imgui::style().FramePadding.x * 2.0
+}
+
+fn action_row_width(config: &ConfigEntry) -> f32 {
+    let slot_width = shortcut_slot_width();
+    let mut width = 0.0;
+    let mut count = 0;
+    if config.can_upload {
+        width += slot_width + action_button_width("Share");
+        count += 1;
+    }
+    if config.can_edit {
+        width += slot_width + action_button_width("Delete");
+        count += 1;
+    }
+    if config.can_copy {
+        width += slot_width + action_button_width("Copy");
+        count += 1;
+    }
+    if count > 1 {
+        width += imgui::style().ItemSpacing.x * (count - 1) as f32;
+    }
+    width
+}
+
 fn draw_action_buttons(
     state: &mut OverlayState,
     config: &ConfigEntry,
     selected: bool,
     actions: &mut Actions,
 ) {
-    let style = imgui::style();
-    let shortcut_width = imgui::text_size("[C]").x + style.ItemSpacing.x;
-    let upload_width = imgui::text_size("Share").x + style.FramePadding.x * 2.0;
-    let copy_width = imgui::text_size("Copy").x + style.FramePadding.x * 2.0;
-    let delete_width = imgui::text_size("Delete").x + style.FramePadding.x * 2.0;
-    let selected_width = if selected { shortcut_width } else { 0.0 };
-    let mut buttons_width = 0.0;
+    let row_width = action_row_width(config);
+    imgui::set_cursor_pos_x(
+        imgui::cursor_pos_x() + imgui::content_region_avail().x - row_width,
+    );
+    let mut first = true;
 
     if config.can_upload {
-        buttons_width = selected_width + upload_width;
-    }
-    if config.can_edit {
-        if buttons_width > 0.0 {
-            buttons_width += style.ItemSpacing.x;
+        if !first {
+            imgui::same_line();
         }
-        buttons_width += selected_width + delete_width;
-    }
-    if config.can_copy {
-        if buttons_width > 0.0 {
-            buttons_width += style.ItemSpacing.x;
-        }
-        buttons_width += selected_width + copy_width;
-    }
-    if buttons_width > 0.0 {
-        imgui::set_cursor_pos_x(
-            imgui::cursor_pos_x() + imgui::content_region_avail().x - buttons_width,
-        );
-    }
-
-    if config.can_upload {
-        if selected {
-            shortcut_prompt(SHORTCUTS.upload_config);
-        }
+        shortcut_slot(selected.then_some(SHORTCUTS.upload_config), imgui::text_line_height());
         imgui::begin_disabled(state.upload_pending);
         if imgui::small_button("Share") {
             state.upload_pending = true;
@@ -822,27 +889,25 @@ fn draw_action_buttons(
         }
         imgui::end_disabled();
         imgui::set_tooltip("Share this config so others can use it");
+        first = false;
     }
 
     if config.can_edit {
-        if config.can_upload {
+        if !first {
             imgui::same_line();
         }
-        if selected {
-            shortcut_prompt(SHORTCUTS.delete_config);
-        }
+        shortcut_slot(selected.then_some(SHORTCUTS.delete_config), imgui::text_line_height());
         if imgui::small_button("Delete") {
             actions.delete_config = Some(config.id.clone());
         }
+        first = false;
     }
 
     if config.can_copy {
-        if config.can_upload || config.can_edit {
+        if !first {
             imgui::same_line();
         }
-        if selected {
-            shortcut_prompt(SHORTCUTS.copy_config);
-        }
+        shortcut_slot(selected.then_some(SHORTCUTS.copy_config), imgui::text_line_height());
         if imgui::small_button("Copy") {
             actions.copy_config = Some(config.id.clone());
         }
@@ -862,32 +927,19 @@ fn draw_config_table(
     }
 
     let style = imgui::style();
-    let shortcut_width = imgui::text_size("[C]").x + style.ItemSpacing.x;
-    let upload_width = imgui::text_size("Share").x + style.FramePadding.x * 2.0;
-    let copy_width = imgui::text_size("Copy").x + style.FramePadding.x * 2.0;
-    let delete_width = imgui::text_size("Delete").x + style.FramePadding.x * 2.0;
-    let upload_prompt_width = shortcut_width + upload_width;
-    let copy_prompt_width = shortcut_width + copy_width;
-    let delete_copy_width =
-        shortcut_width + delete_width + style.ItemSpacing.x + shortcut_width + copy_width;
-    let share_copy_width = upload_prompt_width + style.ItemSpacing.x + copy_prompt_width;
-    let action_width = [
-        upload_prompt_width,
-        delete_copy_width,
-        copy_prompt_width,
-        share_copy_width,
-    ]
-    .into_iter()
-    .fold(0.0_f32, f32::max)
+    let action_width = rows
+        .iter()
+        .map(|config| action_row_width(config))
+        .fold(0.0_f32, f32::max)
         + style.CellPadding.x * 2.0;
 
+    imgui::table_setup_column("##actions", imgui::TABLE_WIDTH_FIXED, action_width);
     imgui::table_setup_column(
         "##selected",
         imgui::TABLE_WIDTH_FIXED,
         imgui::frame_height(),
     );
     imgui::table_setup_column("##name", imgui::TABLE_WIDTH_STRETCH, 0.0);
-    imgui::table_setup_column("##actions", imgui::TABLE_WIDTH_FIXED, action_width);
 
     for config in rows {
         let selected = selected_id == Some(config.id.as_str());
@@ -895,9 +947,12 @@ fn draw_config_table(
         imgui::table_next_row();
 
         imgui::table_set_column(0);
-        let radio_clicked = imgui::radio("##select", selected);
+        draw_action_buttons(state, config, selected, actions);
 
         imgui::table_set_column(1);
+        let radio_clicked = imgui::radio("##select", selected);
+
+        imgui::table_set_column(2);
         let name_clicked = imgui::selectable_with_size(
             &config.label,
             selected,
@@ -907,9 +962,6 @@ fn draw_config_table(
         if !selected && (radio_clicked || name_clicked) {
             actions.use_config = Some(config.id.clone());
         }
-
-        imgui::table_set_column(2);
-        draw_action_buttons(state, config, selected, actions);
 
         imgui::pop_id();
     }
@@ -986,6 +1038,10 @@ fn draw_configs_tab(
     imgui::spacing();
     imgui::separator();
 
+    let selected_index = configs
+        .iter()
+        .position(|config| selected_id == Some(config.id.as_str()));
+
     shortcut_prompt(SHORTCUTS.refresh_configs);
     if imgui::button("Refresh")
         || imgui::is_key_pressed(imgui::key(SHORTCUTS.refresh_configs))
@@ -994,15 +1050,13 @@ fn draw_configs_tab(
     }
     imgui::same_line();
     shortcut_prompt(SHORTCUTS.next_config);
-    imgui::text_disabled("Next config");
-
-    let selected_index = configs
-        .iter()
-        .position(|config| selected_id == Some(config.id.as_str()));
-
-    if imgui::is_key_pressed(imgui::key(SHORTCUTS.next_config)) && !configs.is_empty() {
-        let next = selected_index.map_or(0, |index| (index + 1) % configs.len());
-        actions.use_config = Some(configs[next].id.clone());
+    if imgui::button("Next config")
+        || (imgui::is_key_pressed(imgui::key(SHORTCUTS.next_config)) && !configs.is_empty())
+    {
+        if !configs.is_empty() {
+            let next = selected_index.map_or(0, |index| (index + 1) % configs.len());
+            actions.use_config = Some(configs[next].id.clone());
+        }
     }
 
     if let Some(index) = selected_index {
@@ -1064,6 +1118,8 @@ fn draw_debug_tab(actions: &mut Actions, recording: bool, render_local: bool) {
         actions.spawn_player = true;
     }
 
+    imgui::spacing();
+    imgui::text_disabled_wrapped("Recording will stop next time you open the mod UI");
     shortcut_prompt(SHORTCUTS.start_recording);
     imgui::begin_disabled(recording);
     if imgui::button("Start Debug Player Recording")
@@ -1073,9 +1129,10 @@ fn draw_debug_tab(actions: &mut Actions, recording: bool, render_local: bool) {
     }
     imgui::end_disabled();
 
-    imgui::same_line();
-    imgui::text_disabled("Recording will stop next time you open the mod UI");
-
+    imgui::spacing();
+    imgui::text_disabled_wrapped(
+        "While on, you'll see your own player being rendered like others see it. Should not be used in first person games.",
+    );
     let mut render_local = render_local;
     if checkbox_shortcut(
         SHORTCUTS.render_local_player,
@@ -1084,9 +1141,6 @@ fn draw_debug_tab(actions: &mut Actions, recording: bool, render_local: bool) {
     ) {
         actions.render_local = Some(render_local);
     }
-    imgui::set_tooltip(
-        "While on, you'll see your own player being rendered like others see it. Should not be used in first person games.",
-    );
 
     imgui::spacing();
     imgui::text_disabled_wrapped(
@@ -1103,7 +1157,7 @@ fn draw_debug_tab(actions: &mut Actions, recording: bool, render_local: bool) {
 fn draw_features_tab(client: &Client, actions: &mut Actions) {
     imgui::spacing();
     imgui::text_bold("Patreon Member Features");
-    shortcut_prompt(SHORTCUTS.patreon);
+    shortcut_prompt_with_height(SHORTCUTS.patreon, imgui::text_line_height());
     if imgui::text_link("Become a patron to unlock")
         || imgui::is_key_pressed(imgui::key(SHORTCUTS.patreon))
     {
@@ -1114,7 +1168,7 @@ fn draw_features_tab(client: &Client, actions: &mut Actions) {
 
     imgui::dummy(imgui::vec2(0.0, imgui::text_line_height()));
     imgui::text_bold("Discord Member Features");
-    shortcut_prompt(SHORTCUTS.discord);
+    shortcut_prompt_with_height(SHORTCUTS.discord, imgui::text_line_height());
     if imgui::text_link("Join us on Discord to unlock")
         || imgui::is_key_pressed(imgui::key(SHORTCUTS.discord))
     {
@@ -1124,7 +1178,10 @@ fn draw_features_tab(client: &Client, actions: &mut Actions) {
     draw_feature_rows(client.features(), &DISCORD_FEATURES);
 
     imgui::dummy(imgui::vec2(0.0, imgui::text_line_height()));
-    if imgui::button("Re-check feature access (will disconnect you momentarily)") {
+    shortcut_prompt(SHORTCUTS.recheck_features);
+    if imgui::button("Re-check feature access (will disconnect you momentarily)")
+        || imgui::is_key_pressed(imgui::key(SHORTCUTS.recheck_features))
+    {
         actions.reconnect = true;
     }
 }
@@ -1178,10 +1235,14 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) ->
     }
 
     let escape_pressed = imgui::is_key_pressed(imgui::KEY_ESCAPE);
-    shortcut_prompt_text("[Tab]");
     let tab_bar_pos = imgui::cursor_screen_pos();
 
     if imgui::begin_tab_bar("##tabs") {
+        imgui::tab_item_spacing(
+            "##tab_shortcut_spacing",
+            imgui::TAB_ITEM_LEADING,
+            shortcut_badge_size("Tab").x,
+        );
         for tab in Tab::ALL {
             let flags = if requested_tab == Some(tab) {
                 imgui::TAB_SET_SELECTED
@@ -1254,17 +1315,33 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) ->
         imgui::end_popup();
     }
 
-    let toggle_shortcuts = format!("{} [Esc]", toggle_shortcut_labels(state));
-    let exit_width = imgui::text_size("Close").x + imgui::style().FramePadding.x * 2.0;
-    let controls_width =
-        imgui::text_size(&toggle_shortcuts).x + imgui::style().ItemSpacing.x + exit_width;
+    imgui::set_cursor_screen_pos(imgui::vec2(tab_bar_pos.x, tab_bar_pos.y));
+    shortcut_badge_with_height("Tab", imgui::frame_height());
+
+    let toggle_keys = toggle_shortcut_keys(state);
+    let style = imgui::style();
+    let exit_width = imgui::text_size("Close").x + style.FramePadding.x * 2.0;
+    let shortcuts_width: f32 = toggle_keys
+        .iter()
+        .map(|key| shortcut_badge_size(key).x)
+        .sum::<f32>()
+        + style.ItemSpacing.x * toggle_keys.len().saturating_sub(1) as f32
+        + badge_spacing();
+    let controls_width = shortcuts_width + exit_width;
     imgui::set_cursor_screen_pos(imgui::vec2(
         imgui::window_pos().x + imgui::window_size().x
-            - imgui::style().WindowPadding.x
+            - style.WindowPadding.x
             - controls_width,
         tab_bar_pos.y,
     ));
-    shortcut_prompt_text(&toggle_shortcuts);
+    for (index, key) in toggle_keys.iter().enumerate() {
+        shortcut_badge_with_height(key, imgui::text_line_height());
+        if index + 1 < toggle_keys.len() {
+            imgui::same_line();
+        } else {
+            imgui::same_line_with_spacing(badge_spacing());
+        }
+    }
     if imgui::small_button("Close") {
         actions.close = true;
     }
