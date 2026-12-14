@@ -60,6 +60,8 @@ private:
     CONST RECT _DefaultClipCursor;
     bool _ApplicationInputsHidden;
     bool _OverlayInputsHidden;
+    uint32_t _RenderWidth;
+    uint32_t _RenderHeight;
 
     // In (bool): Is toggle wanted
     // Out(bool): Is the overlay visible, if true, inputs will be disabled
@@ -137,6 +139,7 @@ public:
 
     void ResetRenderState(OverlayHookState state);
     void SetInitialWindowSize(HWND hWnd);
+    void SetRenderSize(uint32_t width, uint32_t height);
     bool PrepareForOverlay(HWND hWnd);
     std::vector<HWND> FindApplicationHWND(DWORD processId);
 

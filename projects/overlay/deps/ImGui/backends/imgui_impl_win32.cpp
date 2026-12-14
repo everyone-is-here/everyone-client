@@ -122,6 +122,8 @@ struct ImGui_ImplWin32_Data
     INT64                       TicksPerSecond;
     ImGuiMouseCursor            LastMouseCursor;
     UINT32                      KeyboardCodePage;
+    ImVec2                      ClientSize;
+    ImVec2                      DisplaySizeOverride;
 
 #ifndef IMGUI_IMPL_WIN32_DISABLE_GAMEPAD
     bool                        HasGamepad;
@@ -220,6 +222,14 @@ static bool ImGui_ImplWin32_InitEx(void* hwnd, short(*GetKeyStatePFn)(int), bool
 #endif // IMGUI_IMPL_WIN32_DISABLE_GAMEPAD
 
     return true;
+}
+
+IMGUI_IMPL_API void     ImGui_ImplWin32_SetDisplaySizeOverride(float width, float height)
+{
+    ImGui_ImplWin32_Data* bd = ImGui_ImplWin32_GetBackendData();
+    if (bd == nullptr)
+        return;
+    bd->DisplaySizeOverride = (width > 0.0f && height > 0.0f) ? ImVec2(width, height) : ImVec2(0.0f, 0.0f);
 }
 
 IMGUI_IMPL_API bool     ImGui_ImplWin32_Init(void* hwnd, short(*GetKeyStatePFn)(int))
@@ -321,6 +331,18 @@ static void ImGui_ImplWin32_UpdateKeyModifiers(ImGui_ImplWin32_Data* bd, ImGuiIO
     io.AddKeyEvent(ImGuiMod_Super, IsVkDown(bd, VK_LWIN) || IsVkDown(bd, VK_RWIN));
 }
 
+static ImVec2 ImGui_ImplWin32_ClientToDisplay(ImGui_ImplWin32_Data* bd, float x, float y)
+{
+    if (bd->DisplaySizeOverride.x > 0.0f && bd->DisplaySizeOverride.y > 0.0f &&
+        bd->ClientSize.x > 0.0f && bd->ClientSize.y > 0.0f)
+    {
+        return ImVec2(
+            x * bd->DisplaySizeOverride.x / bd->ClientSize.x,
+            y * bd->DisplaySizeOverride.y / bd->ClientSize.y);
+    }
+    return ImVec2(x, y);
+}
+
 static void ImGui_ImplWin32_UpdateMouseData(ImGui_ImplWin32_Data* bd, ImGuiIO& io)
 {
     IM_ASSERT(bd->hWnd != 0);
@@ -332,7 +354,14 @@ static void ImGui_ImplWin32_UpdateMouseData(ImGui_ImplWin32_Data* bd, ImGuiIO& i
         // (Optional) Set OS mouse position from Dear ImGui if requested (rarely used, only when io.ConfigNavMoveSetMousePos is enabled by user)
         if (io.WantSetMousePos)
         {
-            POINT pos = { (int)io.MousePos.x, (int)io.MousePos.y };
+            ImVec2 client_pos = io.MousePos;
+            if (bd->DisplaySizeOverride.x > 0.0f && bd->DisplaySizeOverride.y > 0.0f &&
+                bd->ClientSize.x > 0.0f && bd->ClientSize.y > 0.0f)
+            {
+                client_pos.x *= bd->ClientSize.x / bd->DisplaySizeOverride.x;
+                client_pos.y *= bd->ClientSize.y / bd->DisplaySizeOverride.y;
+            }
+            POINT pos = { (int)client_pos.x, (int)client_pos.y };
             if (::ClientToScreen(bd->hWnd, &pos))
                 ::SetCursorPos(pos.x, pos.y);
         }
@@ -343,7 +372,10 @@ static void ImGui_ImplWin32_UpdateMouseData(ImGui_ImplWin32_Data* bd, ImGuiIO& i
         {
             POINT pos;
             if (::GetCursorPos(&pos) && ::ScreenToClient(bd->hWnd, &pos))
-                io.AddMousePosEvent((float)pos.x, (float)pos.y);
+            {
+                ImVec2 display_pos = ImGui_ImplWin32_ClientToDisplay(bd, (float)pos.x, (float)pos.y);
+                io.AddMousePosEvent(display_pos.x, display_pos.y);
+            }
         }
     }
 }
@@ -416,7 +448,10 @@ void    ImGui_ImplWin32_NewFrame()
     // Setup display size (every frame to accommodate for window resizing)
     RECT rect = { 0, 0, 0, 0 };
     ::GetClientRect(bd->hWnd, &rect);
-    io.DisplaySize = ImVec2((float)(rect.right - rect.left), (float)(rect.bottom - rect.top));
+    bd->ClientSize = ImVec2((float)(rect.right - rect.left), (float)(rect.bottom - rect.top));
+    io.DisplaySize = (bd->DisplaySizeOverride.x > 0.0f && bd->DisplaySizeOverride.y > 0.0f)
+        ? bd->DisplaySizeOverride
+        : bd->ClientSize;
 
     // Setup time step
     INT64 current_time = 0;
@@ -666,8 +701,9 @@ IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandlerEx(HWND hwnd, UINT msg, WPA
         POINT mouse_pos = { (LONG)GET_X_LPARAM(lParam), (LONG)GET_Y_LPARAM(lParam) };
         if (msg == WM_NCMOUSEMOVE) // WM_NCMOUSEMOVE are absolute coordinates.
              ::ScreenToClient(hwnd, &mouse_pos);
+        ImVec2 display_pos = ImGui_ImplWin32_ClientToDisplay(bd, (float)mouse_pos.x, (float)mouse_pos.y);
         io.AddMouseSourceEvent(mouse_source);
-        io.AddMousePosEvent((float)mouse_pos.x, (float)mouse_pos.y);
+        io.AddMousePosEvent(display_pos.x, display_pos.y);
         return 0;
     }
     case WM_MOUSELEAVE:

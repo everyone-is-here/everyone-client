@@ -233,6 +233,15 @@ void DX9Hook_t::_PrepareForOverlay(IDirect3DDevice9 *pDevice, HWND destWindow)
         destWindow = param.hFocusWindow;
     }
 
+    IDirect3DSurface9* backBuffer = nullptr;
+    if (SUCCEEDED(pDevice->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backBuffer)) && backBuffer != nullptr)
+    {
+        D3DSURFACE_DESC surfaceDesc = {};
+        if (SUCCEEDED(backBuffer->GetDesc(&surfaceDesc)))
+            WindowsHook_t::Inst()->SetRenderSize(surfaceDesc.Width, surfaceDesc.Height);
+        backBuffer->Release();
+    }
+
     // Workaround to detect if we changed window.
     if (destWindow != _LastWindow || _Device != pDevice)
         _ResetRenderState(OverlayHookState::Removing);

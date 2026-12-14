@@ -778,6 +778,153 @@ local function update_player(pc)
   end
 end
 
+local function as_vec2(value)
+  if value == nil then
+    return nil
+  end
+  if type(value) ~= "table" and type(value) ~= "userdata" then
+    return nil
+  end
+  for _, keys in ipairs({ { "X", "Y" }, { "x", "y" } }) do
+    local ok_x, x = pcall(function() return value[keys[1]] end)
+    local ok_y, y = pcall(function() return value[keys[2]] end)
+    if ok_x and ok_y and type(x) == "number" and type(y) == "number" then
+      return x, y
+    end
+  end
+  if type(value) == "table" then
+    local ok_x, x = pcall(function() return value[1] end)
+    local ok_y, y = pcall(function() return value[2] end)
+    if ok_x and ok_y and type(x) == "number" and type(y) == "number" then
+      return x, y
+    end
+  end
+  return nil
+end
+
+local function result_vec2(...)
+  local values = { ... }
+  for index = 1, select("#", ...) do
+    local x, y = as_vec2(values[index])
+    if x and y then
+      return x, y
+    end
+    if type(values[index]) == "number"
+        and type(values[index + 1]) == "number" then
+      return values[index], values[index + 1]
+    end
+  end
+  return nil
+end
+
+local PROJECTION_CALLS = {
+  function(pc, world) return pc:ProjectWorldToScreen(world) end,
+  function(pc, world) return pc:ProjectWorldToScreen(world, true) end,
+  function(pc, world) return pc:ProjectWorldToScreen(world, false) end,
+  function(pc, world)
+    return pc:ProjectWorldLocationToScreen(world)
+  end,
+  function(pc, world)
+    return pc:ProjectWorldLocationToScreen(world, true)
+  end,
+  function(pc, world)
+    return pc:ProjectWorldLocationToScreen(world, false)
+  end,
+  function(pc, world, statics)
+    return statics:ProjectWorldToScreen(pc, world, true)
+  end,
+  function(pc, world, statics)
+    return statics:ProjectWorldToScreen(pc, world, false)
+  end,
+  function(pc, world, statics)
+    return statics:ProjectWorldLocationToScreen(pc, world, true)
+  end,
+  function(pc, world, statics)
+    return statics:ProjectWorldLocationToScreen(pc, world, false)
+  end,
+}
+
+local projection_call = nil
+local projection_unavailable = false
+
+local function project_world(pc, world)
+  if projection_unavailable then
+    return nil
+  end
+  if projection_call then
+    local ok, a, b, c = pcall(projection_call, pc, world, gameplay_statics())
+    if ok then
+      local x, y = result_vec2(a, b, c)
+      if x and y then
+        return x, y
+      end
+    end
+    projection_call = nil
+    return nil
+  end
+
+  local statics = gameplay_statics()
+  for _, call in ipairs(PROJECTION_CALLS) do
+    local ok, a, b, c = pcall(call, pc, world, statics)
+    if ok then
+      local x, y = result_vec2(a, b, c)
+      if x and y then
+        projection_call = call
+        log_once("projection", "camera projection: using engine world-to-screen")
+        return x, y
+      end
+    end
+  end
+
+  projection_unavailable = true
+  log_once("projection_unavailable",
+           "camera projection: world-to-screen unavailable, falling back to FOV")
+  return nil
+end
+
+local function camera_projection_scale(pc, camera, quat)
+  local location = camera:GetCameraLocation()
+  local forward = rotate(quat, { x = 1.0, y = 0.0, z = 0.0 })
+  local right = rotate(quat, { x = 0.0, y = 1.0, z = 0.0 })
+  local up = rotate(quat, { x = 0.0, y = 0.0, z = 1.0 })
+  local distance = 100.0
+  local center = {
+    X = location.X + forward.x * distance,
+    Y = location.Y + forward.y * distance,
+    Z = location.Z + forward.z * distance,
+  }
+  local right_point = {
+    X = center.X + right.x * distance,
+    Y = center.Y + right.y * distance,
+    Z = center.Z + right.z * distance,
+  }
+  local up_point = {
+    X = center.X + up.x * distance,
+    Y = center.Y + up.y * distance,
+    Z = center.Z + up.z * distance,
+  }
+
+  local center_x, center_y = project_world(pc, center)
+  if not center_x then
+    return 0.0, 0.0
+  end
+  local right_x = project_world(pc, right_point)
+  if not right_x then
+    return 0.0, 0.0
+  end
+  local _, up_y = project_world(pc, up_point)
+  if not up_y then
+    return 0.0, 0.0
+  end
+
+  local scale_x = right_x - center_x
+  local scale_y = center_y - up_y
+  if scale_x <= 0.0 or scale_y <= 0.0 then
+    return 0.0, 0.0
+  end
+  return scale_x, scale_y
+end
+
 local function update_camera(pc)
   local camera = main_camera_object()
   if not camera then
@@ -789,9 +936,16 @@ local function update_camera(pc)
   local quat = quaternion(rotation)
   local local_position, local_rotation = to_origin_space(location, quat)
   local fov = math.rad(camera:GetFOVAngle())
+  local scale_x, scale_y = camera_projection_scale(pc, camera, quat)
+  if scale_x > 0.0 and scale_y > 0.0 then
+    if not state.projection_scale_logged then
+      state.projection_scale_logged = true
+      log("camera projection scale: %.2f x %.2f", scale_x, scale_y)
+    end
+  end
   everyone.set_camera(local_position.x, local_position.y, local_position.z,
                       local_rotation.x, local_rotation.y, local_rotation.z,
-                      local_rotation.w, 0, 0, fov)
+                      local_rotation.w, scale_x, scale_y, fov)
 end
 
 local function dump_actors()

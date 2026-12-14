@@ -343,6 +343,7 @@ void DX11Hook_t::_PrepareForOverlay(IDXGISwapChain* pSwapChain, UINT flags)
 
     DXGI_SWAP_CHAIN_DESC desc;
     pSwapChain->GetDesc(&desc);
+    WindowsHook_t::Inst()->SetRenderSize(desc.BufferDesc.Width, desc.BufferDesc.Height);
 
 #ifdef EVERYONE_OVERLAY_DEBUG_LOG
     if (_CurrentFrame < 5)

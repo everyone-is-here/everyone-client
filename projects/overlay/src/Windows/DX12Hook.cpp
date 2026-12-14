@@ -541,6 +541,7 @@ void DX12Hook_t::_PrepareForOverlay(IDXGISwapChain* pSwapChain, ID3D12CommandQue
         return;
 
     pSwapChain3->GetDesc(&sc_desc);
+    WindowsHook_t::Inst()->SetRenderSize(sc_desc.BufferDesc.Width, sc_desc.BufferDesc.Height);
 
     if(_HookState == OverlayHookState::Removing)
     {

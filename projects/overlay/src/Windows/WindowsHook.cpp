@@ -248,6 +248,15 @@ void WindowsHook_t::SetInitialWindowSize(HWND hWnd)
     ImGui::GetIO().DisplaySize = ImVec2((float)(rect.right - rect.left), (float)(rect.bottom - rect.top));
 }
 
+void WindowsHook_t::SetRenderSize(uint32_t width, uint32_t height)
+{
+    if (width > 0 && height > 0)
+    {
+        _RenderWidth = width;
+        _RenderHeight = height;
+    }
+}
+
 short WindowsHook_t::_ImGuiGetKeyState(int nVirtKey)
 {
     return WindowsHook_t::Inst()->_GetKeyState(nVirtKey);
@@ -273,6 +282,7 @@ bool WindowsHook_t::PrepareForOverlay(HWND hWnd)
     {
         if (!_OverlayInputsHidden)
         {
+            ImGui_ImplWin32_SetDisplaySizeOverride((float)_RenderWidth, (float)_RenderHeight);
             ImGui_ImplWin32_NewFrame();
         }
 
@@ -824,6 +834,8 @@ WindowsHook_t::WindowsHook_t() :
     _DefaultClipCursor{ LONG(0xFFFF8000), LONG(0xFFFF8000), LONG(0x00007FFF), LONG(0x00007FFF) },
     _ApplicationInputsHidden(false),
     _OverlayInputsHidden(true),
+    _RenderWidth(0),
+    _RenderHeight(0),
     _KeyCombinationPushed(false),
     _WindowEvents(512),
     _TranslateMessage(nullptr),

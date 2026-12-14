@@ -258,6 +258,7 @@ void DX10Hook_t::_PrepareForOverlay(IDXGISwapChain* pSwapChain, UINT flags)
 
     DXGI_SWAP_CHAIN_DESC desc;
     pSwapChain->GetDesc(&desc);
+    WindowsHook_t::Inst()->SetRenderSize(desc.BufferDesc.Width, desc.BufferDesc.Height);
 
     if (_HookState == OverlayHookState::Removing)
     {
