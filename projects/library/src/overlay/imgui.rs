@@ -107,7 +107,7 @@ pub fn text(value: &str) {
 }
 
 pub fn text_disabled_wrapped(value: &str) {
-    let tint = unsafe { raw::igGetColorU32_Col(COLOR_TEXT_DISABLED, 1.0) };
+    let tint = style_color_u32(COLOR_TEXT_DISABLED);
     unsafe {
         raw::igPushStyleColor_U32(COLOR_TEXT, tint);
         raw::igPushTextWrapPos(0.0);
@@ -120,7 +120,7 @@ pub fn text_disabled_wrapped(value: &str) {
 }
 
 pub fn text_disabled(value: &str) {
-    let tint = unsafe { raw::igGetColorU32_Col(COLOR_TEXT_DISABLED, 1.0) };
+    let tint = style_color_u32(COLOR_TEXT_DISABLED);
     unsafe { raw::igPushStyleColor_U32(COLOR_TEXT, tint) };
     text(value);
     unsafe { raw::igPopStyleColor(1) };
@@ -451,10 +451,6 @@ pub fn set_next_window_size(size: raw::ImVec2_c) {
     unsafe { raw::igSetNextWindowSize(size, CONFIG_ALWAYS) };
 }
 
-pub fn set_next_window_bg_alpha(alpha: f32) {
-    unsafe { raw::igSetNextWindowBgAlpha(alpha) };
-}
-
 pub fn begin_window(name: &str, flags: raw::ImGuiWindowFlags) {
     let name = string(name);
     unsafe { raw::igBegin(name.as_ptr(), ptr::null_mut(), flags) };
@@ -522,7 +518,24 @@ pub fn time() -> f64 {
 }
 
 pub fn color_u32(index: raw::ImGuiCol) -> Color {
-    unsafe { raw::igGetColorU32_Col(index, 1.0) }
+    style_color_u32(index)
+}
+
+fn style_color_u32(index: raw::ImGuiCol) -> Color {
+    let color = style().Colors[index as usize];
+    let r = (color.x.clamp(0.0, 1.0) * 255.0).round() as u32;
+    let g = (color.y.clamp(0.0, 1.0) * 255.0).round() as u32;
+    let b = (color.z.clamp(0.0, 1.0) * 255.0).round() as u32;
+    let a = (color.w.clamp(0.0, 1.0) * 255.0).round() as u32;
+    r | (g << 8) | (b << 16) | (a << 24)
+}
+
+pub fn set_alpha(alpha: f32) {
+    unsafe { (*raw::igGetStyle()).Alpha = alpha };
+}
+
+fn with_style_alpha(color: Color) -> Color {
+    unsafe { raw::igGetColorU32_U32(color, 1.0) }
 }
 
 pub fn window_draw_list() -> *mut raw::ImDrawList {
@@ -575,7 +588,7 @@ pub fn add_text(
             font,
             size,
             pos,
-            tint,
+            with_style_alpha(tint),
             value.as_ptr(),
             ptr::null(),
             0.0,
@@ -590,7 +603,7 @@ pub fn add_rect_filled(
     max: raw::ImVec2_c,
     tint: Color,
 ) {
-    unsafe { raw::ImDrawList_AddRectFilled(draw, min, max, tint, 0.0, 0) };
+    unsafe { raw::ImDrawList_AddRectFilled(draw, min, max, with_style_alpha(tint), 0.0, 0) };
 }
 
 pub fn add_line(
@@ -600,12 +613,17 @@ pub fn add_line(
     tint: Color,
     thickness: f32,
 ) {
-    unsafe { raw::ImDrawList_AddLine(draw, from, to, tint, thickness) };
+    unsafe { raw::ImDrawList_AddLine(draw, from, to, with_style_alpha(tint), thickness) };
 }
 
 pub fn add_convex_poly_filled(draw: *mut raw::ImDrawList, points: &[raw::ImVec2_c], tint: Color) {
     unsafe {
-        raw::ImDrawList_AddConvexPolyFilled(draw, points.as_ptr(), points.len() as i32, tint);
+        raw::ImDrawList_AddConvexPolyFilled(
+            draw,
+            points.as_ptr(),
+            points.len() as i32,
+            with_style_alpha(tint),
+        );
     }
 }
 

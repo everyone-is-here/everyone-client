@@ -1,5 +1,6 @@
 use super::imgui::{self, Color, vec2};
 use super::imgui_ffi as raw;
+use crate::global_settings;
 
 const fn lighten(color: [f32; 4], amount: f32) -> [f32; 4] {
     [
@@ -29,9 +30,9 @@ const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const COLORS: &[(u32, [f32; 4])] = &[
     (raw::ImGuiCol__ImGuiCol_Text, WHITE),
     (raw::ImGuiCol__ImGuiCol_TextDisabled, [1.0, 1.0, 1.0, 0.4]),
-    (raw::ImGuiCol__ImGuiCol_WindowBg, [0.1, 0.1, 0.1, 1.0]),
+    (raw::ImGuiCol__ImGuiCol_WindowBg, [0.0, 0.0, 0.0, 1.0]),
     (raw::ImGuiCol__ImGuiCol_ChildBg, CLEAR),
-    (raw::ImGuiCol__ImGuiCol_PopupBg, [0.1, 0.1, 0.1, 1.0]),
+    (raw::ImGuiCol__ImGuiCol_PopupBg, [0.0, 0.0, 0.0, 1.0]),
     (raw::ImGuiCol__ImGuiCol_Border, BORDER),
     (raw::ImGuiCol__ImGuiCol_BorderShadow, CLEAR),
     (raw::ImGuiCol__ImGuiCol_FrameBg, [0.2, 0.2, 0.2, 1.0]),
@@ -110,7 +111,6 @@ pub(crate) const MIN_UI_SCALE: f32 = 0.5;
 pub(crate) const MAX_UI_SCALE: f32 = 3.0;
 pub(crate) const FONT_DATA: &[u8] =
     include_bytes!("../../../overlay/deps/ImGui/misc/fonts/Roboto-Medium.ttf");
-pub(crate) const TEXT_BACKDROP: Color = 0xA000_0000;
 pub(crate) const SUCCESS: Color = 0xFF78_DC78;
 pub(crate) const ERROR: Color = 0xFFFF_7878;
 
@@ -120,6 +120,12 @@ pub(crate) fn text() -> Color {
 
 pub(crate) fn text_disabled() -> Color {
     imgui::color_u32(imgui::COLOR_TEXT_DISABLED)
+}
+
+pub(crate) fn text_backdrop() -> Color {
+    let alpha =
+        (imgui::style().Colors[raw::ImGuiCol__ImGuiCol_WindowBg as usize].w * 255.0).round() as u8;
+    with_alpha(0x0000_0000, alpha)
 }
 
 pub(crate) const fn with_alpha(color: Color, alpha: u8) -> Color {
@@ -138,8 +144,9 @@ pub(crate) fn window_margin() -> f32 {
     WINDOW_MARGIN * imgui::ui_scale()
 }
 
-pub(crate) fn apply(ui_scale: f32) {
+pub(crate) fn apply(ui_scale: f32, background_opacity: f32) {
     let scale = sanitize_ui_scale(ui_scale);
+    let background_opacity = global_settings::sanitize_background_opacity(background_opacity);
     let style = unsafe { &mut *raw::igGetStyle() };
 
     style.FontScaleMain = scale;
@@ -176,11 +183,18 @@ pub(crate) fn apply(ui_scale: f32) {
     style.SelectableTextAlign = vec2(0.0, 0.0);
 
     for &(index, color) in COLORS {
+        let alpha = match index {
+            raw::ImGuiCol__ImGuiCol_WindowBg
+            | raw::ImGuiCol__ImGuiCol_PopupBg
+            | raw::ImGuiCol__ImGuiCol_TitleBg
+            | raw::ImGuiCol__ImGuiCol_TitleBgActive => background_opacity,
+            _ => color[3],
+        };
         style.Colors[index as usize] = raw::ImVec4_c {
             x: color[0],
             y: color[1],
             z: color[2],
-            w: color[3],
+            w: alpha,
         };
     }
 }

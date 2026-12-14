@@ -433,6 +433,42 @@ fn draw_global_settings_tab(
     }
 
     imgui::spacing();
+    imgui::text("Background Opacity");
+    imgui::same_line();
+    imgui::input_width(200.0 * text_scale());
+    imgui::slider_float(
+        "##background_opacity",
+        &mut global.background_opacity,
+        global_settings::MIN_BACKGROUND_OPACITY,
+        global_settings::MAX_BACKGROUND_OPACITY,
+        "%.2f",
+    );
+
+    imgui::spacing();
+    imgui::text("Everyone Menu Opacity");
+    imgui::same_line();
+    imgui::input_width(200.0 * text_scale());
+    imgui::slider_float(
+        "##everyone_menu_opacity",
+        &mut global.everyone_menu_opacity,
+        global_settings::MIN_EVERYONE_MENU_OPACITY,
+        global_settings::MAX_EVERYONE_MENU_OPACITY,
+        "%.2f",
+    );
+
+    imgui::spacing();
+    imgui::text("In-game UI Opacity");
+    imgui::same_line();
+    imgui::input_width(200.0 * text_scale());
+    imgui::slider_float(
+        "##in_game_ui_opacity",
+        &mut global.in_game_ui_opacity,
+        global_settings::MIN_IN_GAME_UI_OPACITY,
+        global_settings::MAX_IN_GAME_UI_OPACITY,
+        "%.2f",
+    );
+
+    imgui::spacing();
     imgui::text("Server");
     imgui::same_line();
     imgui::input_width(300.0 * text_scale());
@@ -465,6 +501,12 @@ fn draw_global_settings_tab(
     }
 
     global.ui_scale = theme::sanitize_ui_scale(global.ui_scale);
+    global.background_opacity =
+        global_settings::sanitize_background_opacity(global.background_opacity);
+    global.everyone_menu_opacity =
+        global_settings::sanitize_everyone_menu_opacity(global.everyone_menu_opacity);
+    global.in_game_ui_opacity =
+        global_settings::sanitize_in_game_ui_opacity(global.in_game_ui_opacity);
     *global != before
 }
 
@@ -1114,7 +1156,6 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) ->
     let display_size = imgui::display_size();
     imgui::set_next_window_pos(imgui::vec2(margin, margin));
     imgui::set_next_window_size(imgui::vec2((display_size.x - margin * 2.0).max(1.0), 0.0));
-    imgui::set_next_window_bg_alpha(0.8);
     imgui::begin_window(
         "Everyone",
         imgui::WINDOW_NO_TITLE_BAR

@@ -181,7 +181,7 @@ fn draw_backdrop_text(
             position.x + text_size.x + pad_x,
             position.y + text_size.y + pad_y,
         ),
-        theme::TEXT_BACKDROP,
+        theme::text_backdrop(),
     );
     imgui::add_text(draw, font, size, position, tint, text);
 }
@@ -441,7 +441,6 @@ fn draw_screen_texts(frame: &Frame, startup_message: Option<&str>) {
         imgui::vec2(size.x * 0.5, size.y * 0.75),
         imgui::vec2(0.5, 0.5),
     );
-    imgui::set_next_window_bg_alpha(0.8);
     imgui::begin_window(
         "##screen_texts",
         imgui::WINDOW_NO_TITLE_BAR
@@ -759,7 +758,6 @@ pub fn draw_chat(frame: &Frame, state: &mut OverlayState, main_bottom: f32) {
         imgui::vec2(0.0, 1.0),
     );
     imgui::set_next_window_size(imgui::vec2(width, max_height));
-    imgui::set_next_window_bg_alpha(0.8);
     imgui::begin_window(
         "##chat",
         imgui::WINDOW_NO_TITLE_BAR

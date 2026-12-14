@@ -16,6 +16,50 @@ pub const MOD_ID: &str = "everyone";
 pub const FILE_NAME: &str = "global-settings.json";
 pub const DEFAULT_SERVER: &str = "everyone.raicuparta.com:1337";
 pub const DEFAULT_UI_SCALE: f32 = 1.0;
+pub const DEFAULT_BACKGROUND_OPACITY: f32 = 0.5;
+pub const MIN_BACKGROUND_OPACITY: f32 = 0.0;
+pub const MAX_BACKGROUND_OPACITY: f32 = 1.0;
+pub const DEFAULT_EVERYONE_MENU_OPACITY: f32 = 1.0;
+pub const MIN_EVERYONE_MENU_OPACITY: f32 = 0.3;
+pub const MAX_EVERYONE_MENU_OPACITY: f32 = 1.0;
+pub const DEFAULT_IN_GAME_UI_OPACITY: f32 = 0.5;
+pub const MIN_IN_GAME_UI_OPACITY: f32 = 0.2;
+pub const MAX_IN_GAME_UI_OPACITY: f32 = 1.0;
+
+pub fn sanitize_background_opacity(value: f32) -> f32 {
+    sanitize_opacity(
+        value,
+        MIN_BACKGROUND_OPACITY,
+        MAX_BACKGROUND_OPACITY,
+        DEFAULT_BACKGROUND_OPACITY,
+    )
+}
+
+pub fn sanitize_everyone_menu_opacity(value: f32) -> f32 {
+    sanitize_opacity(
+        value,
+        MIN_EVERYONE_MENU_OPACITY,
+        MAX_EVERYONE_MENU_OPACITY,
+        DEFAULT_EVERYONE_MENU_OPACITY,
+    )
+}
+
+pub fn sanitize_in_game_ui_opacity(value: f32) -> f32 {
+    sanitize_opacity(
+        value,
+        MIN_IN_GAME_UI_OPACITY,
+        MAX_IN_GAME_UI_OPACITY,
+        DEFAULT_IN_GAME_UI_OPACITY,
+    )
+}
+
+fn sanitize_opacity(value: f32, minimum: f32, maximum: f32, default: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(minimum, maximum)
+    } else {
+        default
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ListenerSource {
@@ -69,6 +113,9 @@ pub struct GlobalSettings {
     pub server: String,
     pub voice: VoiceSettings,
     pub ui_scale: f32,
+    pub background_opacity: f32,
+    pub everyone_menu_opacity: f32,
+    pub in_game_ui_opacity: f32,
     #[serde(default = "default_primary_color")]
     pub primary_color: [f32; 3],
     #[serde(default = "default_secondary_color")]
@@ -81,6 +128,9 @@ impl Default for GlobalSettings {
             server: DEFAULT_SERVER.to_string(),
             voice: VoiceSettings::default(),
             ui_scale: DEFAULT_UI_SCALE,
+            background_opacity: DEFAULT_BACKGROUND_OPACITY,
+            everyone_menu_opacity: DEFAULT_EVERYONE_MENU_OPACITY,
+            in_game_ui_opacity: DEFAULT_IN_GAME_UI_OPACITY,
             primary_color: default_primary_color(),
             secondary_color: default_secondary_color(),
         }

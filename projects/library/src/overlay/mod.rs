@@ -190,7 +190,8 @@ pub extern "C" fn everyone_overlay_draw() {
     };
 
     client.advance_render();
-    theme::apply(crate::global_settings::get().ui_scale);
+    let global = crate::global_settings::get();
+    theme::apply(global.ui_scale, global.background_opacity);
     let frame = crate::render::frame(&client);
 
     let mut actions = ui::Actions::default();
@@ -201,7 +202,13 @@ pub extern "C" fn everyone_overlay_draw() {
     }
     let startup_message = (time < state.startup_deadline).then(|| ui::startup_message(&state));
 
+    imgui::set_alpha(crate::global_settings::sanitize_in_game_ui_opacity(
+        global.in_game_ui_opacity,
+    ));
     world::draw(&client, &frame, startup_message.as_deref());
+    imgui::set_alpha(crate::global_settings::sanitize_everyone_menu_opacity(
+        global.everyone_menu_opacity,
+    ));
     let main_bottom = ui::draw(&client, &mut state, &mut actions);
 
     let mut overlay_opened = false;
@@ -225,6 +232,7 @@ pub extern "C" fn everyone_overlay_draw() {
     } else {
         state.chat_marker.clear();
     }
+    imgui::set_alpha(1.0);
     let open = state.open;
     drop(state);
 
