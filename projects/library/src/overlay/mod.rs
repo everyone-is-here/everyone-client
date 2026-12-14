@@ -17,7 +17,7 @@ const OVERLAY_LOG_FILE: &str = "everyone-overlay.log";
 const STARTUP_MESSAGE_SECONDS: f64 = 5.0;
 const TOGGLE_KEY: char = '\\';
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChatFilter {
     All,
     Chat,
