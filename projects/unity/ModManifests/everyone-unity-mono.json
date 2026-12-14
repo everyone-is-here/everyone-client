@@ -3,7 +3,7 @@
   "title": "Everyone Local",
   "author": "Raicuparta",
   "website": "https://github.com/Raicuparta/everyone-client",
-  "description": "Mono version. Work in progress! F3 to chat.",
+  "description": "DEV",
   "engine": "Unity",
   "unityBackend": "Mono",
   "tags": ["everyone"],
@@ -17,17 +17,17 @@
     "extract": [
       {
         "source": "plugins",
-        "destination": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-mono"
+        "destination": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-mono-local"
       }
     ]
   },
   "paths": [
     {
-      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-mono",
+      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-mono-local",
       "type": "Folder"
     },
     {
-      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-mono/EveryoneClient.BepInEx5.Mono/native/my-config.json",
+      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-mono-local/EveryoneClient.BepInEx5.Mono/native/my-config.json",
       "type": "File"
     },
     {
