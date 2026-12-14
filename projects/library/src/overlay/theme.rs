@@ -1,67 +1,55 @@
 use super::imgui::{self, Color, vec2};
 use super::imgui_ffi as raw;
 
-const ACCENT: [f32; 4] = [0.619_607_87, 0.576_470_6, 0.768_627_46, 0.549_019_63];
-const ACCENT_HOVERED: [f32; 4] = [0.737_254_9, 0.694_117_67, 0.886_274_5, 0.549_019_63];
-const ACCENT_ACTIVE: [f32; 4] = [0.815_686_3, 0.772_549_03, 0.964_705_9, 0.549_019_63];
-const BORDER: [f32; 4] = [0.423_529_42, 0.380_392_16, 0.572_549_05, 0.549_356_2];
+const fn lighten(color: [f32; 4], amount: f32) -> [f32; 4] {
+    [
+        color[0] + (1.0 - color[0]) * amount,
+        color[1] + (1.0 - color[1]) * amount,
+        color[2] + (1.0 - color[2]) * amount,
+        color[3],
+    ]
+}
+
+const fn darken(color: [f32; 4], amount: f32) -> [f32; 4] {
+    [
+        color[0] * (1.0 - amount),
+        color[1] * (1.0 - amount),
+        color[2] * (1.0 - amount),
+        color[3],
+    ]
+}
+
+const ACCENT: [f32; 4] = [0.4, 0.4, 0.7, 1.0];
+const ACCENT_HOVERED: [f32; 4] = lighten(ACCENT, 0.1);
+const ACCENT_ACTIVE: [f32; 4] = lighten(ACCENT, 0.2);
+const BORDER: [f32; 4] = darken(ACCENT, 0.3);
 const CLEAR: [f32; 4] = [0.0, 0.0, 0.0, 0.0];
 const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
 const COLORS: &[(u32, [f32; 4])] = &[
     (raw::ImGuiCol__ImGuiCol_Text, WHITE),
-    (
-        raw::ImGuiCol__ImGuiCol_TextDisabled,
-        [1.0, 1.0, 1.0, 0.360_515],
-    ),
-    (
-        raw::ImGuiCol__ImGuiCol_WindowBg,
-        [0.098_039_22, 0.098_039_22, 0.098_039_22, 1.0],
-    ),
-    (raw::ImGuiCol__ImGuiCol_ChildBg, [1.0, 0.0, 0.0, 0.0]),
-    (
-        raw::ImGuiCol__ImGuiCol_PopupBg,
-        [0.098_039_22, 0.098_039_22, 0.098_039_22, 1.0],
-    ),
+    (raw::ImGuiCol__ImGuiCol_TextDisabled, [1.0, 1.0, 1.0, 0.4]),
+    (raw::ImGuiCol__ImGuiCol_WindowBg, [0.1, 0.1, 0.1, 1.0]),
+    (raw::ImGuiCol__ImGuiCol_ChildBg, CLEAR),
+    (raw::ImGuiCol__ImGuiCol_PopupBg, [0.1, 0.1, 0.1, 1.0]),
     (raw::ImGuiCol__ImGuiCol_Border, BORDER),
     (raw::ImGuiCol__ImGuiCol_BorderShadow, CLEAR),
-    (
-        raw::ImGuiCol__ImGuiCol_FrameBg,
-        [0.156_862_75, 0.156_862_75, 0.156_862_75, 1.0],
-    ),
-    (
-        raw::ImGuiCol__ImGuiCol_FrameBgHovered,
-        [0.380_392_16, 0.423_529_42, 0.572_549_05, 0.549_019_63],
-    ),
+    (raw::ImGuiCol__ImGuiCol_FrameBg, [0.2, 0.2, 0.2, 1.0]),
+    (raw::ImGuiCol__ImGuiCol_FrameBgHovered, BORDER),
     (raw::ImGuiCol__ImGuiCol_FrameBgActive, ACCENT),
-    (
-        raw::ImGuiCol__ImGuiCol_TitleBg,
-        [0.098_039_22, 0.098_039_22, 0.098_039_22, 1.0],
-    ),
-    (
-        raw::ImGuiCol__ImGuiCol_TitleBgActive,
-        [0.098_039_22, 0.098_039_22, 0.098_039_22, 1.0],
-    ),
-    (
-        raw::ImGuiCol__ImGuiCol_TitleBgCollapsed,
-        [0.258_823_54, 0.258_823_54, 0.258_823_54, 0.0],
-    ),
+    (raw::ImGuiCol__ImGuiCol_TitleBg, [0.1, 0.1, 0.1, 1.0]),
+    (raw::ImGuiCol__ImGuiCol_TitleBgActive, [0.1, 0.1, 0.1, 1.0]),
+    (raw::ImGuiCol__ImGuiCol_TitleBgCollapsed, CLEAR),
     (raw::ImGuiCol__ImGuiCol_MenuBarBg, CLEAR),
-    (
-        raw::ImGuiCol__ImGuiCol_ScrollbarBg,
-        [0.156_862_75, 0.156_862_75, 0.156_862_75, 0.0],
-    ),
-    (
-        raw::ImGuiCol__ImGuiCol_ScrollbarGrab,
-        [0.156_862_75, 0.156_862_75, 0.156_862_75, 1.0],
-    ),
+    (raw::ImGuiCol__ImGuiCol_ScrollbarBg, CLEAR),
+    (raw::ImGuiCol__ImGuiCol_ScrollbarGrab, [0.2, 0.2, 0.2, 1.0]),
     (
         raw::ImGuiCol__ImGuiCol_ScrollbarGrabHovered,
-        [0.235_294_12, 0.235_294_12, 0.235_294_12, 1.0],
+        [0.2, 0.2, 0.2, 1.0],
     ),
     (
         raw::ImGuiCol__ImGuiCol_ScrollbarGrabActive,
-        [0.294_117_66, 0.294_117_66, 0.294_117_66, 1.0],
+        [0.3, 0.3, 0.3, 1.0],
     ),
     (raw::ImGuiCol__ImGuiCol_CheckMark, ACCENT),
     (raw::ImGuiCol__ImGuiCol_CheckboxSelectedBg, ACCENT),
@@ -84,46 +72,22 @@ const COLORS: &[(u32, [f32; 4])] = &[
     (raw::ImGuiCol__ImGuiCol_TabHovered, ACCENT_HOVERED),
     (raw::ImGuiCol__ImGuiCol_TabSelected, ACCENT_ACTIVE),
     (raw::ImGuiCol__ImGuiCol_TabSelectedOverline, CLEAR),
-    (
-        raw::ImGuiCol__ImGuiCol_TabDimmed,
-        [0.0, 0.450_980_4, 1.0, 0.0],
-    ),
-    (
-        raw::ImGuiCol__ImGuiCol_TabDimmedSelected,
-        [0.133_333_34, 0.258_823_54, 0.423_529_42, 0.0],
-    ),
+    (raw::ImGuiCol__ImGuiCol_TabDimmed, CLEAR),
+    (raw::ImGuiCol__ImGuiCol_TabDimmedSelected, CLEAR),
     (raw::ImGuiCol__ImGuiCol_TabDimmedSelectedOverline, CLEAR),
-    (
-        raw::ImGuiCol__ImGuiCol_PlotLines,
-        [0.294_117_66, 0.294_117_66, 0.294_117_66, 1.0],
-    ),
+    (raw::ImGuiCol__ImGuiCol_PlotLines, [0.3, 0.3, 0.3, 1.0]),
     (raw::ImGuiCol__ImGuiCol_PlotLinesHovered, ACCENT_HOVERED),
     (raw::ImGuiCol__ImGuiCol_PlotHistogram, ACCENT),
     (raw::ImGuiCol__ImGuiCol_PlotHistogramHovered, ACCENT_HOVERED),
-    (
-        raw::ImGuiCol__ImGuiCol_TableHeaderBg,
-        [0.188_235_3, 0.188_235_3, 0.2, 1.0],
-    ),
-    (
-        raw::ImGuiCol__ImGuiCol_TableBorderStrong,
-        [0.423_529_42, 0.380_392_16, 0.572_549_05, 0.549_019_63],
-    ),
-    (
-        raw::ImGuiCol__ImGuiCol_TableBorderLight,
-        [0.423_529_42, 0.380_392_16, 0.572_549_05, 0.291_845_5],
-    ),
+    (raw::ImGuiCol__ImGuiCol_TableHeaderBg, [0.2, 0.2, 0.2, 1.0]),
+    (raw::ImGuiCol__ImGuiCol_TableBorderStrong, BORDER),
+    (raw::ImGuiCol__ImGuiCol_TableBorderLight, BORDER),
     (raw::ImGuiCol__ImGuiCol_TableRowBg, CLEAR),
-    (
-        raw::ImGuiCol__ImGuiCol_TableRowBgAlt,
-        [1.0, 1.0, 1.0, 0.034_334_78],
-    ),
-    (
-        raw::ImGuiCol__ImGuiCol_TextLink,
-        [0.737_254_9, 0.694_117_67, 0.886_274_5, 1.0],
-    ),
+    (raw::ImGuiCol__ImGuiCol_TableRowBgAlt, CLEAR),
+    (raw::ImGuiCol__ImGuiCol_TextLink, ACCENT_HOVERED),
     (raw::ImGuiCol__ImGuiCol_TextSelectedBg, ACCENT_HOVERED),
     (raw::ImGuiCol__ImGuiCol_TreeLines, BORDER),
-    (raw::ImGuiCol__ImGuiCol_DragDropTarget, [1.0, 1.0, 0.0, 0.9]),
+    (raw::ImGuiCol__ImGuiCol_DragDropTarget, [1.0, 1.0, 0.0, 1.0]),
     (raw::ImGuiCol__ImGuiCol_DragDropTargetBg, CLEAR),
     (raw::ImGuiCol__ImGuiCol_UnsavedMarker, WHITE),
     (raw::ImGuiCol__ImGuiCol_NavCursor, [0.0, 0.0, 0.0, 1.0]),
@@ -137,7 +101,7 @@ const COLORS: &[(u32, [f32; 4])] = &[
     ),
     (
         raw::ImGuiCol__ImGuiCol_ModalWindowDimBg,
-        [0.8, 0.8, 0.8, 0.35],
+        [0.8, 0.8, 0.8, 0.4],
     ),
 ];
 
