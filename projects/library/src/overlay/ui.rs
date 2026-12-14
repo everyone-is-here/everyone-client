@@ -21,7 +21,7 @@ pub enum Tab {
     Chat,
     Voice,
     Configs,
-    Tools,
+    Debug,
     Features,
 }
 
@@ -30,7 +30,7 @@ impl Tab {
         Self::Chat,
         Self::Voice,
         Self::Configs,
-        Self::Tools,
+        Self::Debug,
         Self::Features,
     ];
 
@@ -48,7 +48,7 @@ impl Tab {
                 let total = PATREON_FEATURES.len() + DISCORD_FEATURES.len();
                 format!("Unlock Features ({unlocked}/{total})")
             }
-            Self::Tools => "Tools".to_string(),
+            Self::Debug => "Debug".to_string(),
         }
     }
 }
@@ -869,9 +869,7 @@ fn draw_configs_tab(
     }
 }
 
-fn draw_tools_tab(actions: &mut Actions, recording: bool, render_local: bool) {
-    imgui::spacing();
-    imgui::text_bold("Debug Stuff");
+fn draw_debug_tab(actions: &mut Actions, recording: bool, render_local: bool) {
     imgui::spacing();
 
     shortcut_prompt(SHORTCUTS.spawn_player);
@@ -905,13 +903,12 @@ fn draw_tools_tab(actions: &mut Actions, recording: bool, render_local: bool) {
         "While on, you'll see your own player being rendered like others see it. Should not be used in first person games.",
     );
 
-    imgui::separator();
     imgui::spacing();
     imgui::text_disabled_wrapped(
         "Find this folder by clicking the mod in Rai Pal. You can also tell your AI agent to inspect this dump and edit my-config.json",
     );
     shortcut_prompt(SHORTCUTS.dump_scene);
-    if imgui::button("Dump Scene to File")
+    if imgui::button("Dump scene to 'scene-dumps' folder")
         || imgui::is_key_pressed(imgui::key(SHORTCUTS.dump_scene))
     {
         actions.dump_scene = true;
@@ -1018,7 +1015,7 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) ->
                 Tab::Configs => {
                     draw_configs_tab(state, actions, &settings, &configs, selected_id.as_deref())
                 }
-                Tab::Tools => {
+                Tab::Debug => {
                     let (recording, render_local) = {
                         let debug = client
                             .debug
@@ -1026,7 +1023,7 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) ->
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
                         (debug.recording(), debug.render_local())
                     };
-                    draw_tools_tab(actions, recording, render_local);
+                    draw_debug_tab(actions, recording, render_local);
                 }
                 Tab::Features => draw_features_tab(client, actions),
             }
