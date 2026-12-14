@@ -32,6 +32,10 @@
       "type": "File"
     },
     {
+      "path": "{{GameInstalledModsPath}}/ue4ss/Mods/everyone-ue-local/scripts/native/scene-dumps",
+      "type": "Folder"
+    },
+    {
       "path": "{{GameInstalledModsPath}}/ue4ss/Mods/everyone-ue-local",
       "type": "Folder"
     },

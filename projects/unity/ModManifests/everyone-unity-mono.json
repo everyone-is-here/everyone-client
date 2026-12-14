@@ -31,6 +31,10 @@
       "type": "File"
     },
     {
+      "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/plugins/everyone-mono-local/EveryoneClient.BepInEx5.Mono/native/scene-dumps",
+      "type": "Folder"
+    },
+    {
       "path": "{{GameInstalledModsPath}}/bepinex/BepInEx/LogOutput.log",
       "type": "File"
     },

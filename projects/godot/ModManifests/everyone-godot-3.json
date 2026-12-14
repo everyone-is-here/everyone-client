@@ -46,6 +46,10 @@
       "type": "File"
     },
     {
+      "path": "{{GameInstalledModsPath}}/godot-loader-3/mods/everyone-local/native/scene-dumps",
+      "type": "Folder"
+    },
+    {
       "path": "{{GameInstalledModsPath}}/godot-loader-3/mods/everyone-local",
       "type": "Folder"
     },
