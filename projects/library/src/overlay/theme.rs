@@ -52,7 +52,7 @@ const COLORS: &[(u32, [f32; 4])] = &[
         [0.3, 0.3, 0.3, 1.0],
     ),
     (raw::ImGuiCol__ImGuiCol_CheckMark, ACCENT),
-    (raw::ImGuiCol__ImGuiCol_CheckboxSelectedBg, ACCENT),
+    (raw::ImGuiCol__ImGuiCol_CheckboxSelectedBg, CLEAR),
     (raw::ImGuiCol__ImGuiCol_SliderGrab, ACCENT),
     (raw::ImGuiCol__ImGuiCol_SliderGrabActive, ACCENT_ACTIVE),
     (raw::ImGuiCol__ImGuiCol_Button, ACCENT),
