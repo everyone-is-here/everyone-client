@@ -92,6 +92,7 @@ bool DX10Hook_t::StartHook(std::function<void()> keyCombinationCallback, ToggleK
 {
     if (!_Hooked)
     {
+        _ImGuiFontAtlas = imguiFontAtlas;
         if (_ID3D10DeviceRelease == nullptr || _IDXGISwapChainPresent == nullptr || _IDXGISwapChainResizeTarget == nullptr || _IDXGISwapChainResizeBuffers == nullptr)
         {
             INGAMEOVERLAY_WARN("Failed to hook DirectX 10: Rendering functions missing.");
@@ -116,7 +117,6 @@ bool DX10Hook_t::StartHook(std::function<void()> keyCombinationCallback, ToggleK
 
         INGAMEOVERLAY_INFO("Hooked DirectX 10");
         _Hooked = true;
-        _ImGuiFontAtlas = imguiFontAtlas;
     }
     return true;
 }

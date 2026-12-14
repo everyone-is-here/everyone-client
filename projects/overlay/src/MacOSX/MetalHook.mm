@@ -65,6 +65,7 @@ bool MetalHook_t::StartHook(std::function<void()> keyCombinationCallback, Toggle
 {
     if (!_Hooked)
     {
+        _ImGuiFontAtlas = imguiFontAtlas;
         if (_MTLCommandBufferRenderCommandEncoderWithDescriptorMethod == nil || _MTLCommandBufferPresentDrawableMethod == nil)
         {
             INGAMEOVERLAY_WARN("Failed to hook Metal: Rendering functions missing.");
@@ -81,7 +82,6 @@ bool MetalHook_t::StartHook(std::function<void()> keyCombinationCallback, Toggle
 
         INGAMEOVERLAY_INFO("Hooked Metal");
         _Hooked = true;
-        _ImGuiFontAtlas = imguiFontAtlas;
     }
     return true;
 }

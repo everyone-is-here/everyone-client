@@ -22,20 +22,20 @@ fn text_scale() -> f32 {
 pub enum Tab {
     Chat,
     Voice,
-    GlobalSettings,
     Configs,
     Debug,
     Features,
+    GlobalSettings,
 }
 
 impl Tab {
     const ALL: [Self; 6] = [
         Self::Chat,
         Self::Voice,
-        Self::GlobalSettings,
         Self::Configs,
         Self::Debug,
         Self::Features,
+        Self::GlobalSettings,
     ];
 
     fn label(self, features: PlayerFeatures) -> String {
@@ -418,7 +418,7 @@ fn draw_global_settings_tab(
         global.ui_scale = theme::sanitize_ui_scale(state.ui_scale_input);
     }
     imgui::same_line();
-    if imgui::button("Reset") {
+    if imgui::button("Reset##ui_scale") {
         state.ui_scale_input = global_settings::DEFAULT_UI_SCALE;
         global.ui_scale = global_settings::DEFAULT_UI_SCALE;
     }
@@ -434,17 +434,17 @@ fn draw_global_settings_tab(
         0,
     );
     imgui::same_line();
-    if imgui::button("Reset") {
-        write_string(&mut state.server_input, global_settings::DEFAULT_SERVER);
-        global.server = global_settings::DEFAULT_SERVER.to_string();
-    }
-    imgui::same_line();
     let server_changed = buffer_string(&state.server_input) != global.server;
     imgui::begin_disabled(!server_changed);
-    if imgui::button("Save") {
+    if imgui::button("Save##server") {
         global.server = buffer_string(&state.server_input);
     }
     imgui::end_disabled();
+    imgui::same_line();
+    if imgui::button("Reset##server") {
+        write_string(&mut state.server_input, global_settings::DEFAULT_SERVER);
+        global.server = global_settings::DEFAULT_SERVER.to_string();
+    }
 
     imgui::spacing();
     if imgui::button("Reset All") {
@@ -887,7 +887,7 @@ fn draw_configs_tab(
     imgui::separator();
 
     shortcut_prompt(SHORTCUTS.refresh_configs);
-    if imgui::small_button("Refresh")
+    if imgui::button("Refresh")
         || imgui::is_key_pressed(imgui::key(SHORTCUTS.refresh_configs))
     {
         actions.refresh_configs = true;

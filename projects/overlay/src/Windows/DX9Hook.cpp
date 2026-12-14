@@ -92,6 +92,7 @@ bool DX9Hook_t::StartHook(std::function<void()> keyCombinationCallback, ToggleKe
 {
     if (!_Hooked)
     {
+        _ImGuiFontAtlas = imguiFontAtlas;
         if (_IDirect3DDevice9Release == nullptr || _IDirect3DDevice9Reset == nullptr || _IDirect3DDevice9Present == nullptr)
         {
             INGAMEOVERLAY_WARN("Failed to hook DirectX 9: Rendering functions missing.");
@@ -120,7 +121,6 @@ bool DX9Hook_t::StartHook(std::function<void()> keyCombinationCallback, ToggleKe
 
         INGAMEOVERLAY_INFO("Hooked DirectX 9");
         _Hooked = true;
-        _ImGuiFontAtlas = imguiFontAtlas;
     }
     return true;
 }

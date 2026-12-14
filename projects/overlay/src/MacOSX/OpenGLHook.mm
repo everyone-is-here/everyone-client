@@ -46,6 +46,7 @@ bool OpenGLHook_t::StartHook(std::function<void()> keyCombinationCallback, Toggl
 {
     if (!_Hooked)
     {
+        _ImGuiFontAtlas = imguiFontAtlas;
         if (_NSOpenGLContextFlushBufferMethod == nullptr && _CGLFlushDrawable == nullptr)
         {
             INGAMEOVERLAY_WARN("Failed to hook OpenGL: Rendering functions missing.");
@@ -70,7 +71,6 @@ bool OpenGLHook_t::StartHook(std::function<void()> keyCombinationCallback, Toggl
 
         INGAMEOVERLAY_INFO("Hooked OpenGL");
         _Hooked = true;
-        _ImGuiFontAtlas = imguiFontAtlas;
     }
     return true;
 }

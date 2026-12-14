@@ -42,6 +42,7 @@ bool OpenGLXHook_t::StartHook(std::function<void()> keyCombinationCallback, Togg
 {
     if (!_Hooked)
     {
+        _ImGuiFontAtlas = imguiFontAtlas;
         if (_GLXSwapBuffers == nullptr)
         {
             INGAMEOVERLAY_WARN("Failed to hook OpenGLX: Rendering functions missing.");
@@ -59,7 +60,6 @@ bool OpenGLXHook_t::StartHook(std::function<void()> keyCombinationCallback, Togg
 
         INGAMEOVERLAY_INFO("Hooked OpenGLX");
         _Hooked = true;
-        _ImGuiFontAtlas = imguiFontAtlas;
     }
     return true;
 }

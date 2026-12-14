@@ -84,6 +84,7 @@ bool VulkanHook_t::StartHook(std::function<void()> keyCombinationCallback, Toggl
 {
     if (!_Hooked)
     {
+        _ImGuiFontAtlas = imguiFontAtlas;
         if (_VkAcquireNextImageKHR == nullptr || _VkQueuePresentKHR == nullptr || _VkCreateSwapchainKHR == nullptr || _VkDestroyDevice  == nullptr)
         {
             INGAMEOVERLAY_WARN("Failed to hook Vulkan: Rendering functions missing.");
@@ -110,7 +111,6 @@ bool VulkanHook_t::StartHook(std::function<void()> keyCombinationCallback, Toggl
 
         INGAMEOVERLAY_INFO("Hooked Vulkan");
         _Hooked = true;
-        _ImGuiFontAtlas = imguiFontAtlas;
     }
     return true;
 }

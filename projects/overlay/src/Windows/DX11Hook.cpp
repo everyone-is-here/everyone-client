@@ -87,6 +87,7 @@ bool DX11Hook_t::StartHook(std::function<void()> keyCombinationCallback, ToggleK
 {
     if (!_Hooked)
     {
+        _ImGuiFontAtlas = imguiFontAtlas;
         if (_ID3D11DeviceRelease == nullptr || _IDXGISwapChainPresent == nullptr || _IDXGISwapChainResizeTarget == nullptr || _IDXGISwapChainResizeBuffers == nullptr)
         {
             INGAMEOVERLAY_WARN("Failed to hook DirectX 11: Rendering functions missing.");
@@ -111,7 +112,6 @@ bool DX11Hook_t::StartHook(std::function<void()> keyCombinationCallback, ToggleK
 
         INGAMEOVERLAY_INFO("Hooked DirectX 11");
         _Hooked = true;
-        _ImGuiFontAtlas = imguiFontAtlas;
     }
     return true;
 }

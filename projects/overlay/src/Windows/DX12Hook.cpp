@@ -119,6 +119,7 @@ bool DX12Hook_t::StartHook(std::function<void()> keyCombinationCallback, ToggleK
 {
     if (!_Hooked)
     {
+        _ImGuiFontAtlas = imguiFontAtlas;
         if (_ID3D12DeviceRelease == nullptr || _IDXGISwapChainPresent == nullptr || _IDXGISwapChainResizeTarget == nullptr || _IDXGISwapChainResizeBuffers == nullptr || _ID3D12CommandQueueExecuteCommandLists == nullptr)
         {
             INGAMEOVERLAY_WARN("Failed to hook DirectX 12: Rendering functions missing.");
@@ -147,7 +148,6 @@ bool DX12Hook_t::StartHook(std::function<void()> keyCombinationCallback, ToggleK
 
         INGAMEOVERLAY_INFO("Hooked DirectX 12");
         _Hooked = true;
-        _ImGuiFontAtlas = imguiFontAtlas;
     }
     return true;
 }
