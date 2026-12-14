@@ -465,16 +465,16 @@ fn draw_chat_tab(
                 actions.submit = Some(text);
                 state.input.fill(0);
             }
-            actions.close = true;
-        } else {
-            draw_command_suggestions(state, features);
+            state.focus = true;
+        }
+        draw_command_suggestions(state, features);
 
-            if !imgui::is_key_pressed(imgui::KEY_ESCAPE)
-                && !input_active
-                && !imgui::is_mouse_down(imgui::MOUSE_LEFT)
-            {
-                state.focus = true;
-            }
+        if !submitted
+            && !imgui::is_key_pressed(imgui::KEY_ESCAPE)
+            && !input_active
+            && !imgui::is_mouse_down(imgui::MOUSE_LEFT)
+        {
+            state.focus = true;
         }
     } else {
         imgui::begin_disabled(true);
