@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use everyone_protocol::codec::OutgoingMessage;
 use everyone_protocol::message_types::{
-    Bool3, EveryoneCommand, PlayerFeature, PlayerFeatures, Quaternion, Vector3,
+    Bool3, EveryoneCommand, PlayerColors, PlayerFeature, PlayerFeatures, Quaternion, Vector3,
 };
 use everyone_protocol::payloads::{ChatCreatePayload, CommandPayload};
 
@@ -60,6 +60,7 @@ pub struct PlayerRender {
     pub name: String,
     pub origin: i32,
     pub scale_signs: Bool3,
+    pub colors: PlayerColors,
     pub pet_count: u32,
     pub collected: HashSet<i32>,
     pub render_position: [f32; 3],
@@ -124,7 +125,7 @@ impl OriginTransform {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct CollectibleRender {
     pub id: i32,
     pub position: Vector3,
@@ -444,6 +445,7 @@ impl Client {
                         name: String::new(),
                         origin,
                         scale_signs,
+                        colors: PlayerColors::DEFAULT,
                         pet_count: 0,
                         collected: HashSet::new(),
                         render_position: [position.x, position.y, position.z],
@@ -462,6 +464,7 @@ impl Client {
         name: String,
         features: PlayerFeatures,
         collected: Vec<i32>,
+        colors: PlayerColors,
     ) -> bool {
         let pet_count = pet_count_for(features);
         let collected: HashSet<i32> = collected.into_iter().collect();
@@ -474,6 +477,7 @@ impl Client {
                 player.name = name;
                 player.pet_count = pet_count;
                 player.collected = collected;
+                player.colors = colors.sanitize();
                 false
             }
             None => {
@@ -486,6 +490,7 @@ impl Client {
                         name,
                         origin: 0,
                         scale_signs: Bool3::default(),
+                        colors: colors.sanitize(),
                         pet_count,
                         collected,
                         render_position: [0.0; 3],
@@ -683,7 +688,7 @@ impl Client {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
             .filter(|collectible| !local_collected.contains(&collectible.id))
-            .copied()
+            .cloned()
             .collect()
     }
 

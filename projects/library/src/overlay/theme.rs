@@ -111,8 +111,6 @@ pub(crate) const MAX_UI_SCALE: f32 = 3.0;
 pub(crate) const FONT_DATA: &[u8] =
     include_bytes!("../../../overlay/deps/ImGui/misc/fonts/Roboto-Medium.ttf");
 pub(crate) const TEXT_BACKDROP: Color = 0xA000_0000;
-pub(crate) const SHAPE_PRIMARY: Color = 0xFFFF_FFFF;
-pub(crate) const SHAPE_SECONDARY: Color = 0xFF00_0000;
 pub(crate) const SUCCESS: Color = 0xFF78_DC78;
 pub(crate) const ERROR: Color = 0xFFFF_7878;
 

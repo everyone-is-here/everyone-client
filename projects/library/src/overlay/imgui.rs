@@ -208,6 +208,12 @@ pub fn input_float(label: &str, value: &mut f32, format: &str) -> bool {
     unsafe { raw::igInputFloat(label.as_ptr(), value, 0.0, 0.0, format.as_ptr(), 0) }
 }
 
+pub fn color_edit3(label: &str, color: &mut [f32; 3]) -> bool {
+    let label = string(label);
+    let flags = raw::ImGuiColorEditFlags__ImGuiColorEditFlags_NoInputs as raw::ImGuiColorEditFlags;
+    unsafe { raw::igColorEdit3(label.as_ptr(), color.as_mut_ptr(), flags) }
+}
+
 pub fn slider_float(
     label: &str,
     value: &mut f32,
@@ -517,6 +523,18 @@ pub fn time() -> f64 {
 
 pub fn color_u32(index: raw::ImGuiCol) -> Color {
     unsafe { raw::igGetColorU32_Col(index, 1.0) }
+}
+
+pub fn window_draw_list() -> *mut raw::ImDrawList {
+    unsafe { raw::igGetWindowDrawList() }
+}
+
+pub fn push_clip_rect(draw: *mut raw::ImDrawList, min: raw::ImVec2_c, max: raw::ImVec2_c) {
+    unsafe { raw::ImDrawList_PushClipRect(draw, min, max, true) };
+}
+
+pub fn pop_clip_rect(draw: *mut raw::ImDrawList) {
+    unsafe { raw::ImDrawList_PopClipRect(draw) };
 }
 
 pub fn background_draw_list() -> *mut raw::ImDrawList {

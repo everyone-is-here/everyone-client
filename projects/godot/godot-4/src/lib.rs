@@ -243,6 +243,22 @@ impl EveryoneClient {
             );
             entry.set("pet_count", player.pets.len() as i64);
             entry.set("pets", &make_pets(&player.pets));
+            entry.set(
+                "primary_color",
+                Vector3::new(
+                    player.colors.primary.r,
+                    player.colors.primary.g,
+                    player.colors.primary.b,
+                ),
+            );
+            entry.set(
+                "secondary_color",
+                Vector3::new(
+                    player.colors.secondary.r,
+                    player.colors.secondary.g,
+                    player.colors.secondary.b,
+                ),
+            );
             players.set(player.id, &entry);
         }
         dict.set("players", &players);
@@ -348,6 +364,18 @@ impl EveryoneClient {
         dict.set("object_name", query.object_name.as_str());
         dict.set("child_path", query.child_path.as_str());
         dict
+    }
+
+    #[func]
+    fn primary_color(&self) -> Vector3 {
+        let color = everyone_library::user_colors::get().primary;
+        Vector3::new(color.r, color.g, color.b)
+    }
+
+    #[func]
+    fn secondary_color(&self) -> Vector3 {
+        let color = everyone_library::user_colors::get().secondary;
+        Vector3::new(color.r, color.g, color.b)
     }
 
     #[func]

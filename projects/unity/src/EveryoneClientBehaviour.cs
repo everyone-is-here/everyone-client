@@ -253,6 +253,9 @@ namespace EveryoneClient
           player.PetCount,
           player.PetPositions,
           player.PetRotations);
+        remote.SetColors(
+          new Color(player.PrimaryColor[0], player.PrimaryColor[1], player.PrimaryColor[2], 1f),
+          new Color(player.SecondaryColor[0], player.SecondaryColor[1], player.SecondaryColor[2], 1f));
       }
 
       StalePlayers.Clear();
@@ -273,6 +276,8 @@ namespace EveryoneClient
 
       if (!LocalPlayer.Instance.IsNullOrDestroyed())
       {
+        var localRendering = GameSettingsManager.Current.Rendering;
+        LocalPlayer.Instance.SetColors(localRendering.PrimaryColor, localRendering.SecondaryColor);
         LocalPlayer.Instance.ApplyPets(
           local.PetCount,
           local.PetPositions,

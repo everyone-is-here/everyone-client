@@ -19,6 +19,7 @@ public class NoteObject : MonoBehaviour
 
   private NoteBroadcastPayload _note;
   private GameObject _noteDot;
+  private EveryoneMesh[] _meshes;
   private float _minDistanceToCamera = MinDistanceToCamera;
 
 #if CPP
@@ -45,7 +46,11 @@ public class NoteObject : MonoBehaviour
     {
       name = "NoteDot"
     };
-    ShapeCatalog.Build(_noteDot.transform, ShapeType.NoteDot);
+    _meshes = ShapeCatalog.Build(_noteDot.transform, ShapeType.NoteDot);
+    foreach (var mesh in _meshes)
+    {
+      if (mesh != null) mesh.SetColors(Color.white, Color.black);
+    }
 
     _noteDot.transform.parent = transform;
     _noteDot.transform.localPosition = Vector3.zero;

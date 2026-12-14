@@ -9,14 +9,34 @@ namespace EveryoneClient.Players;
 public class EveryonePlayer : MonoBehaviour
 {
     private readonly List<Pet> _pets = new();
+    protected Color PrimaryColor = Color.white;
+    protected Color SecondaryColor = Color.black;
 
 #if CPP
     public EveryonePlayer(IntPtr ptr) : base(ptr) { }
 #endif
 
+    public void SetColors(Color primary, Color secondary)
+    {
+        PrimaryColor = primary;
+        SecondaryColor = secondary;
+        ApplyColors(primary, secondary);
+        foreach (var pet in _pets)
+        {
+            if (!pet.IsNullOrDestroyed()) pet.SetColors(primary, secondary);
+        }
+    }
+
+    protected virtual void ApplyColors(Color primary, Color secondary) { }
+
     public void SetPets(int count)
     {
-        while (_pets.Count < count) _pets.Add(Pet.Create(this));
+        while (_pets.Count < count)
+        {
+            var pet = Pet.Create(this);
+            pet.SetColors(PrimaryColor, SecondaryColor);
+            _pets.Add(pet);
+        }
         while (_pets.Count > count)
         {
             var index = _pets.Count - 1;

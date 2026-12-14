@@ -1,4 +1,4 @@
-use everyone_protocol::message_types::{PlayerFeature, PlayerFeatures};
+use everyone_protocol::message_types::{PlayerColors, PlayerFeature, PlayerFeatures};
 
 use super::imgui::{self, Key};
 use super::imgui_ffi as raw;
@@ -26,16 +26,18 @@ pub enum Tab {
     Debug,
     Features,
     GlobalSettings,
+    User,
 }
 
 impl Tab {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Chat,
         Self::Voice,
         Self::Configs,
         Self::Debug,
         Self::Features,
         Self::GlobalSettings,
+        Self::User,
     ];
 
     fn label(self, features: PlayerFeatures) -> String {
@@ -54,6 +56,7 @@ impl Tab {
                 format!("Unlock Features ({unlocked}/{total})")
             }
             Self::Debug => "Debug".to_string(),
+            Self::User => "User".to_string(),
         }
     }
 }
@@ -64,7 +67,7 @@ struct FeatureInfo {
     description: Option<&'static str>,
 }
 
-const PATREON_FEATURES: [FeatureInfo; 2] = [
+const PATREON_FEATURES: [FeatureInfo; 3] = [
     FeatureInfo {
         feature: PlayerFeature::RewardLow,
         label: "1 Mod Enjoyer Pet",
@@ -74,6 +77,11 @@ const PATREON_FEATURES: [FeatureInfo; 2] = [
         feature: PlayerFeature::RewardHigh,
         label: "3 Mod Connoisseur Pets",
         description: Some("Requires Mod Connoisseur Patreon Tier"),
+    },
+    FeatureInfo {
+        feature: PlayerFeature::CustomColors,
+        label: "Custom Colors",
+        description: Some("Requires Mod Enjoyer Patreon Tier"),
     },
 ];
 
@@ -112,6 +120,7 @@ pub struct Actions {
     pub render_local: Option<bool>,
     pub config_edit: Option<ConfigValues>,
     pub global: Option<GlobalSettings>,
+    pub user_colors: Option<PlayerColors>,
     pub reset_global_settings: bool,
     pub open_url: Option<String>,
 }
@@ -457,6 +466,55 @@ fn draw_global_settings_tab(
 
     global.ui_scale = theme::sanitize_ui_scale(global.ui_scale);
     *global != before
+}
+
+fn draw_user_tab(
+    client: &Client,
+    state: &mut OverlayState,
+    previous_tab: Tab,
+    actions: &mut Actions,
+) {
+    if !client.features().allows(PlayerFeature::CustomColors) {
+        imgui::spacing();
+        imgui::text("You don't have access to this feature");
+        return;
+    }
+
+    let applied = crate::user_colors::get();
+    if previous_tab != Tab::User {
+        state.primary_color = applied.primary.to_array();
+        state.secondary_color = applied.secondary.to_array();
+    }
+
+    imgui::spacing();
+    let preview_start = imgui::cursor_screen_pos();
+    let preview_size = super::world::preview_size();
+    let right_x = preview_start.x + preview_size.x + imgui::style().ItemSpacing.x;
+    imgui::dummy(preview_size);
+    imgui::set_cursor_screen_pos(imgui::vec2(right_x, preview_start.y));
+
+    imgui::text("Primary Color");
+    imgui::same_line();
+    imgui::color_edit3("##primary_color", &mut state.primary_color);
+
+    let next_y = imgui::cursor_screen_pos().y;
+    imgui::set_cursor_screen_pos(imgui::vec2(right_x, next_y));
+    imgui::text("Secondary Color");
+    imgui::same_line();
+    imgui::color_edit3("##secondary_color", &mut state.secondary_color);
+
+    let next_y = imgui::cursor_screen_pos().y;
+    imgui::set_cursor_screen_pos(imgui::vec2(right_x, next_y));
+    let preview_colors = PlayerColors::from_arrays(state.primary_color, state.secondary_color);
+    let changed = state.primary_color != applied.primary.to_array()
+        || state.secondary_color != applied.secondary.to_array();
+    imgui::begin_disabled(!changed);
+    if imgui::button("Save") {
+        actions.user_colors = Some(preview_colors);
+    }
+    imgui::end_disabled();
+
+    super::world::draw_preview(preview_colors, preview_start);
 }
 
 fn draw_command_suggestions(state: &mut OverlayState, features: u32) {
@@ -1123,6 +1181,7 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) ->
                     draw_debug_tab(actions, recording, render_local);
                 }
                 Tab::Features => draw_features_tab(client, actions),
+                Tab::User => draw_user_tab(client, state, previous_tab, actions),
             }
 
             imgui::end_tab_item();

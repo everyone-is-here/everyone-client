@@ -8,7 +8,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use everyone_protocol::MAX_MESSAGE_SIZE;
 use everyone_protocol::codec::{IncomingMessage, OutgoingMessage};
 use everyone_protocol::message_types::{
-    EveryoneCommand, MessageType, NoticeSeverity, PlayerFeature, Vector3,
+    EveryoneCommand, MessageType, NoticeSeverity, PlayerColors, PlayerFeature, Vector3,
 };
 use everyone_protocol::payloads::{
     ChatBroadcastPayload, CollectibleNearbyPayload, CommandPayload, JoinAcceptedPayload,
@@ -105,7 +105,14 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
     stream.set_write_timeout(Some(config::IO_TIMEOUT))?;
 
     let base_scale = client.local.base_scale();
-    send_player_join(&mut stream, &client.config.game_name, base_scale, &token)?;
+    let colors = crate::user_colors::get();
+    send_player_join(
+        &mut stream,
+        &client.config.game_name,
+        base_scale,
+        &token,
+        colors,
+    )?;
 
     log::info!("Connected to Everyone server at {}", client.config.server());
     client.status.set_connected(true);
@@ -202,19 +209,23 @@ fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
         MessageType::PlayerInfo => {
             let payload = incoming.read_payload::<PlayerInfoPayload>()?;
             if payload.player_id == client.self_player_id() {
+                crate::user_colors::set(payload.colors);
                 client.set_features(payload.features);
                 client.set_local_info(payload.collected);
                 client.set_self_name(payload.player_name);
                 if !payload.features.allows(PlayerFeature::Voice) {
                     client.set_voice_enabled(false);
                 }
-            } else if client.set_player_info(
-                payload.player_id,
-                payload.player_name,
-                payload.features,
-                payload.collected,
-            ) {
-                client.events.push(Event::player_join(payload.player_id));
+            } else {
+                if client.set_player_info(
+                    payload.player_id,
+                    payload.player_name,
+                    payload.features,
+                    payload.collected,
+                    payload.colors,
+                ) {
+                    client.events.push(Event::player_join(payload.player_id));
+                }
             }
         }
         MessageType::PlayerUpdate => {
@@ -347,12 +358,14 @@ fn send_player_join(
     game_name: &str,
     base_scale: f32,
     token: &str,
+    colors: PlayerColors,
 ) -> Result<()> {
     let message = OutgoingMessage::from_payload(&JoinPayload {
         game_name: game_name.to_string(),
         base_scale,
         oauth_token: token.to_string(),
         client_version: crate::VERSION.to_string(),
+        colors,
     })?;
     write_frame(stream, message.as_slice())
 }

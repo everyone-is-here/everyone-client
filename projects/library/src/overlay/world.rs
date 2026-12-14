@@ -6,6 +6,7 @@ use crate::render::{Frame, FramePlayer};
 use super::{ChatFilter, OverlayState};
 use crate::settings::{self, WorldTextScale};
 use crate::shapes::{self, ShapeBox};
+use everyone_protocol::message_types::PlayerColors;
 use crate::spatial;
 
 const WORLD_TEXT_SCALE: f32 = 2.0;
@@ -59,6 +60,7 @@ struct ShapeInstance {
     rotation: [f32; 4],
     signs: [f32; 3],
     distance: f32,
+    colors: PlayerColors,
 }
 
 fn to_local(
@@ -186,6 +188,7 @@ fn draw_backdrop_text(
 
 #[allow(clippy::too_many_arguments)]
 fn draw_shape(
+    draw: *mut raw::ImDrawList,
     projection: &Projection,
     camera_position: [f32; 3],
     camera_forward: [f32; 3],
@@ -199,8 +202,9 @@ fn draw_shape(
     rotation: [f32; 4],
     signs: [f32; 3],
     alpha: f32,
+    primary_color: Color,
+    secondary_color: Color,
 ) {
-    let draw = imgui::background_draw_list();
     let mut order: Vec<usize> = (0..shape.len()).collect();
 
     let depth = |index: usize| {
@@ -300,9 +304,9 @@ fn draw_shape(
 
         let alpha = (alpha * 255.0 + 0.5) as u8;
         let base = if box_.material == shapes::MATERIAL_PRIMARY {
-            theme::with_alpha(theme::SHAPE_PRIMARY, alpha)
+            theme::with_alpha(primary_color, alpha)
         } else {
-            theme::with_alpha(theme::SHAPE_SECONDARY, alpha)
+            theme::with_alpha(secondary_color, alpha)
         };
 
         for face in FACES {
@@ -368,6 +372,54 @@ fn draw_shape(
             );
         }
     }
+}
+
+pub fn preview_size() -> raw::ImVec2_c {
+    let scale = imgui::ui_scale();
+    imgui::vec2(220.0 * scale, 260.0 * scale)
+}
+
+pub fn draw_preview(colors: PlayerColors, min: raw::ImVec2_c) {
+    let size = preview_size();
+    let width = size.x;
+    let height = size.y;
+    let draw = imgui::window_draw_list();
+    let max = imgui::vec2(min.x + width, min.y + height);
+    imgui::add_rect_filled(draw, min, max, 0xFF2A_2A2A);
+    imgui::push_clip_rect(draw, min, max);
+
+    let aspect = width / height;
+    let tan_half_x = (35.0_f32.to_radians() * 0.5).tan();
+    let tan_half_y = tan_half_x / aspect;
+    let projection = Projection {
+        origin: [min.x, min.y],
+        size: [width, height],
+        use_scale: false,
+        orthographic: false,
+        scale_x: 0.0,
+        scale_y: 0.0,
+        tan_half_x,
+        tan_half_y,
+    };
+    draw_shape(
+        draw,
+        &projection,
+        [0.0, 0.0, 1.2],
+        [0.0, 0.0, -1.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        shapes::boxes(shapes::SHAPE_PLAYER),
+        [0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [1.0, 1.0, 1.0],
+        1.0,
+        crate::user_colors::color_u32(colors.primary),
+        crate::user_colors::color_u32(colors.secondary),
+    );
+    imgui::pop_clip_rect(draw);
 }
 
 fn draw_screen_texts(frame: &Frame, startup_message: Option<&str>) {
@@ -475,6 +527,7 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
         .unwrap_or(OriginTransform::IDENTITY);
     let world_text_static = settings::resolved_world_text_scale() == WorldTextScale::Static;
     let mut instances = Vec::new();
+    let local_colors = crate::user_colors::get();
 
     if client.local.overlay_rendering() {
         for player in &frame.players {
@@ -498,6 +551,7 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
                         player.scale_signs[2] as f32,
                     ],
                     distance: player_distance,
+                    colors: player.colors,
                 });
             }
 
@@ -518,6 +572,7 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
                         rotation,
                         signs: [1.0, 1.0, 1.0],
                         distance: pet_distance,
+                        colors: player.colors,
                     });
                 }
             }
@@ -535,6 +590,7 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
                     rotation: note.rotation,
                     signs: [1.0, 1.0, 1.0],
                     distance: note_distance,
+                    colors: PlayerColors::DEFAULT,
                 });
             }
         }
@@ -562,6 +618,7 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
                         rotation,
                         signs: [1.0, 1.0, 1.0],
                         distance,
+                        colors: PlayerColors::DEFAULT,
                     });
                 }
             }
@@ -576,6 +633,7 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
                     rotation: pet.rotation,
                     signs: [1.0, 1.0, 1.0],
                     distance: pet_distance,
+                    colors: local_colors,
                 });
             }
         }
@@ -589,6 +647,7 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
 
     for instance in instances {
         draw_shape(
+            imgui::background_draw_list(),
             &projection,
             camera_position,
             camera_forward,
@@ -602,6 +661,8 @@ pub fn draw(client: &Client, frame: &Frame, startup_message: Option<&str>) {
             instance.rotation,
             instance.signs,
             shape_alpha(instance.distance),
+            crate::user_colors::color_u32(instance.colors.primary),
+            crate::user_colors::color_u32(instance.colors.secondary),
         );
     }
 

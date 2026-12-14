@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use crate::client::{Client, OriginTransform, PetRender, SystemMessageKind};
 use crate::spatial::{Transform, quaternion_multiply, rotate_vector};
+use everyone_protocol::message_types::PlayerColors;
 
 const SMOOTH_TIME: f32 = 0.2;
 const IDLE_TIMEOUT: f32 = 1.0;
@@ -23,6 +24,7 @@ pub struct FramePlayer {
     pub origin: i32,
     pub scale_signs: [i32; 3],
     pub pets: Vec<PetRender>,
+    pub colors: PlayerColors,
 }
 
 pub struct FrameCollectible {
@@ -312,6 +314,7 @@ pub fn frame(client: &Client) -> Frame {
                     i32::from(player.scale_signs.z),
                 ],
                 pets,
+                colors: player.colors,
             }
         })
         .collect();

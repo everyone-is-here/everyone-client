@@ -2,7 +2,7 @@ use anyhow::{Result, anyhow, bail};
 
 use crate::{
     MAX_MESSAGE_SIZE,
-    message_types::{Bool3, MessageType, Quaternion, Vector3},
+    message_types::{Bool3, MessageType, PlayerColor, PlayerColors, Quaternion, Vector3},
     payloads::{MessageDecode, MessageEncode},
 };
 
@@ -90,6 +90,21 @@ impl<'a> IncomingMessage<'a> {
             x: self.read_bool()?,
             y: self.read_bool()?,
             z: self.read_bool()?,
+        })
+    }
+
+    pub fn read_player_color(&mut self) -> Result<PlayerColor> {
+        Ok(PlayerColor {
+            r: self.read_f32()?,
+            g: self.read_f32()?,
+            b: self.read_f32()?,
+        })
+    }
+
+    pub fn read_player_colors(&mut self) -> Result<PlayerColors> {
+        Ok(PlayerColors {
+            primary: self.read_player_color()?,
+            secondary: self.read_player_color()?,
         })
     }
 
@@ -184,6 +199,19 @@ impl OutgoingMessage {
         self.add_bool(value.x)?;
         self.add_bool(value.y)?;
         self.add_bool(value.z)?;
+        Ok(())
+    }
+
+    pub fn add_player_color(&mut self, color: PlayerColor) -> Result<()> {
+        self.add_f32(color.r)?;
+        self.add_f32(color.g)?;
+        self.add_f32(color.b)?;
+        Ok(())
+    }
+
+    pub fn add_player_colors(&mut self, colors: PlayerColors) -> Result<()> {
+        self.add_player_color(colors.primary)?;
+        self.add_player_color(colors.secondary)?;
         Ok(())
     }
 

@@ -45,8 +45,6 @@ var _camera_node: Node = null
 var _local_player_node: Node = null
 var _search_check_time := 0.0
 var _is_2d := false
-var _primary_material: SpatialMaterial
-var _secondary_material: SpatialMaterial
 var _origin_manager: OriginManager
 var _origin_check_time := ORIGIN_CHECK_INTERVAL
 var _last_scene := 0
@@ -72,16 +70,7 @@ func _ready() -> void:
 	_units_per_meter = _client.units_per_meter()
 	_log("EveryoneClient: units_per_meter=" + str(_units_per_meter))
 
-	_primary_material = SpatialMaterial.new()
-	_primary_material.albedo_color = Color(1.0, 1.0, 1.0)
-	_primary_material.flags_unshaded = true
-	_primary_material.params_cull_mode = SpatialMaterial.CULL_DISABLED
-
-	_secondary_material = SpatialMaterial.new()
-	_secondary_material.albedo_color = Color(0.0, 0.0, 0.0)
-	_secondary_material.flags_unshaded = true
-	_secondary_material.params_cull_mode = SpatialMaterial.CULL_DISABLED
-
+	_update_colors()
 	_origin_manager = OriginManager.new(self, _client)
 	_log("EveryoneClient: _ready complete")
 
@@ -153,6 +142,7 @@ func _process(delta: float) -> void:
 	if _process_count == 1 or _process_count % 300 == 0:
 		_log("EveryoneClient: process frame " + str(_process_count))
 
+	_update_colors()
 	_update_local_state()
 
 	var event: Dictionary = _client.poll_event()
@@ -161,6 +151,20 @@ func _process(delta: float) -> void:
 		event = _client.poll_event()
 
 	_sync_render_frame()
+
+func _update_colors() -> void:
+	if _client == null:
+		return
+	var primary_vec: Vector3 = _client.primary_color()
+	var secondary_vec: Vector3 = _client.secondary_color()
+	var primary := Color(primary_vec.x, primary_vec.y, primary_vec.z)
+	var secondary := Color(secondary_vec.x, secondary_vec.y, secondary_vec.z)
+	if primary != _primary_color or secondary != _secondary_color:
+		_primary_color = primary
+		_secondary_color = secondary
+		for pet in _local_pets:
+			if is_instance_valid(pet):
+				pet.apply_colors(primary, secondary)
 
 func _update_local_state() -> void:
 	_search_check_time += get_process_delta_time()
@@ -331,12 +335,19 @@ func _sync_render_frame() -> void:
 		var player: Dictionary = players[player_id]
 		present[player_id] = true
 		if _remote_players.has(player_id):
-			_remote_players[player_id].apply_frame(player["position"], player["rotation"], player["pets"])
+			_remote_players[player_id].apply_frame(
+				player["position"],
+				player["rotation"],
+				player["pets"],
+				player["primary_color"],
+				player["secondary_color"])
 		elif _remote_cubes.has(player_id):
 			var position: Vector3 = player["position"]
 			var rotation: Quat = player["rotation"]
 			_remote_cubes[player_id].position = Vector2(position.x, position.y)
 			_remote_cubes[player_id].rotation = Basis(rotation).get_euler().z
+			var primary_vec: Vector3 = player["primary_color"]
+			_remote_cubes[player_id].color = Color(primary_vec.x, primary_vec.y, primary_vec.z)
 
 	var stale := []
 	for player_id in _remote_players:
@@ -386,13 +397,22 @@ func get_origin_transform(origin_id: int) -> Spatial:
 		return null
 	return _origin_manager.get_transform(origin_id)
 
-func build_shape(parent: Spatial, shape_id: int) -> void:
+func _make_material(color: Color) -> SpatialMaterial:
+	var material := SpatialMaterial.new()
+	material.albedo_color = color
+	material.flags_unshaded = true
+	material.params_cull_mode = SpatialMaterial.CULL_DISABLED
+	return material
+
+func build_shape(parent: Spatial, shape_id: int, primary_color = Color(1.0, 1.0, 1.0), secondary_color = Color(0.0, 0.0, 0.0)) -> Dictionary:
 	if _client == null:
-		return
+		return {}
 
 	var shape_root := Spatial.new()
 	shape_root.transform.basis = Basis(ENGINE_RIGHT, ENGINE_UP, ENGINE_FORWARD).scaled(Vector3.ONE * _units_per_meter)
 	parent.add_child(shape_root)
+	var primary_material := _make_material(primary_color)
+	var secondary_material := _make_material(secondary_color)
 
 	var count: int = _client.shape_box_count(shape_id)
 	for index in count:
@@ -409,8 +429,9 @@ func build_shape(parent: Spatial, shape_id: int) -> void:
 		basis = basis.scaled(Vector3(box["scale"]))
 		instance.transform = Transform(basis, box["position"])
 
-		instance.material_override = _primary_material if int(box["material"]) == 0 else _secondary_material
+		instance.material_override = primary_material if int(box["material"]) == 0 else secondary_material
 		shape_root.add_child(instance)
+	return {"primary": primary_material, "secondary": secondary_material}
 
 func create_pet(pet_owner: Spatial) -> Node:
 	return Pet3D.new(self, pet_owner)
@@ -431,6 +452,7 @@ func _set_local_pets(pets: Dictionary) -> void:
 		pet.queue_free()
 	for index in range(count):
 		var pet = _local_pets[index]
+		pet.apply_colors(_primary_color, _secondary_color)
 		pet.apply_transform(pets[index]["position"], pets[index]["rotation"])
 
 func _get_local_player() -> Node:
@@ -688,7 +710,7 @@ func _make_2d_marker(size: float) -> Node:
 		Vector2(-half, -half), Vector2(half, -half),
 		Vector2(half, half), Vector2(-half, half),
 	])
-	poly.color = MARKER_COLOR
+	poly.color = _primary_color
 	poly.z_index = 100
 	return poly
 
@@ -704,6 +726,9 @@ class RemotePlayer3D:
 	var origin := 0
 	var scale_wrapper: Spatial
 	var model: Spatial
+	var _shape: Dictionary = {}
+	var _primary_color := Color(1.0, 1.0, 1.0)
+	var _secondary_color := Color(0.0, 0.0, 0.0)
 	var _pets: Array = []
 
 	func _init(context: Node, id: int) -> void:
@@ -720,7 +745,7 @@ class RemotePlayer3D:
 		model = Spatial.new()
 		model.name = "Model"
 		scale_wrapper.add_child(model)
-		ctx.build_shape(model, SHAPE_PLAYER)
+		_shape = ctx.build_shape(model, SHAPE_PLAYER, _primary_color, _secondary_color)
 
 	func set_placement(scale_signs: Vector3, origin_id: int) -> void:
 		if origin_id != origin:
@@ -734,15 +759,29 @@ class RemotePlayer3D:
 		if scale_wrapper != null:
 			scale_wrapper.scale = scale_signs
 
-	func apply_frame(new_position: Vector3, new_rotation: Quat, pet_frames: Dictionary) -> void:
+	func apply_frame(new_position: Vector3, new_rotation: Quat, pet_frames: Dictionary, primary_vec: Vector3, secondary_vec: Vector3) -> void:
+		set_colors(Color(primary_vec.x, primary_vec.y, primary_vec.z), Color(secondary_vec.x, secondary_vec.y, secondary_vec.z))
 		translation = new_position
 		transform.basis = Basis(new_rotation)
 		_apply_pets(pet_frames)
+
+	func set_colors(primary: Color, secondary: Color) -> void:
+		if primary == _primary_color and secondary == _secondary_color:
+			return
+		_primary_color = primary
+		_secondary_color = secondary
+		if not _shape.empty():
+			_shape["primary"].albedo_color = primary
+			_shape["secondary"].albedo_color = secondary
+		for pet in _pets:
+			if is_instance_valid(pet):
+				pet.apply_colors(primary, secondary)
 
 	func _apply_pets(pet_frames: Dictionary) -> void:
 		var count := pet_frames.size()
 		while _pets.size() < count:
 			var pet = ctx.create_pet(self)
+			pet.apply_colors(_primary_color, _secondary_color)
 			ctx.add_child(pet)
 			_pets.append(pet)
 		while _pets.size() > count:
@@ -772,6 +811,9 @@ class Pet3D:
 	var ctx: Node
 	var owner_node: Spatial
 	var model: Spatial
+	var _shape: Dictionary = {}
+	var _primary_color := Color(1.0, 1.0, 1.0)
+	var _secondary_color := Color(0.0, 0.0, 0.0)
 
 	func _init(context: Node, pet_owner: Spatial) -> void:
 		ctx = context
@@ -782,8 +824,17 @@ class Pet3D:
 		model = Spatial.new()
 		model.name = "PetModel"
 		add_child(model)
-		ctx.build_shape(model, SHAPE_PET)
+		_shape = ctx.build_shape(model, SHAPE_PET, _primary_color, _secondary_color)
 		global_transform.origin = owner_node.global_transform.origin
+
+	func apply_colors(primary: Color, secondary: Color) -> void:
+		if primary == _primary_color and secondary == _secondary_color:
+			return
+		_primary_color = primary
+		_secondary_color = secondary
+		if not _shape.empty():
+			_shape["primary"].albedo_color = primary
+			_shape["secondary"].albedo_color = secondary
 
 	func apply_transform(new_position: Vector3, new_rotation: Quat) -> void:
 		global_transform = Transform(Basis(new_rotation), new_position)
@@ -813,6 +864,7 @@ class Note3D:
 	var note_position := Vector3.ZERO
 	var note_origin := 0
 	var dot: Spatial
+	var _shape: Dictionary = {}
 
 	func _init(context: Node) -> void:
 		ctx = context
@@ -823,7 +875,7 @@ class Note3D:
 		dot = Spatial.new()
 		dot.name = "NoteDot"
 		add_child(dot)
-		ctx.build_shape(dot, SHAPE_NOTE_DOT)
+		_shape = ctx.build_shape(dot, SHAPE_NOTE_DOT)
 
 		_apply_position()
 
@@ -858,6 +910,7 @@ class Collectible3D:
 	var ctx: Node
 	var origin := 0
 	var model: Spatial
+	var _shape: Dictionary = {}
 
 	func _init(context: Node) -> void:
 		ctx = context
@@ -867,7 +920,7 @@ class Collectible3D:
 		model = Spatial.new()
 		model.name = "Model"
 		add_child(model)
-		ctx.build_shape(model, SHAPE_COLLECTIBLE)
+		_shape = ctx.build_shape(model, SHAPE_COLLECTIBLE)
 
 	func apply_frame(new_position: Vector3, origin_id: int) -> void:
 		if origin_id != origin:

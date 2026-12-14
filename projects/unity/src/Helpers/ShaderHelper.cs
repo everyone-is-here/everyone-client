@@ -1,4 +1,5 @@
 ﻿using System.Collections;
+using System.Collections.Generic;
 using EveryoneClient.Extensions;
 using EveryoneClient.Settings;
 using UnityEngine;
@@ -16,8 +17,8 @@ namespace EveryoneClient.Helpers;
 public static class ShaderHelper
 {
     private static Shader _shader;
-    private static Material _primaryMaterial;
-    private static Material _secondaryMaterial;
+    private static readonly Dictionary<int, Material> Materials = new();
+    private static readonly Dictionary<int, Texture2D> Textures = new();
 
     private static readonly string[] ShaderNames =
     [
@@ -76,34 +77,51 @@ public static class ShaderHelper
         return _shader;
     }
 
-    public static Material GetPrimaryMaterial(GameSettings settings)
+    private static int ColorKey(Color color)
     {
-        if (_primaryMaterial == null)
-        {
-            _primaryMaterial = new Material(FindShader(settings))
-            {
-                color = Color.white,
-                mainTexture = CreateSolidColorTexture(Color.white),
-                renderQueue = settings.Rendering.RenderQueue
-            };
-            _primaryMaterial.hideFlags |= HideFlags.DontUnloadUnusedAsset;
-        }
-        return _primaryMaterial;
+        int r = Mathf.RoundToInt(Mathf.Clamp01(color.r) * 255f);
+        int g = Mathf.RoundToInt(Mathf.Clamp01(color.g) * 255f);
+        int b = Mathf.RoundToInt(Mathf.Clamp01(color.b) * 255f);
+        return (r << 16) | (g << 8) | b;
     }
 
-    public static Material GetSecondaryMaterial(GameSettings settings)
+    public static Material GetMaterial(GameSettings settings, EveryoneMesh.MaterialVariant variant, Color color)
     {
-        if (_secondaryMaterial == null)
+        int colorKey = ColorKey(color);
+        int key = (variant == EveryoneMesh.MaterialVariant.Primary ? 0 : 1 << 24) | colorKey;
+        if (!Materials.TryGetValue(key, out var material) || material == null)
         {
-            _secondaryMaterial = new Material(FindShader(settings))
-            {
-                color = Color.black,
-                mainTexture = CreateSolidColorTexture(Color.black),
-                renderQueue = settings.Rendering.RenderQueue
-            };
-            _secondaryMaterial.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            material = new Material(FindShader(settings));
+            material.hideFlags |= HideFlags.DontUnloadUnusedAsset;
+            Materials[key] = material;
         }
-        return _secondaryMaterial;
+
+        var shader = FindShader(settings);
+        if (shader != null && material.shader != shader)
+        {
+            material.shader = shader;
+        }
+
+        if (!Textures.TryGetValue(colorKey, out var texture) || texture == null)
+        {
+            texture = CreateSolidColorTexture(color);
+            if (texture != null)
+            {
+                Textures[colorKey] = texture;
+            }
+        }
+
+        material.color = color;
+        if (material.HasProperty("_Color")) material.SetColor("_Color", color);
+        if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", color);
+        if (texture != null)
+        {
+            material.mainTexture = texture;
+            if (material.HasProperty("_MainTex")) material.SetTexture("_MainTex", texture);
+            if (material.HasProperty("_BaseMap")) material.SetTexture("_BaseMap", texture);
+        }
+        material.renderQueue = settings.Rendering.RenderQueue;
+        return material;
     }
 
     private static Texture2D CreateSolidColorTexture(Color color)

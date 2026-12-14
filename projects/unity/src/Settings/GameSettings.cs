@@ -1,3 +1,5 @@
+using UnityEngine;
+
 namespace EveryoneClient.Settings;
 
 public class GameSettings
@@ -35,6 +37,8 @@ public class GameSettings
     public int RenderQueue = 4000;
     public int Layer;
     public int SortOrder;
+    public Color PrimaryColor = Color.white;
+    public Color SecondaryColor = Color.black;
   }
 
   public float UnitsPerMeter = 1;

@@ -12,6 +12,7 @@ public class CollectibleObject : MonoBehaviour
   public static readonly Dictionary<int, CollectibleObject> All = new();
 
   private int _id;
+  private EveryoneMesh[] _meshes;
 
 #if CPP
     public CollectibleObject(IntPtr ptr) : base(ptr) { }
@@ -29,7 +30,11 @@ public class CollectibleObject : MonoBehaviour
 
   private void Start()
   {
-    ShapeCatalog.Build(transform, ShapeType.Collectible);
+    _meshes = ShapeCatalog.Build(transform, ShapeType.Collectible);
+    foreach (var mesh in _meshes)
+    {
+      if (mesh != null) mesh.SetColors(Color.white, Color.black);
+    }
     GameSettingsManager.OnSettings += OnSettings;
   }
 

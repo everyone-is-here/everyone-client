@@ -13,6 +13,9 @@ public class Pet : MonoBehaviour
 
     private EveryonePlayer _owner;
     private GameObject _model;
+    private EveryoneMesh[] _meshes;
+    private Color _primaryColor = Color.white;
+    private Color _secondaryColor = Color.black;
     private float _minDistanceToCamera = MinDistanceToCamera;
 
 #if CPP
@@ -46,8 +49,20 @@ public class Pet : MonoBehaviour
         model.transform.localRotation = Quaternion.identity;
         model.transform.localScale = Vector3.one;
 
-        ShapeCatalog.Build(model.transform, ShapeType.Pet);
+        _meshes = ShapeCatalog.Build(model.transform, ShapeType.Pet);
         _model = model;
+        SetColors(_primaryColor, _secondaryColor);
+    }
+
+    public void SetColors(Color primary, Color secondary)
+    {
+        _primaryColor = primary;
+        _secondaryColor = secondary;
+        if (_meshes == null) return;
+        foreach (var mesh in _meshes)
+        {
+            if (mesh != null) mesh.SetColors(primary, secondary);
+        }
     }
 
     private void OnEnable()

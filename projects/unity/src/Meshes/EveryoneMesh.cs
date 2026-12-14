@@ -26,6 +26,10 @@ public class EveryoneMesh : MonoBehaviour
   private MeshFilter _meshFilter;
   private MeshRenderer _renderer;
   private MaterialVariant _materialVariant;
+  private GameSettings _settings;
+  private Color _primaryColor = Color.white;
+  private Color _secondaryColor = Color.black;
+  private bool _hasColors;
 
   public static EveryoneMesh Create(Transform parent, MaterialVariant materialVariant)
   {
@@ -60,9 +64,18 @@ public class EveryoneMesh : MonoBehaviour
     GameSettingsManager.OnSettings -= OnSettings;
   }
 
+  public void SetColors(Color primary, Color secondary)
+  {
+    _hasColors = true;
+    _primaryColor = primary;
+    _secondaryColor = secondary;
+    RefreshMaterial();
+  }
+
   private void OnSettings(GameSettings settings)
   {
-    _renderer.material = _materialVariant == MaterialVariant.Primary ? ShaderHelper.GetPrimaryMaterial(settings) : ShaderHelper.GetSecondaryMaterial(settings);
+    _settings = settings;
+    RefreshMaterial();
     gameObject.layer = Mathf.Clamp(settings.Rendering.Layer, 0, 31);
     try
     {
@@ -71,6 +84,14 @@ public class EveryoneMesh : MonoBehaviour
     catch (Exception)
     {
     }
+  }
+
+  private void RefreshMaterial()
+  {
+    if (_renderer == null || !_hasColors) return;
+    var settings = _settings ?? GameSettingsManager.Current;
+    var color = _materialVariant == MaterialVariant.Primary ? _primaryColor : _secondaryColor;
+    _renderer.material = ShaderHelper.GetMaterial(settings, _materialVariant, color);
   }
 
   public static Mesh MakeMesh(string meshName, Vector3[] vertices, int[] triangles, Vector2[] uvs = null)

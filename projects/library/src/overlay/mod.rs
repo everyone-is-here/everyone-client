@@ -49,6 +49,8 @@ pub struct OverlayState {
     pub chat_filter: ChatFilter,
     pub server_input: [u8; 256],
     pub ui_scale_input: f32,
+    pub primary_color: [f32; 3],
+    pub secondary_color: [f32; 3],
 }
 
 impl OverlayState {
@@ -71,6 +73,8 @@ impl OverlayState {
             chat_filter: ChatFilter::All,
             server_input: [0; 256],
             ui_scale_input: 1.0,
+            primary_color: [1.0, 1.0, 1.0],
+            secondary_color: [0.0, 0.0, 0.0],
         }
     }
 }
@@ -242,6 +246,14 @@ fn apply_actions(client: &Arc<Client>, actions: ui::Actions) {
         apply_global_settings(client, crate::global_settings::GlobalSettings::default());
     } else if let Some(global) = actions.global {
         apply_global_settings(client, global);
+    }
+
+    if let Some(colors) = actions.user_colors {
+        let colors = colors.sanitize();
+        crate::user_colors::set(colors);
+        crate::global_settings::update(&client.config, |global| global.set_colors(colors));
+        client.events.push(crate::events::Event::settings_reloaded());
+        client.request_reconnect();
     }
 
     if let Some(text) = actions.submit {

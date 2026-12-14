@@ -14,7 +14,7 @@ namespace CsBindgen
     {
         const string __DllName = "everyone_library";
 
-        internal const int ABI_VERSION = 2;
+        internal const int ABI_VERSION = 4;
         internal const int KIND_PLAYER_JOIN = 0;
         internal const int KIND_PLAYER_UPDATE = 1;
         internal const int KIND_NOTE = 2;
@@ -124,6 +124,8 @@ namespace CsBindgen
         public fixed float rotation[4];
         public fixed float pet_positions[12];
         public fixed float pet_rotations[16];
+        public fixed float primary_color[3];
+        public fixed float secondary_color[3];
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -199,6 +201,8 @@ namespace CsBindgen
         public int render_queue;
         public int layer;
         public int sort_order;
+        public fixed float primary_color[3];
+        public fixed float secondary_color[3];
         public fixed byte shader_name[128];
     }
 

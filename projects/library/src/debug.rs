@@ -4,7 +4,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 
-use everyone_protocol::message_types::{Bool3, PlayerFeatures, Quaternion, Vector3};
+use everyone_protocol::message_types::{
+    Bool3, PlayerColor, PlayerColors, PlayerFeatures, Quaternion, Vector3,
+};
 
 use crate::client::{Client, SystemMessageKind};
 use crate::events::Event;
@@ -120,6 +122,7 @@ struct Sample {
 struct DebugPlayer {
     id: i32,
     name: String,
+    colors: PlayerColors,
     recording: bool,
     samples: Vec<Sample>,
     playback_index: usize,
@@ -136,6 +139,7 @@ pub struct DebugState {
     names: Vec<&'static str>,
     next_name: usize,
     next_id: i32,
+    color_seed: u64,
 }
 
 impl DebugState {
@@ -159,6 +163,7 @@ impl DebugState {
             names,
             next_name: 0,
             next_id: FIRST_DEBUG_PLAYER_ID,
+            color_seed: seed,
         }
     }
 
@@ -171,9 +176,11 @@ impl DebugState {
     }
 
     fn new_player(&mut self, recording: bool, sample: Sample) -> DebugPlayer {
+        let colors = random_colors(&mut self.color_seed);
         DebugPlayer {
             id: self.take_id(),
             name: self.take_name(),
+            colors,
             recording,
             samples: Vec::new(),
             playback_index: 0,
@@ -241,9 +248,9 @@ impl Client {
         let sample = local_sample(self);
         let mut debug = lock(&self.debug);
         let player = debug.new_player(false, sample);
-        let (id, name) = (player.id, player.name.clone());
+        let (id, name, colors) = (player.id, player.name.clone(), player.colors);
         debug.players.push(player);
-        spawn(self, &name, id, sample);
+        spawn(self, &name, id, sample, colors);
         log::info!("Spawned debug player {name}");
     }
 
@@ -257,9 +264,9 @@ impl Client {
             return false;
         }
         let player = debug.new_player(true, sample);
-        let (id, name) = (player.id, player.name.clone());
+        let (id, name, colors) = (player.id, player.name.clone(), player.colors);
         debug.players.push(player);
-        spawn(self, &name, id, sample);
+        spawn(self, &name, id, sample, colors);
         log::info!("Started recording {name}");
         true
     }
@@ -312,12 +319,14 @@ pub(crate) fn advance(client: &Client) {
             let sample = local_sample(client);
             let mut player = debug.new_player(false, sample);
             player.name.clone_from(&name);
-            let (id, player_name) = (player.id, player.name.clone());
+            player.colors = crate::user_colors::get();
+            let (id, player_name, colors) = (player.id, player.name.clone(), player.colors);
             debug.live = Some(player);
-            spawn(client, &player_name, id, sample);
+            spawn(client, &player_name, id, sample, colors);
         }
         if let Some(live) = &mut debug.live {
             live.name = name;
+            live.colors = crate::user_colors::get();
             live.current = local_sample(client);
             advance_player(client, live);
         }
@@ -371,6 +380,7 @@ fn advance_player(client: &Client, player: &mut DebugPlayer) {
         player.name.clone(),
         PlayerFeatures::default(),
         Vec::new(),
+        player.colors,
     );
     if !was_present
         || sample.origin != player.last_origin
@@ -382,7 +392,7 @@ fn advance_player(client: &Client, player: &mut DebugPlayer) {
     }
 }
 
-fn spawn(client: &Client, name: &str, id: i32, sample: Sample) {
+fn spawn(client: &Client, name: &str, id: i32, sample: Sample, colors: PlayerColors) {
     let position = rescale_position(client, sample.position, sample.base_scale);
     client.set_player(
         id,
@@ -395,7 +405,13 @@ fn spawn(client: &Client, name: &str, id: i32, sample: Sample) {
             z: sample.scale_signs[2],
         },
     );
-    client.set_player_info(id, name.to_string(), PlayerFeatures::default(), Vec::new());
+    client.set_player_info(
+        id,
+        name.to_string(),
+        PlayerFeatures::default(),
+        Vec::new(),
+        colors,
+    );
     push_placement(client, id, position, sample);
 }
 
@@ -433,6 +449,39 @@ fn rescale_position(client: &Client, position: Vector3, source_scale: f32) -> Ve
         x: position.x * factor,
         y: position.y * factor,
         z: position.z * factor,
+    }
+}
+
+fn next_random(seed: &mut u64) -> u32 {
+    *seed = seed
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
+    (*seed >> 33) as u32
+}
+
+fn hsv_to_color(hue: f32, saturation: f32, value: f32) -> PlayerColor {
+    let hue = hue.rem_euclid(1.0) * 6.0;
+    let sector = hue.floor();
+    let fraction = hue - sector;
+    let p = value * (1.0 - saturation);
+    let q = value * (1.0 - saturation * fraction);
+    let t = value * (1.0 - saturation * (1.0 - fraction));
+    let (r, g, b) = match sector as i32 {
+        0 => (value, t, p),
+        1 => (q, value, p),
+        2 => (p, value, t),
+        3 => (p, q, value),
+        4 => (t, p, value),
+        _ => (value, p, q),
+    };
+    PlayerColor::new(r, g, b)
+}
+
+fn random_colors(seed: &mut u64) -> PlayerColors {
+    let hue = (next_random(seed) % 360) as f32 / 360.0;
+    PlayerColors {
+        primary: hsv_to_color(hue, 0.7, 0.95),
+        secondary: hsv_to_color(hue + 0.5, 0.65, 0.22),
     }
 }
 

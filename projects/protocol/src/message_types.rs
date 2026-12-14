@@ -52,10 +52,11 @@ pub enum PlayerFeature {
     Voice = 5,
     CollectibleDropper = 6,
     Twin = 7,
+    CustomColors = 8,
 }
 
 impl PlayerFeature {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::RewardLow,
         Self::RewardHigh,
         Self::CollectibleCollector,
@@ -64,6 +65,7 @@ impl PlayerFeature {
         Self::Voice,
         Self::CollectibleDropper,
         Self::Twin,
+        Self::CustomColors,
     ];
 
     const fn bit(self) -> u32 {
@@ -141,6 +143,90 @@ pub struct Quaternion {
     pub y: f32,
     pub z: f32,
     pub w: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayerColor {
+    pub r: f32,
+    pub g: f32,
+    pub b: f32,
+}
+
+impl PlayerColor {
+    pub const WHITE: Self = Self {
+        r: 1.0,
+        g: 1.0,
+        b: 1.0,
+    };
+    pub const BLACK: Self = Self {
+        r: 0.0,
+        g: 0.0,
+        b: 0.0,
+    };
+
+    pub const fn new(r: f32, g: f32, b: f32) -> Self {
+        Self { r, g, b }
+    }
+
+    pub const fn from_array(value: [f32; 3]) -> Self {
+        Self {
+            r: value[0],
+            g: value[1],
+            b: value[2],
+        }
+    }
+
+    pub const fn to_array(self) -> [f32; 3] {
+        [self.r, self.g, self.b]
+    }
+
+    pub fn sanitize(self, fallback: Self) -> Self {
+        let component = |value: f32, default: f32| {
+            if value.is_finite() {
+                value.clamp(0.0, 1.0)
+            } else {
+                default
+            }
+        };
+        Self {
+            r: component(self.r, fallback.r),
+            g: component(self.g, fallback.g),
+            b: component(self.b, fallback.b),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlayerColors {
+    pub primary: PlayerColor,
+    pub secondary: PlayerColor,
+}
+
+impl PlayerColors {
+    pub const DEFAULT: Self = Self {
+        primary: PlayerColor::WHITE,
+        secondary: PlayerColor::BLACK,
+    };
+
+    pub const fn from_arrays(primary: [f32; 3], secondary: [f32; 3]) -> Self {
+        Self {
+            primary: PlayerColor::from_array(primary),
+            secondary: PlayerColor::from_array(secondary),
+        }
+    }
+
+    pub fn sanitize(self) -> Self {
+        Self {
+            primary: self.primary.sanitize(PlayerColor::WHITE),
+            secondary: self.secondary.sanitize(PlayerColor::BLACK),
+        }
+    }
+}
+
+impl Default for PlayerColors {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
 }
 
 pub fn read_f32_be(data: &[u8], offset: usize) -> Option<f32> {

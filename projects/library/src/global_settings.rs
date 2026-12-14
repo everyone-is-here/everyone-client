@@ -6,6 +6,8 @@ use std::thread;
 
 use serde::{Deserialize, Serialize};
 
+use everyone_protocol::message_types::PlayerColors;
+
 use crate::config::Config;
 use crate::local::{LISTENER_CAMERA, LISTENER_PLAYER};
 use crate::rai_pal;
@@ -53,12 +55,24 @@ impl Default for VoiceSettings {
     }
 }
 
+fn default_primary_color() -> [f32; 3] {
+    PlayerColors::DEFAULT.primary.to_array()
+}
+
+fn default_secondary_color() -> [f32; 3] {
+    PlayerColors::DEFAULT.secondary.to_array()
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct GlobalSettings {
     pub server: String,
     pub voice: VoiceSettings,
     pub ui_scale: f32,
+    #[serde(default = "default_primary_color")]
+    pub primary_color: [f32; 3],
+    #[serde(default = "default_secondary_color")]
+    pub secondary_color: [f32; 3],
 }
 
 impl Default for GlobalSettings {
@@ -67,7 +81,21 @@ impl Default for GlobalSettings {
             server: DEFAULT_SERVER.to_string(),
             voice: VoiceSettings::default(),
             ui_scale: DEFAULT_UI_SCALE,
+            primary_color: default_primary_color(),
+            secondary_color: default_secondary_color(),
         }
+    }
+}
+
+impl GlobalSettings {
+    pub fn colors(&self) -> PlayerColors {
+        PlayerColors::from_arrays(self.primary_color, self.secondary_color).sanitize()
+    }
+
+    pub fn set_colors(&mut self, colors: PlayerColors) {
+        let colors = colors.sanitize();
+        self.primary_color = colors.primary.to_array();
+        self.secondary_color = colors.secondary.to_array();
     }
 }
 
@@ -111,6 +139,7 @@ pub fn load(config: &Config) -> GlobalSettings {
         }
     };
 
+    crate::user_colors::set(settings.colors());
     *lock_settings() = Some(settings.clone());
     settings
 }
@@ -123,6 +152,7 @@ pub fn update(config: &Config, update: impl FnOnce(&mut GlobalSettings)) {
         settings.clone()
     };
 
+    crate::user_colors::set(settings.colors());
     save_async(config.clone(), settings);
 }
 

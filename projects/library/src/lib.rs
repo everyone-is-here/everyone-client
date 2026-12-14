@@ -15,6 +15,7 @@ mod rai_pal;
 pub mod render;
 mod settings;
 pub mod shapes;
+pub mod user_colors;
 mod spatial;
 #[cfg(feature = "audio")]
 pub mod voice;
@@ -52,7 +53,7 @@ pub struct ShapeBox {
 use everyone_protocol::message_types::{Bool3, Quaternion, Vector3};
 
 pub const VERSION: &str = env!("EVERYONE_VERSION");
-pub const ABI_VERSION: i32 = 2;
+pub const ABI_VERSION: i32 = 4;
 
 pub const KIND_PLAYER_JOIN: i32 = 0;
 pub const KIND_PLAYER_UPDATE: i32 = 1;
@@ -79,6 +80,8 @@ pub struct EveryoneRenderPlayer {
     pub rotation: [f32; 4],
     pub pet_positions: [f32; 12],
     pub pet_rotations: [f32; 16],
+    pub primary_color: [f32; 3],
+    pub secondary_color: [f32; 3],
 }
 
 #[repr(C)]
@@ -519,6 +522,8 @@ pub struct EveryoneRenderingSettings {
     pub render_queue: i32,
     pub layer: i32,
     pub sort_order: i32,
+    pub primary_color: [f32; 3],
+    pub secondary_color: [f32; 3],
     pub shader_name: [u8; 128],
 }
 
@@ -538,6 +543,9 @@ pub extern "C" fn everyone_library_rendering_settings(out: *mut EveryoneRenderin
         result.render_queue = settings.rendering.render_queue;
         result.layer = settings.rendering.layer;
         result.sort_order = settings.rendering.sort_order;
+        let colors = crate::user_colors::get();
+        result.primary_color = colors.primary.to_array();
+        result.secondary_color = colors.secondary.to_array();
         result.shader_name_len = copy_string(
             &settings.rendering.shader_name,
             result.shader_name.as_mut_slice(),
@@ -609,6 +617,8 @@ pub extern "C" fn everyone_library_render_frame(frame: *mut EveryoneRenderFrame)
                 out.scale_signs = player.scale_signs;
                 out.position = scale3(player.position);
                 out.rotation = player.rotation;
+                out.primary_color = player.colors.primary.to_array();
+                out.secondary_color = player.colors.secondary.to_array();
                 for (index, pet) in player.pets.iter().take(MAX_PETS).enumerate() {
                     let pet_position = scale3(pet.position);
                     out.pet_positions[index * 3..index * 3 + 3].copy_from_slice(&pet_position);

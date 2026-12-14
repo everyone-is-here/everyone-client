@@ -40,6 +40,8 @@ namespace EveryoneClient.Native
             public float[] Rotation;
             public float[] PetPositions;
             public float[] PetRotations;
+            public float[] PrimaryColor;
+            public float[] SecondaryColor;
         }
 
         public struct RenderCollectible
@@ -455,6 +457,8 @@ namespace EveryoneClient.Native
                 Rotation = ReadFloats(native.rotation, 4),
                 PetPositions = ReadFloats(native.pet_positions, 12),
                 PetRotations = ReadFloats(native.pet_rotations, 16),
+                PrimaryColor = ReadFloats(native.primary_color, 3),
+                SecondaryColor = ReadFloats(native.secondary_color, 3),
             };
         }
 
@@ -582,6 +586,10 @@ namespace EveryoneClient.Native
                     result.RenderQueue = native.render_queue;
                     result.Layer = native.layer;
                     result.SortOrder = native.sort_order;
+                    var primary = ReadFloats(native.primary_color, 3);
+                    var secondary = ReadFloats(native.secondary_color, 3);
+                    result.PrimaryColor = new UnityEngine.Color(primary[0], primary[1], primary[2], 1f);
+                    result.SecondaryColor = new UnityEngine.Color(secondary[0], secondary[1], secondary[2], 1f);
                 }
             }
             finally

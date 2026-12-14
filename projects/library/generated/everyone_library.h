@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-#define ABI_VERSION 2
+#define ABI_VERSION 4
 
 #define KIND_PLAYER_JOIN 0
 
@@ -94,6 +94,8 @@ typedef struct EveryoneRenderingSettings {
   int32_t render_queue;
   int32_t layer;
   int32_t sort_order;
+  float primary_color[3];
+  float secondary_color[3];
   uint8_t shader_name[128];
 } EveryoneRenderingSettings;
 
@@ -122,6 +124,8 @@ typedef struct EveryoneRenderPlayer {
   float rotation[4];
   float pet_positions[12];
   float pet_rotations[16];
+  float primary_color[3];
+  float secondary_color[3];
 } EveryoneRenderPlayer;
 
 typedef struct EveryoneRenderCollectible {

@@ -17,8 +17,11 @@ public class RemotePlayer : EveryonePlayer
 
     private int _id;
     private GameObject _model;
+    private EveryoneMesh[] _meshes;
     private Transform _scaleSignsWrapper;
     private float _minDistanceToLocalPlayer;
+    private Color _primaryColor = Color.white;
+    private Color _secondaryColor = Color.black;
 
 #if CPP
     public RemotePlayer(IntPtr ptr) : base(ptr) { }
@@ -53,7 +56,8 @@ public class RemotePlayer : EveryonePlayer
         _model.transform.localPosition = Vector3.zero;
         _model.transform.localRotation = Quaternion.identity;
 
-        ShapeCatalog.Build(_model.transform, ShapeType.Player);
+        _meshes = ShapeCatalog.Build(_model.transform, ShapeType.Player);
+        ApplyColors(_primaryColor, _secondaryColor);
 
         GameSettingsManager.OnSettings += OnSettings;
     }
@@ -70,6 +74,17 @@ public class RemotePlayer : EveryonePlayer
     {
         _model.transform.localScale = Vector3.one * settings.UnitsPerMeter;
         _minDistanceToLocalPlayer = MinDistanceToLocalPlayerBase * settings.UnitsPerMeter;
+    }
+
+    protected override void ApplyColors(Color primary, Color secondary)
+    {
+        _primaryColor = primary;
+        _secondaryColor = secondary;
+        if (_meshes == null) return;
+        foreach (var mesh in _meshes)
+        {
+            if (mesh != null) mesh.SetColors(primary, secondary);
+        }
     }
 
     private void LateUpdate()

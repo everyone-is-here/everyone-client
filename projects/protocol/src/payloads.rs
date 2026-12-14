@@ -2,8 +2,8 @@ use anyhow::{Result, anyhow};
 
 use crate::codec::{IncomingMessage, OutgoingMessage};
 use crate::message_types::{
-    Bool3, ClientAction, EveryoneCommand, MessageType, NoticeSeverity, PlayerFeatures, Quaternion,
-    Vector3,
+    Bool3, ClientAction, EveryoneCommand, MessageType, NoticeSeverity, PlayerColors, PlayerFeatures,
+    Quaternion, Vector3,
 };
 
 pub trait MessageDecode: Sized {
@@ -66,6 +66,7 @@ pub struct JoinPayload {
     pub base_scale: f32,
     pub oauth_token: String,
     pub client_version: String,
+    pub colors: PlayerColors,
 }
 
 impl MessageDecode for JoinPayload {
@@ -77,6 +78,7 @@ impl MessageDecode for JoinPayload {
             base_scale: message.read_f32()?,
             oauth_token: message.read_string()?,
             client_version: message.read_string()?,
+            colors: message.read_player_colors()?,
         })
     }
 }
@@ -89,6 +91,7 @@ impl MessageEncode for JoinPayload {
         message.add_f32(self.base_scale)?;
         message.add_string(&self.oauth_token)?;
         message.add_string(&self.client_version)?;
+        message.add_player_colors(self.colors)?;
         Ok(())
     }
 }
@@ -158,6 +161,7 @@ pub struct PlayerInfoPayload {
     pub player_name: String,
     pub features: PlayerFeatures,
     pub collected: Vec<i32>,
+    pub colors: PlayerColors,
 }
 
 impl MessageDecode for PlayerInfoPayload {
@@ -180,6 +184,7 @@ impl MessageDecode for PlayerInfoPayload {
             player_name,
             features,
             collected,
+            colors: message.read_player_colors()?,
         })
     }
 }
@@ -195,6 +200,7 @@ impl MessageEncode for PlayerInfoPayload {
         for collectible_id in &self.collected {
             message.add_i32(*collectible_id)?;
         }
+        message.add_player_colors(self.colors)?;
         Ok(())
     }
 }
@@ -359,8 +365,9 @@ impl MessageDecode for NoteBroadcastPayload {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct CollectibleNearbyPayload {
+    pub player_name: String,
     pub collectible_id: i32,
     pub position: Vector3,
     pub base_scale: f32,
@@ -371,6 +378,7 @@ impl MessageEncode for CollectibleNearbyPayload {
     const TYPE: MessageType = MessageType::CollectibleNearby;
 
     fn encode_body(&self, message: &mut OutgoingMessage) -> Result<()> {
+        message.add_string(&self.player_name)?;
         message.add_i32(self.collectible_id)?;
         message.add_vector3(self.position)?;
         message.add_f32(self.base_scale)?;
@@ -384,6 +392,7 @@ impl MessageDecode for CollectibleNearbyPayload {
 
     fn decode_body(message: &mut IncomingMessage<'_>) -> Result<Self> {
         Ok(Self {
+            player_name: message.read_string()?,
             collectible_id: message.read_i32()?,
             position: message.read_vector3()?,
             base_scale: message.read_f32()?,

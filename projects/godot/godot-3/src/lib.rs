@@ -616,6 +616,22 @@ fn make_render_player(player: &everyone_library::render::FramePlayer) -> GdVaria
             ),
             ("pet_count", make_int(player.pets.len() as i64)),
             ("pets", make_pets(&player.pets)),
+            (
+                "primary_color",
+                make_vector3(GdVector3 {
+                    x: player.colors.primary.r,
+                    y: player.colors.primary.g,
+                    z: player.colors.primary.b,
+                }),
+            ),
+            (
+                "secondary_color",
+                make_vector3(GdVector3 {
+                    x: player.colors.secondary.r,
+                    y: player.colors.secondary.g,
+                    z: player.colors.secondary.b,
+                }),
+            ),
         ];
 
         for (key, mut value) in entries {
@@ -808,8 +824,10 @@ const METHOD_OBJECT_SEARCH_COUNT: usize = 14;
 const METHOD_OBJECT_SEARCH_QUERY: usize = 15;
 const METHOD_SUBMIT_SCENE_DUMP: usize = 16;
 const METHOD_SET_CAMERA_MODE: usize = 17;
+const METHOD_PRIMARY_COLOR: usize = 18;
+const METHOD_SECONDARY_COLOR: usize = 19;
 
-const METHODS: [&str; 18] = [
+const METHODS: [&str; 20] = [
     "start",
     "stop",
     "set_engine_space",
@@ -828,6 +846,8 @@ const METHODS: [&str; 18] = [
     "object_search_query",
     "submit_scene_dump",
     "set_camera_mode",
+    "primary_color",
+    "secondary_color",
 ];
 
 extern "C" fn create_instance(_instance: *mut c_void, _method_data: *mut c_void) -> *mut c_void {
@@ -986,6 +1006,22 @@ unsafe extern "C" fn method_invoke(
             }
             METHOD_SET_CAMERA_MODE => {
                 everyone_library::set_camera_mode(Some(read_bool(arg(0))));
+            }
+            METHOD_PRIMARY_COLOR => {
+                let color = everyone_library::user_colors::get().primary;
+                ret = make_vector3(GdVector3 {
+                    x: color.r,
+                    y: color.g,
+                    z: color.b,
+                });
+            }
+            METHOD_SECONDARY_COLOR => {
+                let color = everyone_library::user_colors::get().secondary;
+                ret = make_vector3(GdVector3 {
+                    x: color.r,
+                    y: color.g,
+                    z: color.b,
+                });
             }
             METHOD_UNITS_PER_METER => {
                 if let Some(client) = &instance.client {
