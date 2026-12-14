@@ -804,7 +804,12 @@ impl Client {
     }
 
     pub fn request_reconnect(&self) {
+        self.fatal.store(false, Ordering::Release);
         self.reconnect_requested.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn has_reconnect_request(&self) -> bool {
+        self.reconnect_requested.load(Ordering::Acquire)
     }
 
     pub(crate) fn take_reconnect_request(&self) -> bool {

@@ -344,6 +344,8 @@ fn apply_actions(client: &Arc<Client>, actions: ui::Actions) {
 }
 
 fn apply_global_settings(client: &Arc<Client>, settings: crate::global_settings::GlobalSettings) {
+    let server_changed = client.config.server() != settings.server;
+
     client
         .local
         .set_listener_source(settings.voice.listener.overlay_value());
@@ -357,6 +359,10 @@ fn apply_global_settings(client: &Arc<Client>, settings: crate::global_settings:
     }
 
     crate::global_settings::update(&client.config, |global| *global = settings);
+
+    if server_changed {
+        client.request_reconnect();
+    }
 }
 
 fn short_config_id(id: &str) -> &str {

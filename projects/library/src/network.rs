@@ -66,8 +66,12 @@ pub fn spawn(client: Arc<Client>) {
                 report_connecting(&client);
             }
 
-            if client.is_fatal() || client.is_shutdown() {
+            if client.is_shutdown() {
                 return;
+            }
+
+            while client.is_fatal() && !client.is_shutdown() {
+                thread::sleep(Duration::from_millis(50));
             }
 
             sleep_interruptible(&client, RETRY_INTERVAL);
@@ -377,7 +381,10 @@ fn write_frame(stream: &mut TcpStream, message: &[u8]) -> Result<()> {
 
 fn sleep_interruptible(client: &Arc<Client>, duration: Duration) {
     let deadline = Instant::now() + duration;
-    while Instant::now() < deadline && !client.is_shutdown() {
+    while Instant::now() < deadline
+        && !client.is_shutdown()
+        && !client.has_reconnect_request()
+    {
         thread::sleep(Duration::from_millis(50));
     }
 }
