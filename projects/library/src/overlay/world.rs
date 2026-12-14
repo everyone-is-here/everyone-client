@@ -3,7 +3,7 @@ use super::imgui_ffi as raw;
 use super::theme;
 use crate::client::{Client, OriginTransform};
 use crate::render::{Frame, FramePlayer};
-use super::OverlayState;
+use super::{ChatFilter, OverlayState};
 use crate::settings::{self, WorldTextScale};
 use crate::shapes::{self, ShapeBox};
 use crate::spatial;
@@ -671,10 +671,18 @@ pub fn draw_chat(frame: &Frame, state: &mut OverlayState, main_bottom: f32) {
         return;
     }
 
+    let filter = state.chat_filter;
+    let visible = |line: &&crate::render::FrameChat| match filter {
+        ChatFilter::All => true,
+        ChatFilter::Chat => line.system.is_none(),
+        ChatFilter::System => line.system.is_some(),
+    };
     let marker = frame
         .chat
-        .last()
-        .map(|line| format!("{}: {}", line.player_name, line.text))
+        .iter()
+        .rev()
+        .find(visible)
+        .map(|line| format!("{:?}:{}: {}", filter, line.player_name, line.text))
         .unwrap_or_default();
     let scroll_to_bottom = marker != state.chat_marker;
     state.chat_marker = marker;
@@ -703,7 +711,21 @@ pub fn draw_chat(frame: &Frame, state: &mut OverlayState, main_bottom: f32) {
             | imgui::WINDOW_ALWAYS_AUTO_RESIZE,
     );
 
-    for line in &frame.chat {
+    if imgui::begin_tab_bar("##chat_filter") {
+        for (value, label) in [
+            (ChatFilter::All, "All"),
+            (ChatFilter::Chat, "Chat"),
+            (ChatFilter::System, "System"),
+        ] {
+            if imgui::begin_tab_item(label, 0) {
+                state.chat_filter = value;
+                imgui::end_tab_item();
+            }
+        }
+        imgui::end_tab_bar();
+    }
+
+    for line in frame.chat.iter().filter(visible) {
         let tint = match line.system {
             Some(crate::client::SystemMessageKind::Info) => theme::text_disabled(),
             Some(crate::client::SystemMessageKind::Error) => theme::ERROR,

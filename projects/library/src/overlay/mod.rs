@@ -17,6 +17,13 @@ const OVERLAY_LOG_FILE: &str = "everyone-overlay.log";
 const STARTUP_MESSAGE_SECONDS: f64 = 5.0;
 const TOGGLE_KEY: char = '\\';
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ChatFilter {
+    All,
+    Chat,
+    System,
+}
+
 #[derive(Clone, Copy)]
 pub struct ConfigValues {
     pub base_scale: f32,
@@ -38,6 +45,7 @@ pub struct OverlayState {
     pub keyboard_capture: bool,
     pub toggle_character: char,
     pub chat_marker: String,
+    pub chat_filter: ChatFilter,
 }
 
 impl OverlayState {
@@ -56,6 +64,7 @@ impl OverlayState {
             keyboard_capture: true,
             toggle_character: TOGGLE_KEY,
             chat_marker: String::new(),
+            chat_filter: ChatFilter::All,
         }
     }
 }
