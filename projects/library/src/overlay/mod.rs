@@ -46,6 +46,8 @@ pub struct OverlayState {
     pub toggle_character: char,
     pub chat_marker: String,
     pub chat_filter: ChatFilter,
+    pub server_input: [u8; 256],
+    pub ui_scale_input: f32,
 }
 
 impl OverlayState {
@@ -65,6 +67,8 @@ impl OverlayState {
             toggle_character: TOGGLE_KEY,
             chat_marker: String::new(),
             chat_filter: ChatFilter::All,
+            server_input: [0; 256],
+            ui_scale_input: 1.0,
         }
     }
 }
@@ -178,7 +182,7 @@ pub extern "C" fn everyone_overlay_draw() {
     };
 
     client.advance_render();
-    theme::apply();
+    theme::apply(crate::global_settings::get().ui_scale);
     let frame = crate::render::frame(&client);
 
     let mut actions = ui::Actions::default();
@@ -227,7 +231,9 @@ pub extern "C" fn everyone_overlay_draw() {
 }
 
 fn apply_actions(client: &Arc<Client>, actions: ui::Actions) {
-    if let Some(global) = actions.global {
+    if actions.reset_global_settings {
+        apply_global_settings(client, crate::global_settings::GlobalSettings::default());
+    } else if let Some(global) = actions.global {
         apply_global_settings(client, global);
     }
 

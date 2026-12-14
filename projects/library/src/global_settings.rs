@@ -12,22 +12,8 @@ use crate::rai_pal;
 
 pub const MOD_ID: &str = "everyone";
 pub const FILE_NAME: &str = "global-settings.json";
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "PascalCase", default)]
-pub struct ServerSettings {
-    pub address: String,
-    pub port: u16,
-}
-
-impl Default for ServerSettings {
-    fn default() -> Self {
-        Self {
-            address: "everyone.raicuparta.com".to_string(),
-            port: 1337,
-        }
-    }
-}
+pub const DEFAULT_SERVER: &str = "everyone.raicuparta.com:1337";
+pub const DEFAULT_UI_SCALE: f32 = 1.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ListenerSource {
@@ -67,11 +53,22 @@ impl Default for VoiceSettings {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct GlobalSettings {
-    pub server: ServerSettings,
+    pub server: String,
     pub voice: VoiceSettings,
+    pub ui_scale: f32,
+}
+
+impl Default for GlobalSettings {
+    fn default() -> Self {
+        Self {
+            server: DEFAULT_SERVER.to_string(),
+            voice: VoiceSettings::default(),
+            ui_scale: DEFAULT_UI_SCALE,
+        }
+    }
 }
 
 type SaveItem = (Config, GlobalSettings);
@@ -130,8 +127,7 @@ pub fn update(config: &Config, update: impl FnOnce(&mut GlobalSettings)) {
 }
 
 pub fn server() -> String {
-    let settings = get();
-    format!("{}:{}", settings.server.address, settings.server.port)
+    get().server
 }
 
 fn save_async(config: Config, settings: GlobalSettings) {

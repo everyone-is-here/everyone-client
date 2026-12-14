@@ -142,6 +142,8 @@ const COLORS: &[(u32, [f32; 4])] = &[
 ];
 
 pub(crate) const WINDOW_MARGIN: f32 = 16.0;
+pub(crate) const MIN_UI_SCALE: f32 = 0.5;
+pub(crate) const MAX_UI_SCALE: f32 = 3.0;
 pub(crate) const FONT_DATA: &[u8] =
     include_bytes!("../../../overlay/deps/ImGui/misc/fonts/Roboto-Medium.ttf");
 pub(crate) const TEXT_BACKDROP: Color = 0xA000_0000;
@@ -162,34 +164,48 @@ pub(crate) const fn with_alpha(color: Color, alpha: u8) -> Color {
     (color & 0x00FF_FFFF) | ((alpha as u32) << 24)
 }
 
-pub(crate) fn apply() {
+pub(crate) fn sanitize_ui_scale(scale: f32) -> f32 {
+    if scale.is_finite() {
+        scale.clamp(MIN_UI_SCALE, MAX_UI_SCALE)
+    } else {
+        1.0
+    }
+}
+
+pub(crate) fn window_margin() -> f32 {
+    WINDOW_MARGIN * imgui::ui_scale()
+}
+
+pub(crate) fn apply(ui_scale: f32) {
+    let scale = sanitize_ui_scale(ui_scale);
     let style = unsafe { &mut *raw::igGetStyle() };
 
+    style.FontScaleMain = scale;
     style.Alpha = 1.0;
     style.DisabledAlpha = 0.1;
-    style.WindowPadding = vec2(10.0, 16.0);
-    style.WindowRounding = 10.0;
+    style.WindowPadding = vec2(10.0 * scale, 10.0 * scale);
+    style.WindowRounding = 10.0 * scale;
     style.WindowBorderSize = 0.0;
-    style.WindowMinSize = vec2(30.0, 30.0);
+    style.WindowMinSize = vec2(30.0 * scale, 30.0 * scale);
     style.WindowTitleAlign = vec2(0.5, 0.5);
     style.WindowMenuButtonPosition = raw::ImGuiDir_ImGuiDir_Right;
-    style.ChildRounding = 10.0;
-    style.ChildBorderSize = 1.0;
-    style.PopupRounding = 10.0;
+    style.ChildRounding = 10.0 * scale;
+    style.ChildBorderSize = 1.0 * scale;
+    style.PopupRounding = 10.0 * scale;
     style.PopupBorderSize = 0.0;
-    style.FramePadding = vec2(10.0, 3.5);
-    style.FrameRounding = 10.0;
-    style.FrameBorderSize = 1.0;
-    style.ItemSpacing = vec2(10.0, 8.0);
-    style.ItemInnerSpacing = vec2(5.0, 5.0);
-    style.CellPadding = vec2(4.0, 2.0);
-    style.IndentSpacing = 5.0;
-    style.ColumnsMinSpacing = 5.0;
-    style.ScrollbarSize = 15.0;
-    style.ScrollbarRounding = 9.0;
-    style.GrabMinSize = 15.0;
-    style.GrabRounding = 10.0;
-    style.TabRounding = 10.0;
+    style.FramePadding = vec2(10.0 * scale, 3.5 * scale);
+    style.FrameRounding = 10.0 * scale;
+    style.FrameBorderSize = 1.0 * scale;
+    style.ItemSpacing = vec2(10.0 * scale, 8.0 * scale);
+    style.ItemInnerSpacing = vec2(5.0 * scale, 5.0 * scale);
+    style.CellPadding = vec2(4.0 * scale, 2.0 * scale);
+    style.IndentSpacing = 5.0 * scale;
+    style.ColumnsMinSpacing = 5.0 * scale;
+    style.ScrollbarSize = 15.0 * scale;
+    style.ScrollbarRounding = 9.0 * scale;
+    style.GrabMinSize = 15.0 * scale;
+    style.GrabRounding = 10.0 * scale;
+    style.TabRounding = 10.0 * scale;
     style.TabBorderSize = 0.0;
     style.TabCloseButtonMinWidthSelected = 0.0;
     style.TabCloseButtonMinWidthUnselected = 0.0;

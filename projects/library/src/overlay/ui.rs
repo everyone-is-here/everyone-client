@@ -1,5 +1,3 @@
-use std::ffi::CStr;
-
 use everyone_protocol::message_types::{PlayerFeature, PlayerFeatures};
 
 use super::imgui::{self, Key};
@@ -16,19 +14,25 @@ const MY_CONFIG_ID: &str = "my";
 const DISCORD_URL: &str = "https://discord.com/invite/ShY9HN3TH2";
 const PATREON_URL: &str = "https://patreon.raicuparta.com";
 
+fn text_scale() -> f32 {
+    TEXT_SCALE * imgui::ui_scale()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Chat,
     Voice,
+    GlobalSettings,
     Configs,
     Debug,
     Features,
 }
 
 impl Tab {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Chat,
         Self::Voice,
+        Self::GlobalSettings,
         Self::Configs,
         Self::Debug,
         Self::Features,
@@ -38,6 +42,7 @@ impl Tab {
         match self {
             Self::Chat => "Chat".to_string(),
             Self::Voice => "Voice".to_string(),
+            Self::GlobalSettings => "Global Settings".to_string(),
             Self::Configs => "Game Config".to_string(),
             Self::Features => {
                 let unlocked = PATREON_FEATURES
@@ -107,6 +112,7 @@ pub struct Actions {
     pub render_local: Option<bool>,
     pub config_edit: Option<ConfigValues>,
     pub global: Option<GlobalSettings>,
+    pub reset_global_settings: bool,
     pub open_url: Option<String>,
 }
 
@@ -272,7 +278,7 @@ fn edit_config_value(
         changed = true;
     }
     imgui::same_line();
-    imgui::input_width(140.0 * TEXT_SCALE);
+    imgui::input_width(140.0 * text_scale());
     if imgui::input_float("##value", value, format) {
         changed = true;
     }
@@ -361,17 +367,98 @@ fn draw_feature_rows(features: PlayerFeatures, rows: &[FeatureInfo]) {
     }
 }
 
+fn buffer_string(buffer: &[u8]) -> String {
+    let length = buffer
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(buffer.len());
+    String::from_utf8_lossy(&buffer[..length]).into_owned()
+}
+
+fn write_string(buffer: &mut [u8], value: &str) {
+    buffer.fill(0);
+    let bytes = value.as_bytes();
+    let length = bytes.len().min(buffer.len() - 1);
+    buffer[..length].copy_from_slice(&bytes[..length]);
+}
+
 fn input_string(state: &OverlayState) -> String {
-    unsafe { CStr::from_ptr(state.input.as_ptr().cast()) }
-        .to_string_lossy()
-        .into_owned()
+    buffer_string(&state.input)
 }
 
 fn set_input(state: &mut OverlayState, value: &str) {
-    state.input.fill(0);
-    let bytes = value.as_bytes();
-    let length = bytes.len().min(state.input.len() - 1);
-    state.input[..length].copy_from_slice(&bytes[..length]);
+    write_string(&mut state.input, value);
+}
+
+fn reset_button(label: &str) -> bool {
+    let width = imgui::text_size(label).x + imgui::style().FramePadding.x * 2.0;
+    let content_width = imgui::window_size().x - imgui::style().WindowPadding.x * 2.0;
+    imgui::set_cursor_pos_x((content_width - width).max(0.0));
+    imgui::button(label)
+}
+
+fn draw_global_settings_tab(
+    state: &mut OverlayState,
+    global: &mut GlobalSettings,
+    previous_tab: Tab,
+    actions: &mut Actions,
+) -> bool {
+    if previous_tab != Tab::GlobalSettings {
+        write_string(&mut state.server_input, &global.server);
+        state.ui_scale_input = global.ui_scale;
+    }
+
+    let before = global.clone();
+    imgui::spacing();
+
+    imgui::text("UI Scale");
+    imgui::same_line();
+    imgui::input_width(200.0 * text_scale());
+    imgui::slider_float(
+        "##ui_scale",
+        &mut state.ui_scale_input,
+        theme::MIN_UI_SCALE,
+        theme::MAX_UI_SCALE,
+        "%.2f",
+    );
+    if imgui::is_item_deactivated_after_edit() {
+        global.ui_scale = theme::sanitize_ui_scale(state.ui_scale_input);
+    }
+    imgui::same_line();
+    if reset_button("Reset") {
+        state.ui_scale_input = global_settings::DEFAULT_UI_SCALE;
+        global.ui_scale = global_settings::DEFAULT_UI_SCALE;
+    }
+
+    imgui::spacing();
+    imgui::text("Server");
+    imgui::same_line();
+    imgui::input_width(300.0 * text_scale());
+    if imgui::input_text(
+        "##server",
+        "host:port",
+        &mut state.server_input,
+        0,
+    ) {
+        global.server = buffer_string(&state.server_input);
+    }
+    imgui::same_line();
+    if reset_button("Reset") {
+        write_string(&mut state.server_input, global_settings::DEFAULT_SERVER);
+        global.server = global_settings::DEFAULT_SERVER.to_string();
+    }
+
+    imgui::spacing();
+    if reset_button("Reset All") {
+        let defaults = GlobalSettings::default();
+        write_string(&mut state.server_input, &defaults.server);
+        state.ui_scale_input = defaults.ui_scale;
+        *global = defaults;
+        actions.reset_global_settings = true;
+    }
+
+    global.ui_scale = theme::sanitize_ui_scale(global.ui_scale);
+    *global != before
 }
 
 fn draw_command_suggestions(state: &mut OverlayState, features: u32) {
@@ -399,7 +486,7 @@ fn draw_command_suggestions(state: &mut OverlayState, features: u32) {
         return;
     }
 
-    let width = 420.0 * TEXT_SCALE;
+    let width = 420.0 * text_scale();
     let height = imgui::text_line_height_with_spacing() * matches.len() as f32
         + imgui::style().WindowPadding.y * 2.0;
     if imgui::begin_child(
@@ -438,7 +525,7 @@ fn draw_chat_tab(
             state.focus = false;
         }
 
-        imgui::input_width(420.0 * TEXT_SCALE);
+        imgui::input_width(420.0 * text_scale());
         let hint = if chat_available {
             "Start typing..."
         } else {
@@ -478,7 +565,7 @@ fn draw_chat_tab(
         }
     } else {
         imgui::begin_disabled(true);
-        imgui::input_width(420.0 * TEXT_SCALE);
+        imgui::input_width(420.0 * text_scale());
         imgui::input_text("##message", "Start typing...", &mut state.input, 0);
         imgui::end_disabled();
 
@@ -533,7 +620,7 @@ fn draw_voice_tab(client: &Client, global: &mut GlobalSettings) -> bool {
             global.voice.mic_index = (global.voice.mic_index + 1) % mic_devices.len();
         }
         let selected = global.voice.mic_index.min(mic_devices.len() - 1);
-        imgui::input_width(340.0 * TEXT_SCALE);
+        imgui::input_width(340.0 * text_scale());
         if imgui::begin_combo("##Mic", &mic_devices[selected]) {
             for (index, device) in mic_devices.iter().enumerate() {
                 imgui::push_id_int(index as i32);
@@ -565,7 +652,7 @@ fn draw_voice_tab(client: &Client, global: &mut GlobalSettings) -> bool {
         ListenerSource::Player => "Player",
         ListenerSource::Camera => "Camera",
     };
-    imgui::input_width(150.0 * TEXT_SCALE);
+    imgui::input_width(150.0 * text_scale());
     if imgui::begin_combo("##Listener", listener_label) {
         if imgui::selectable("Player", global.voice.listener == ListenerSource::Player) {
             global.voice.listener = ListenerSource::Player;
@@ -962,7 +1049,7 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) ->
     let selected_id = settings::selected_config_id();
     let mut global = global_settings::get();
 
-    let margin = theme::WINDOW_MARGIN;
+    let margin = theme::window_margin();
     let display_size = imgui::display_size();
     imgui::set_next_window_pos(imgui::vec2(margin, margin));
     imgui::set_next_window_size(imgui::vec2((display_size.x - margin * 2.0).max(1.0), 0.0));
@@ -1009,6 +1096,12 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) ->
                 Tab::Chat => draw_chat_tab(state, actions, features_bits, previous_tab),
                 Tab::Voice => {
                     if draw_voice_tab(client, &mut global) {
+                        actions.global = Some(global.clone());
+                    }
+                }
+                Tab::GlobalSettings => {
+                    let changed = draw_global_settings_tab(state, &mut global, previous_tab, actions);
+                    if changed && !actions.reset_global_settings {
                         actions.global = Some(global.clone());
                     }
                 }

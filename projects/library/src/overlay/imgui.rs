@@ -93,6 +93,10 @@ pub fn style() -> &'static raw::ImGuiStyle {
     unsafe { &*raw::igGetStyle() }
 }
 
+pub fn ui_scale() -> f32 {
+    style().FontScaleMain
+}
+
 fn string(text: &str) -> CString {
     CString::new(text).unwrap_or_default()
 }
@@ -204,6 +208,27 @@ pub fn input_float(label: &str, value: &mut f32, format: &str) -> bool {
     unsafe { raw::igInputFloat(label.as_ptr(), value, 0.0, 0.0, format.as_ptr(), 0) }
 }
 
+pub fn slider_float(
+    label: &str,
+    value: &mut f32,
+    minimum: f32,
+    maximum: f32,
+    format: &str,
+) -> bool {
+    let label = string(label);
+    let format = string(format);
+    unsafe {
+        raw::igSliderFloat(
+            label.as_ptr(),
+            value,
+            minimum,
+            maximum,
+            format.as_ptr(),
+            0,
+        )
+    }
+}
+
 pub fn input_width(width: f32) {
     unsafe { raw::igSetNextItemWidth(width) };
 }
@@ -260,6 +285,10 @@ pub fn is_key_pressed(key: Key) -> bool {
 
 pub fn is_item_active() -> bool {
     unsafe { raw::igIsItemActive() }
+}
+
+pub fn is_item_deactivated_after_edit() -> bool {
+    unsafe { raw::igIsItemDeactivatedAfterEdit() }
 }
 
 pub fn is_mouse_down(button: raw::ImGuiMouseButton) -> bool {
@@ -386,10 +415,6 @@ pub fn set_next_window_pos(position: raw::ImVec2_c) {
 
 pub fn set_next_window_pos_pivot(position: raw::ImVec2_c, pivot: raw::ImVec2_c) {
     unsafe { raw::igSetNextWindowPos(position, CONFIG_ALWAYS, pivot) };
-}
-
-pub fn set_next_window_size_constraints(min: raw::ImVec2_c, max: raw::ImVec2_c) {
-    unsafe { raw::igSetNextWindowSizeConstraints(min, max, None, ptr::null_mut()) };
 }
 
 pub fn scroll_here_y(center_y_ratio: f32) {

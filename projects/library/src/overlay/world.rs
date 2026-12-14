@@ -688,17 +688,16 @@ pub fn draw_chat(frame: &Frame, state: &mut OverlayState, main_bottom: f32) {
     state.chat_marker = marker;
 
     let display_size = imgui::display_size();
-    let margin = theme::WINDOW_MARGIN;
+    let scale = imgui::ui_scale();
+    let margin = theme::window_margin();
+    let width = CHAT_WIDTH * scale;
     let available = (display_size.y - margin - main_bottom - margin).max(1.0);
-    let max_height = available.min(CHAT_MAX_HEIGHT);
+    let max_height = available.min(CHAT_MAX_HEIGHT * scale);
     imgui::set_next_window_pos_pivot(
         imgui::vec2(margin, display_size.y - margin),
         imgui::vec2(0.0, 1.0),
     );
-    imgui::set_next_window_size_constraints(
-        imgui::vec2(CHAT_WIDTH, 0.0),
-        imgui::vec2(CHAT_WIDTH, max_height),
-    );
+    imgui::set_next_window_size(imgui::vec2(width, max_height));
     imgui::set_next_window_bg_alpha(0.8);
     imgui::begin_window(
         "##chat",
@@ -707,8 +706,7 @@ pub fn draw_chat(frame: &Frame, state: &mut OverlayState, main_bottom: f32) {
             | imgui::WINDOW_NO_MOVE
             | imgui::WINDOW_NO_COLLAPSE
             | imgui::WINDOW_NO_BRING_TO_FRONT
-            | imgui::WINDOW_NO_SAVED_SETTINGS
-            | imgui::WINDOW_ALWAYS_AUTO_RESIZE,
+            | imgui::WINDOW_NO_SAVED_SETTINGS,
     );
 
     if imgui::begin_tab_bar("##chat_filter") {
@@ -725,19 +723,22 @@ pub fn draw_chat(frame: &Frame, state: &mut OverlayState, main_bottom: f32) {
         imgui::end_tab_bar();
     }
 
-    for line in frame.chat.iter().filter(visible) {
-        let tint = match line.system {
-            Some(crate::client::SystemMessageKind::Info) => theme::text_disabled(),
-            Some(crate::client::SystemMessageKind::Error) => theme::ERROR,
-            Some(crate::client::SystemMessageKind::Success) => theme::SUCCESS,
-            None => theme::text(),
-        };
-        let text = format!("{}: {}", line.player_name, line.text);
-        imgui::text_colored_wrapped(tint, &text);
+    if imgui::begin_child("##chat_lines", imgui::vec2(0.0, 0.0), 0) {
+        for line in frame.chat.iter().filter(visible) {
+            let tint = match line.system {
+                Some(crate::client::SystemMessageKind::Info) => theme::text_disabled(),
+                Some(crate::client::SystemMessageKind::Error) => theme::ERROR,
+                Some(crate::client::SystemMessageKind::Success) => theme::SUCCESS,
+                None => theme::text(),
+            };
+            let text = format!("{}: {}", line.player_name, line.text);
+            imgui::text_colored_wrapped(tint, &text);
+        }
+        if scroll_to_bottom {
+            imgui::scroll_here_y(1.0);
+        }
     }
-    if scroll_to_bottom {
-        imgui::scroll_here_y(1.0);
-    }
+    imgui::end_child();
 
     imgui::end_window();
 }
