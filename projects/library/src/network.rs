@@ -272,7 +272,7 @@ fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
         }
         MessageType::Chat => {
             let payload = incoming.read_payload::<ChatBroadcastPayload>()?;
-            client.add_chat(payload.player_name, payload.text, payload.is_self);
+            client.add_chat(payload.player_name, payload.text);
         }
         MessageType::CollectibleNearby => {
             let payload = incoming.read_payload::<CollectibleNearbyPayload>()?;

@@ -377,7 +377,6 @@ fn draw_screen_texts(frame: &Frame, startup_message: Option<&str>) {
         .filter(|note| note.revealed)
         .map(|note| note.text.as_str())
         .collect();
-    nearby.extend(frame.own_chat.iter().map(String::as_str));
     if let Some(message) = startup_message {
         nearby.push(message);
     }
@@ -385,25 +384,26 @@ fn draw_screen_texts(frame: &Frame, startup_message: Option<&str>) {
         return;
     }
 
-    let draw = imgui::background_draw_list();
-    let font = imgui::font();
     let size = imgui::display_size();
-    let note_font_size = imgui::font_size();
-    let line_height = note_font_size * 1.2;
-    let mut y = size.y * 0.75 - line_height * nearby.len() as f32 * 0.5;
-
+    imgui::set_next_window_pos_pivot(
+        imgui::vec2(size.x * 0.5, size.y * 0.75),
+        imgui::vec2(0.5, 0.5),
+    );
+    imgui::set_next_window_bg_alpha(0.8);
+    imgui::begin_window(
+        "##screen_texts",
+        imgui::WINDOW_NO_TITLE_BAR
+            | imgui::WINDOW_NO_RESIZE
+            | imgui::WINDOW_NO_MOVE
+            | imgui::WINDOW_NO_COLLAPSE
+            | imgui::WINDOW_NO_BRING_TO_FRONT
+            | imgui::WINDOW_NO_SAVED_SETTINGS
+            | imgui::WINDOW_ALWAYS_AUTO_RESIZE,
+    );
     for text in nearby {
-        let text_size = imgui::calc_text_size(font, note_font_size, text);
-        draw_backdrop_text(
-            draw,
-            font,
-            note_font_size,
-            imgui::vec2((size.x - text_size.x) * 0.5, y),
-            theme::text(),
-            text,
-        );
-        y += line_height;
+        imgui::text(text);
     }
+    imgui::end_window();
 }
 
 fn player_name(player: &FramePlayer) -> &str {

@@ -143,7 +143,6 @@ pub struct ChatRender {
     pub player_name: String,
     pub text: String,
     pub received_at: Instant,
-    pub is_self: bool,
     pub system: Option<SystemMessageKind>,
 }
 
@@ -730,7 +729,7 @@ impl Client {
             .clone()
     }
 
-    pub fn add_chat(&self, player_name: String, text: String, is_self: bool) {
+    pub fn add_chat(&self, player_name: String, text: String) {
         let mut chat = self
             .chat
             .lock()
@@ -742,7 +741,6 @@ impl Client {
             player_name,
             text,
             received_at: Instant::now(),
-            is_self,
             system: None,
         });
     }
@@ -766,7 +764,6 @@ impl Client {
             player_name: SYSTEM_CHAT_NAME.to_string(),
             text: text.to_string(),
             received_at: Instant::now(),
-            is_self: false,
             system: Some(kind),
         });
     }

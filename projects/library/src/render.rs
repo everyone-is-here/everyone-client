@@ -52,7 +52,6 @@ pub struct Frame {
     pub notes: Vec<FrameNote>,
     pub collectibles: Vec<FrameCollectible>,
     pub chat: Vec<FrameChat>,
-    pub own_chat: Vec<String>,
 }
 
 pub fn advance(client: &Client) {
@@ -377,14 +376,6 @@ pub fn frame(client: &Client) -> Frame {
         .collect();
 
     let chat_start = chat.len().saturating_sub(CHAT_DISPLAY_LINES);
-    let mut own_chat: Vec<String> = chat
-        .iter()
-        .filter(|message| message.is_self && message.received_at.elapsed() < CHAT_TAG_DURATION)
-        .map(|message| format!("{}: {}", message.player_name, message.text))
-        .collect();
-    if own_chat.len() > CHAT_DISPLAY_LINES {
-        own_chat.drain(..own_chat.len() - CHAT_DISPLAY_LINES);
-    }
     let chat = chat
         .into_iter()
         .skip(chat_start)
@@ -403,7 +394,6 @@ pub fn frame(client: &Client) -> Frame {
         notes,
         collectibles,
         chat,
-        own_chat,
     }
 }
 

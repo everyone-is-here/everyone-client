@@ -390,13 +390,6 @@ fn set_input(state: &mut OverlayState, value: &str) {
     write_string(&mut state.input, value);
 }
 
-fn reset_button(label: &str) -> bool {
-    let width = imgui::text_size(label).x + imgui::style().FramePadding.x * 2.0;
-    let content_width = imgui::window_size().x - imgui::style().WindowPadding.x * 2.0;
-    imgui::set_cursor_pos_x((content_width - width).max(0.0));
-    imgui::button(label)
-}
-
 fn draw_global_settings_tab(
     state: &mut OverlayState,
     global: &mut GlobalSettings,
@@ -425,7 +418,7 @@ fn draw_global_settings_tab(
         global.ui_scale = theme::sanitize_ui_scale(state.ui_scale_input);
     }
     imgui::same_line();
-    if reset_button("Reset") {
+    if imgui::button("Reset") {
         state.ui_scale_input = global_settings::DEFAULT_UI_SCALE;
         global.ui_scale = global_settings::DEFAULT_UI_SCALE;
     }
@@ -434,22 +427,27 @@ fn draw_global_settings_tab(
     imgui::text("Server");
     imgui::same_line();
     imgui::input_width(300.0 * text_scale());
-    if imgui::input_text(
+    imgui::input_text(
         "##server",
         "host:port",
         &mut state.server_input,
         0,
-    ) {
-        global.server = buffer_string(&state.server_input);
-    }
+    );
     imgui::same_line();
-    if reset_button("Reset") {
+    if imgui::button("Reset") {
         write_string(&mut state.server_input, global_settings::DEFAULT_SERVER);
         global.server = global_settings::DEFAULT_SERVER.to_string();
     }
+    imgui::same_line();
+    let server_changed = buffer_string(&state.server_input) != global.server;
+    imgui::begin_disabled(!server_changed);
+    if imgui::button("Save") {
+        global.server = buffer_string(&state.server_input);
+    }
+    imgui::end_disabled();
 
     imgui::spacing();
-    if reset_button("Reset All") {
+    if imgui::button("Reset All") {
         let defaults = GlobalSettings::default();
         write_string(&mut state.server_input, &defaults.server);
         state.ui_scale_input = defaults.ui_scale;
