@@ -1029,6 +1029,11 @@ fn draw_features_tab(client: &Client, actions: &mut Actions) {
     }
 }
 
+pub fn reset_to_chat_tab(state: &mut OverlayState) {
+    state.active_tab = Tab::Chat;
+    imgui::queue_first_tab_focus(state.tab_bar_id);
+}
+
 pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) -> f32 {
     if imgui::take_toggle_character(state.toggle_character) {
         actions.toggle = true;
@@ -1062,6 +1067,7 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) ->
     );
 
     imgui::push_font();
+    state.tab_bar_id = imgui::current_id("##tabs");
 
     let mut requested_tab = None;
     if imgui::is_key_pressed(imgui::KEY_TAB) {

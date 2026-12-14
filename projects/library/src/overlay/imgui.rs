@@ -374,6 +374,26 @@ pub fn end_tab_item() {
     unsafe { raw::igEndTabItem() };
 }
 
+pub fn current_id(id: &str) -> raw::ImGuiID {
+    let id = string(id);
+    unsafe { raw::igGetID_Str(id.as_ptr()) }
+}
+
+pub fn queue_first_tab_focus(tab_bar_id: raw::ImGuiID) {
+    if tab_bar_id == 0 {
+        return;
+    }
+    let tab_bar = unsafe { raw::igTabBarFindByID(tab_bar_id) };
+    if tab_bar.is_null() {
+        return;
+    }
+    let tab = unsafe { raw::igTabBarFindTabByOrder(tab_bar, 0) };
+    if tab.is_null() {
+        return;
+    }
+    unsafe { raw::igTabBarQueueFocus_TabItemPtr(tab_bar, tab) };
+}
+
 pub fn begin_combo(label: &str, preview: &str) -> bool {
     let label = string(label);
     let preview = string(preview);

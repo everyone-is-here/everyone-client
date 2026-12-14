@@ -35,6 +35,7 @@ pub struct OverlayState {
     pub open: bool,
     pub focus: bool,
     pub open_chat_tab: bool,
+    pub tab_bar_id: u32,
     pub input: [u8; 256],
     pub active_tab: ui::Tab,
     pub upload_pending: bool,
@@ -56,6 +57,7 @@ impl OverlayState {
             open: false,
             focus: false,
             open_chat_tab: false,
+            tab_bar_id: 0,
             input: [0; 256],
             active_tab: ui::Tab::Chat,
             upload_pending: false,
@@ -130,6 +132,8 @@ fn set_open(open: bool) {
     if open {
         state.focus = true;
         state.open_chat_tab = true;
+    } else {
+        ui::reset_to_chat_tab(&mut state);
     }
     unsafe { bridge_ffi::everyone_overlay_native_set_input_capture(c_int::from(open)) };
     drop(state);
@@ -203,10 +207,13 @@ pub extern "C" fn everyone_overlay_draw() {
             state.focus = true;
             state.open_chat_tab = true;
             overlay_opened = true;
+        } else {
+            ui::reset_to_chat_tab(&mut state);
         }
     }
     if actions.close {
         state.open = false;
+        ui::reset_to_chat_tab(&mut state);
     }
 
     if state.open {
