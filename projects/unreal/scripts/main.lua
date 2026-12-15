@@ -92,7 +92,6 @@ local state = {
   statics_checked = false,
   level = nil,
   scene = nil,
-  scene_sent = false,
   origins = {},
   current_origin = 0,
   actors = {},
@@ -104,7 +103,6 @@ local state = {
   main_camera = nil,
   player_anchor = nil,
   auto_mode = nil,
-  search_configured = nil,
   errors = {},
 }
 
@@ -747,7 +745,6 @@ local function update_player(pc)
     state.world = world
     state.level = nil
     state.scene = nil
-    state.scene_sent = false
     state.origin_check_time = -ORIGIN_CHECK_INTERVAL
   end
 
@@ -763,7 +760,6 @@ local function update_player(pc)
   if state.scene then
     everyone.set_local_scene(state.scene, state.current_origin,
                              scale_signs[1], scale_signs[2], scale_signs[3])
-    state.scene_sent = true
   end
 end
 
@@ -1014,10 +1010,6 @@ local function tick()
   if not state.searched or now - state.search_check_time > OBJECT_CHECK_INTERVAL then
     state.search_check_time = now
     state.searched = true
-    state.search_configured = #object_queries(SEARCH_LOCAL_PLAYER, true) > 0
-        or #object_queries(SEARCH_MAIN_CAMERA, true) > 0
-        or #object_queries(SEARCH_ORIGIN, true) > 0
-
     local search_ok, search_error = pcall(refresh_searches)
     if not search_ok then
       log_once("search", "object search failed: %s", tostring(search_error))

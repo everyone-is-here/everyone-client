@@ -31,7 +31,7 @@ const CONNECTED_TEXT: &str = "connected";
 const AUTH_FAILED_TEXT: &str = "Authentication failed. Keep Rai Pal open, and make sure you're signed in within the app. Retrying...";
 
 #[cfg(feature = "overlay")]
-fn report_status(client: &Client, text: &str, kind: SystemMessageKind, _connected: bool) {
+fn report_status(client: &Client, text: &str, kind: SystemMessageKind) {
     client.add_system_chat(text, kind);
 }
 
@@ -41,7 +41,6 @@ fn report_connecting(client: &Client) {
         client,
         &format!("connecting to {} ...", client.config.server()),
         SystemMessageKind::Info,
-        false,
     );
 }
 
@@ -89,7 +88,7 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
         Ok(token) => token,
         Err(err) => {
             #[cfg(feature = "overlay")]
-            report_status(client, AUTH_FAILED_TEXT, SystemMessageKind::Error, false);
+            report_status(client, AUTH_FAILED_TEXT, SystemMessageKind::Error);
             return Err(err);
         }
     };
@@ -116,7 +115,7 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
     client.status.set_connected(true);
     client.events.push(Event::connected());
     #[cfg(feature = "overlay")]
-    report_status(client, CONNECTED_TEXT, SystemMessageKind::Success, true);
+    report_status(client, CONNECTED_TEXT, SystemMessageKind::Success);
 
     let mut read_buffer: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 8192];
@@ -331,11 +330,7 @@ fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn rescale_position(
-    position: everyone_protocol::message_types::Vector3,
-    source_scale: f32,
-    local_scale: f32,
-) -> everyone_protocol::message_types::Vector3 {
+fn rescale_position(position: Vector3, source_scale: f32, local_scale: f32) -> Vector3 {
     let factor = valid_scale(source_scale) / valid_scale(local_scale);
     Vector3 {
         x: position.x * factor,

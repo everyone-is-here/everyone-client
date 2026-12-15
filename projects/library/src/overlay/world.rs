@@ -2,7 +2,7 @@ use super::imgui::{self, Color};
 use super::imgui_ffi as raw;
 use super::theme;
 use crate::client::{Client, OriginTransform};
-use crate::render::{Frame, FramePlayer};
+use crate::render::Frame;
 use super::{ChatFilter, OverlayState};
 use crate::settings::{self, WorldTextScale};
 use crate::shapes::{self, ShapeBox};
@@ -457,10 +457,6 @@ fn draw_screen_texts(frame: &Frame, startup_keys: Option<&[String]>) {
     imgui::end_window();
 }
 
-fn player_name(player: &FramePlayer) -> &str {
-    player.name.as_str()
-}
-
 pub fn draw(client: &Client, frame: &Frame, startup_keys: Option<&[String]>) {
     let display_size = imgui::display_size();
     if display_size.x <= 0.0 || display_size.y <= 0.0 {
@@ -666,7 +662,7 @@ pub fn draw(client: &Client, frame: &Frame, startup_keys: Option<&[String]>) {
     }
 
     for player in &frame.players {
-        let name = player_name(player);
+        let name = player.name.as_str();
         if name.is_empty() {
             continue;
         }

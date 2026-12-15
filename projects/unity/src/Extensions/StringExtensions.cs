@@ -1,5 +1,4 @@
-﻿using System.Globalization;
-using System.Linq;
+﻿using System.Linq;
 
 namespace EveryoneClient.Extensions;
 
@@ -24,10 +23,5 @@ public static class StringExtensions
 
             return hash1 + (hash2 * 1566083941);
         }
-    }
-
-    public static bool ContainsIgnoreCase(this string _this, string s)
-    {
-        return CultureInfo.CurrentCulture.CompareInfo.IndexOf(_this, s, CompareOptions.IgnoreCase) >= 0;
     }
 }

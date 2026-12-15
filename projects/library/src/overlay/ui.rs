@@ -7,11 +7,10 @@ use super::{ConfigValues, OverlayState};
 use crate::client::Client;
 
 use crate::global_settings::{self, GlobalSettings, ListenerSource};
-use crate::settings::{self, ConfigEntry};
+use crate::settings::{self, ConfigEntry, MY_CONFIG_ID};
 
 const TEXT_SCALE: f32 = 1.5;
 const BADGE_FONT_SCALE: f32 = 0.75;
-const MY_CONFIG_ID: &str = "my";
 const DISCORD_URL: &str = "https://discord.com/invite/ShY9HN3TH2";
 const PATREON_URL: &str = "https://patreon.raicuparta.com";
 
