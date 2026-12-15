@@ -107,6 +107,18 @@ fn preset_entries() -> Vec<ConfigEntry> {
 
 const SCHEMA_URL: &str = "https://raw.githubusercontent.com/everyone-is-here/everyone-client/refs/heads/main/projects/library/schema/everyone-config-schema.json";
 
+fn encode_path_segment(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase", default)]
 pub struct SearchQuery {
@@ -370,7 +382,7 @@ pub fn refresh(config: &crate::config::Config) -> Result<Option<Settings>> {
 
 pub fn delete_config(config: &crate::config::Config, id: &str) -> Result<()> {
     let token = crate::rai_pal::fetch_token(config)?;
-    let url = format!("{AUTH_BASE_URL}/everyone-configs/{id}");
+    let url = format!("{AUTH_BASE_URL}/everyone-configs/{}", encode_path_segment(id));
     agent()
         .delete(&url)
         .set("Authorization", &format!("Bearer {token}"))
@@ -491,7 +503,8 @@ fn set_config_list(mut remote: Vec<RemoteConfig>) {
 }
 
 fn fetch_config_list(config: &crate::config::Config) -> Result<Vec<RemoteConfig>> {
-    let url = format!("{AUTH_BASE_URL}/everyone-configs?game={}", config.game_name);
+    let query = serde_urlencoded::to_string([("game", config.game_name.as_str())])?;
+    let url = format!("{AUTH_BASE_URL}/everyone-configs?{query}");
     let token = crate::rai_pal::fetch_token(config)?;
     let text = fetch_text(&url, Some(&token))?;
     let list: ConfigList =
@@ -500,7 +513,7 @@ fn fetch_config_list(config: &crate::config::Config) -> Result<Vec<RemoteConfig>
 }
 
 fn download_config(id: &str) -> Result<Settings> {
-    let url = format!("{AUTH_BASE_URL}/everyone-configs/{id}");
+    let url = format!("{AUTH_BASE_URL}/everyone-configs/{}", encode_path_segment(id));
     let text = fetch_text(&url, None)?;
     serde_json::from_str(&text).with_context(|| format!("invalid config from {url}"))
 }
