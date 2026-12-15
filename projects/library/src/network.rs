@@ -186,10 +186,10 @@ fn process_frames(client: &Arc<Client>, read_buffer: &mut Vec<u8>) -> Result<()>
             return Ok(());
         }
 
-        let frame = read_buffer[4..total].to_vec();
+        let result = dispatch(client, &read_buffer[4..total]);
         read_buffer.drain(0..total);
 
-        if let Err(err) = dispatch(client, &frame) {
+        if let Err(err) = result {
             log::warn!("Failed to handle server message: {err:#}");
         }
     }
