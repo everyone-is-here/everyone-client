@@ -86,9 +86,7 @@ impl Default for OverlayState {
 static CLIENT: OnceLock<Arc<Client>> = OnceLock::new();
 static STATE: Mutex<OverlayState> = Mutex::new(OverlayState::new());
 fn state() -> std::sync::MutexGuard<'static, OverlayState> {
-    STATE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    crate::lock(&STATE)
 }
 
 pub fn is_connected() -> bool {

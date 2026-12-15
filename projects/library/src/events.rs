@@ -1,8 +1,9 @@
 use std::collections::VecDeque;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::Mutex;
 
 use everyone_protocol::message_types::{Bool3, Quaternion, Vector3};
 
+use crate::lock;
 use crate::{
     KIND_COLLECTIBLE_NEARBY, KIND_CONNECTED, KIND_DISCONNECTED, KIND_NOTE, KIND_PLAYER_JOIN,
     KIND_PLAYER_UPDATE, KIND_SCENE_DUMP, KIND_SETTINGS_RELOADED,
@@ -133,6 +134,3 @@ impl Default for EventQueue {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}

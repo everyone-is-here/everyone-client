@@ -1274,10 +1274,7 @@ pub fn draw(client: &Client, state: &mut OverlayState, actions: &mut Actions) ->
                 }
                 Tab::Debug => {
                     let (recording, render_local) = {
-                        let debug = client
-                            .debug
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        let debug = crate::lock(&client.debug);
                         (debug.recording(), debug.render_local())
                     };
                     draw_debug_tab(actions, recording, render_local);

@@ -285,9 +285,7 @@ impl Client {
     }
 
     pub fn settings(&self) -> Settings {
-        self.settings
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.settings)
             .clone()
     }
 
@@ -359,10 +357,7 @@ impl Client {
     fn apply_settings(&self, settings: Settings) {
         crate::settings::set(settings.clone());
         self.local.set_base_scale(settings.base_scale);
-        *self
-            .settings
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = settings;
+        *crate::lock(&self.settings) = settings;
         self.events.push(Event::settings_reloaded());
     }
 
@@ -414,10 +409,7 @@ impl Client {
         origin: i32,
         scale_signs: Bool3,
     ) {
-        let mut players = self
-            .players
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut players = crate::lock(&self.players);
         match players.get_mut(&player_id) {
             Some(player) => {
                 player.position = position;
@@ -459,10 +451,7 @@ impl Client {
     ) -> bool {
         let pet_count = pet_count_for(features);
         let collected: HashSet<i32> = collected.into_iter().collect();
-        let mut players = self
-            .players
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut players = crate::lock(&self.players);
         match players.get_mut(&player_id) {
             Some(player) => {
                 player.name = name;
@@ -496,9 +485,7 @@ impl Client {
     }
 
     pub fn player_pet_count(&self, player_id: i32) -> u32 {
-        self.players
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.players)
             .get(&player_id)
             .map_or(0, |player| player.pet_count)
     }
@@ -511,9 +498,7 @@ impl Client {
             self.clear_notes();
             self.clear_collectibles();
             self.set_local_pet_count(0);
-            self.local_collected
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
+            crate::lock(&self.local_collected)
                 .clear();
         }
     }
@@ -528,10 +513,7 @@ impl Client {
             return;
         }
         {
-            let mut last = self
-                .my_config_poll
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut last = crate::lock(&self.my_config_poll);
             if last.elapsed() < Duration::from_secs(1) {
                 return;
             }
@@ -545,24 +527,18 @@ impl Client {
     }
 
     pub fn remove_player(&self, player_id: i32) {
-        self.players
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.players)
             .remove(&player_id);
     }
 
     pub fn clear_players(&self) {
-        self.players
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.players)
             .clear();
         self.clear_pets();
     }
 
     pub fn clear_pets(&self) {
-        self.pets
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.pets)
             .clear();
     }
 
@@ -575,17 +551,12 @@ impl Client {
     }
 
     pub fn self_name(&self) -> String {
-        self.self_name
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.self_name)
             .clone()
     }
 
     pub fn set_self_name(&self, name: String) {
-        *self
-            .self_name
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = name;
+        *crate::lock(&self.self_name) = name;
     }
 
     pub fn local_pet_count(&self) -> u32 {
@@ -603,10 +574,7 @@ impl Client {
     }
 
     pub fn set_local_info(&self, collected: Vec<i32>) {
-        let mut local_collected = self
-            .local_collected
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut local_collected = crate::lock(&self.local_collected);
         local_collected.clear();
         local_collected.extend(collected);
     }
@@ -616,19 +584,14 @@ impl Client {
     }
 
     pub fn players(&self) -> Vec<PlayerRender> {
-        self.players
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.players)
             .values()
             .cloned()
             .collect()
     }
 
     pub fn add_note(&self, position: Vector3, origin: i32, text: String) {
-        let mut notes = self
-            .notes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut notes = crate::lock(&self.notes);
         if notes.len() >= MAX_NOTES {
             notes.remove(0);
         }
@@ -640,10 +603,7 @@ impl Client {
     }
 
     pub fn set_collectible(&self, id: i32, position: Vector3, origin: i32) {
-        let mut collectibles = self
-            .collectibles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut collectibles = crate::lock(&self.collectibles);
         match collectibles.get_mut(&id) {
             Some(collectible) => {
                 collectible.position = position;
@@ -663,20 +623,13 @@ impl Client {
     }
 
     pub fn clear_collectibles(&self) {
-        self.collectibles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.collectibles)
             .clear();
     }
 
     pub fn collectibles(&self) -> Vec<CollectibleRender> {
-        let local_collected = self
-            .local_collected
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.collectibles
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        let local_collected = crate::lock(&self.local_collected);
+        crate::lock(&self.collectibles)
             .values()
             .filter(|collectible| !local_collected.contains(&collectible.id))
             .cloned()
@@ -684,9 +637,7 @@ impl Client {
     }
 
     pub fn set_origin_transform(&self, id: i32, position: Vector3, rotation: Quaternion) {
-        self.origins
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.origins)
             .insert(
                 id,
                 OriginTransform {
@@ -697,39 +648,28 @@ impl Client {
     }
 
     pub fn clear_origins(&self) {
-        self.origins
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.origins)
             .clear();
     }
 
     pub fn origin_transform(&self, id: i32) -> Option<OriginTransform> {
-        self.origins
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.origins)
             .get(&id)
             .copied()
     }
 
     pub fn clear_notes(&self) {
-        self.notes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.notes)
             .clear();
     }
 
     pub fn notes(&self) -> Vec<NoteRender> {
-        self.notes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.notes)
             .clone()
     }
 
     pub fn add_chat(&self, player_name: String, text: String) {
-        let mut chat = self
-            .chat
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut chat = crate::lock(&self.chat);
         if chat.len() >= MAX_CHAT_MESSAGES {
             chat.pop_front();
         }
@@ -742,10 +682,7 @@ impl Client {
     }
 
     pub fn add_system_chat(&self, text: &str, kind: SystemMessageKind) {
-        let mut chat = self
-            .chat
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut chat = crate::lock(&self.chat);
         if chat
             .iter()
             .filter(|message| message.system == Some(kind))
@@ -765,33 +702,24 @@ impl Client {
     }
 
     pub fn clear_chat(&self) {
-        self.chat
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.chat)
             .retain(|message| message.system == Some(SystemMessageKind::Error));
     }
 
     pub fn clear_system_chat(&self) {
-        self.chat
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.chat)
             .retain(|message| message.system.is_none());
     }
 
     pub fn chat(&self) -> Vec<ChatRender> {
-        self.chat
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        crate::lock(&self.chat)
             .iter()
             .cloned()
             .collect()
     }
 
     pub fn take_outgoing(&self) -> Vec<Vec<u8>> {
-        let mut queue = self
-            .outgoing
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut queue = crate::lock(&self.outgoing);
         queue.drain(..).collect()
     }
 
@@ -814,10 +742,7 @@ impl Client {
 }
 
 fn push_message(client: &Client, message: OutgoingMessage) {
-    let mut queue = client
-        .outgoing
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut queue = crate::lock(&client.outgoing);
 
     if queue.len() >= 256 {
         queue.pop_front();

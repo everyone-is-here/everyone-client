@@ -155,9 +155,7 @@ static SETTINGS: Mutex<Option<GlobalSettings>> = Mutex::new(None);
 static SAVE_SENDER: OnceLock<Mutex<Option<Sender<SaveItem>>>> = OnceLock::new();
 
 fn lock_settings() -> std::sync::MutexGuard<'static, Option<GlobalSettings>> {
-    SETTINGS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    crate::lock(&SETTINGS)
 }
 
 pub fn get() -> GlobalSettings {
@@ -212,9 +210,7 @@ pub fn server() -> String {
 
 fn save_async(config: Config, settings: GlobalSettings) {
     let sender_lock = SAVE_SENDER.get_or_init(|| Mutex::new(None));
-    let mut sender = sender_lock
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut sender = crate::lock(&sender_lock);
 
     if sender.is_none() {
         let (tx, rx) = mpsc::channel::<SaveItem>();

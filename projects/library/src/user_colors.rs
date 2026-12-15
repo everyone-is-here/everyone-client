@@ -5,15 +5,11 @@ use everyone_protocol::message_types::{PlayerColor, PlayerColors};
 static COLORS: Mutex<PlayerColors> = Mutex::new(PlayerColors::DEFAULT);
 
 pub fn get() -> PlayerColors {
-    *COLORS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    *crate::lock(&COLORS)
 }
 
 pub fn set(colors: PlayerColors) {
-    *COLORS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = colors.sanitize();
+    *crate::lock(&COLORS) = colors.sanitize();
 }
 
 pub fn color_u32(color: PlayerColor) -> u32 {

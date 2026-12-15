@@ -10,6 +10,7 @@ use everyone_protocol::message_types::{
 
 use crate::client::{Client, SystemMessageKind};
 use crate::events::Event;
+use crate::lock;
 use crate::settings::native_dir;
 
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(100);
@@ -359,10 +360,7 @@ fn advance_player(client: &Client, player: &mut DebugPlayer) {
 
     let sample = player.current;
     let position = rescale_position(client, sample.position, sample.base_scale);
-    let was_present = client
-        .players
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    let was_present = crate::lock(&client.players)
         .contains_key(&player.id);
     client.set_player(
         player.id,
@@ -483,12 +481,6 @@ fn random_colors(seed: &mut u64) -> PlayerColors {
         primary: hsv_to_color(hue, 0.7, 0.95),
         secondary: hsv_to_color(hue + 0.5, 0.65, 0.22),
     }
-}
-
-fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn write_scene_dump(scene_name: &str, text: &str) -> Result<PathBuf> {

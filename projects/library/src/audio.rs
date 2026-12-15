@@ -37,7 +37,7 @@ impl MicManager {
     }
 
     pub fn names(&self) -> Vec<String> {
-        crate::voice::lock(&self.names).clone()
+        crate::lock(&self.names).clone()
     }
 
     pub fn selected(&self) -> usize {
@@ -49,7 +49,7 @@ impl MicManager {
     }
 
     pub fn select(&self, index: usize) {
-        if index >= crate::voice::lock(&self.names).len() {
+        if index >= crate::lock(&self.names).len() {
             return;
         }
         self.selected.store(index, Ordering::Release);
@@ -68,7 +68,7 @@ impl MicManager {
     }
 
     fn send(&self, command: MicCommand) {
-        if let Some(tx) = crate::voice::lock(&self.tx).as_ref() {
+        if let Some(tx) = crate::lock(&self.tx).as_ref() {
             let _ = tx.send(command);
         }
     }
@@ -134,10 +134,10 @@ fn start_mic_manager(host: cpal::Host, client: Arc<Client>) {
         .map(|(name, _)| name)
         .inspect(|name| log::info!("Microphone option: {name}"))
         .collect();
-    *crate::voice::lock(&client.mic.names) = names;
+    *crate::lock(&client.mic.names) = names;
 
     let (tx, rx) = std::sync::mpsc::channel();
-    *crate::voice::lock(&client.mic.tx) = Some(tx);
+    *crate::lock(&client.mic.tx) = Some(tx);
 
     std::thread::spawn(move || mic_thread(&host, client, rx));
 }
@@ -357,7 +357,7 @@ fn build_input_stream(
                 return;
             }
 
-            let mut buffer = crate::voice::lock(&client.mic_buffer);
+            let mut buffer = crate::lock(&client.mic_buffer);
 
             for frame in data.chunks(channels) {
                 let sum: f32 = frame.iter().sum();
@@ -435,7 +435,7 @@ fn mix_network(
     }
 
     let frames = data.len() / channels;
-    let mut sources = crate::voice::lock(remote_sources);
+    let mut sources = crate::lock(remote_sources);
 
     for source in sources.values_mut() {
         render_hrtf(source, listener, &config, frames, processor);

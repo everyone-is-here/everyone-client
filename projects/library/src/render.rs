@@ -58,10 +58,7 @@ pub struct Frame {
 
 pub fn advance(client: &Client) {
     let dt = {
-        let mut last = client
-            .render_clock
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut last = crate::lock(&client.render_clock);
         let now = Instant::now();
         let dt = now.duration_since(*last).as_secs_f32();
         *last = now;
@@ -74,10 +71,7 @@ pub fn advance(client: &Client) {
 }
 
 fn advance_players(client: &Client, dt: f32) {
-    let mut players = client
-        .players
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut players = crate::lock(&client.players);
     let weight = 1.0 - (-dt / SMOOTH_TIME).exp();
 
     for player in players.values_mut() {
@@ -112,10 +106,7 @@ fn advance_pets(client: &Client, dt: f32) {
     let local_pet_count = client.local_pet_count() as usize;
     let players = client.players();
 
-    let mut pets = client
-        .pets
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut pets = crate::lock(&client.pets);
 
     pets.retain(|id, _| {
         if *id == -1 {
@@ -254,10 +245,7 @@ pub fn frame(client: &Client) -> Frame {
 
     let players = client.players();
     let chat = client.chat();
-    let pets = client
-        .pets
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    let pets = crate::lock(&client.pets)
         .clone();
 
     let inv_units = 1.0 / client.local.units_per_meter();

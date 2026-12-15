@@ -46,9 +46,7 @@ pub fn set_camera_mode(first_person: Option<bool>) -> bool {
         return false;
     }
 
-    let mut configs = CONFIGS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut configs = crate::lock(&CONFIGS);
     if let Some(auto) = configs.iter_mut().find(|entry| entry.id == PRESET_AUTO_ID) {
         auto.label = auto_preset_label(first_person).to_string();
     }
@@ -260,39 +258,29 @@ static SELECTED_CONFIG_ID: Mutex<Option<String>> = Mutex::new(None);
 static MY_CONFIG_TEXT: Mutex<Option<String>> = Mutex::new(None);
 
 pub fn set(settings: Settings) {
-    let mut current = SETTINGS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut current = crate::lock(&SETTINGS);
     *current = Some(settings);
 }
 
 pub fn get() -> Settings {
-    SETTINGS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    crate::lock(&SETTINGS)
         .clone()
         .unwrap_or_default()
 }
 
 pub fn resolved_world_text_scale() -> WorldTextScale {
-    SETTINGS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    crate::lock(&SETTINGS)
         .as_ref()
         .map_or_else(WorldTextScale::default, Settings::resolved_world_text_scale)
 }
 
 pub fn configs() -> Vec<ConfigEntry> {
-    CONFIGS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    crate::lock(&CONFIGS)
         .clone()
 }
 
 pub fn selected_config_id() -> Option<String> {
-    SELECTED_CONFIG_ID
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    crate::lock(&SELECTED_CONFIG_ID)
         .clone()
 }
 
@@ -317,9 +305,7 @@ pub fn load_remote(config: &crate::config::Config) -> Result<Settings> {
     };
 
     set_config_list(remote);
-    *SELECTED_CONFIG_ID
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(selected);
+    *crate::lock(&SELECTED_CONFIG_ID) = Some(selected);
 
     Ok(settings)
 }
@@ -342,9 +328,7 @@ fn default_selection(remote: &[RemoteConfig]) -> String {
 }
 
 pub fn use_config(id: &str) -> Result<Settings> {
-    let known = CONFIGS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    let known = crate::lock(&CONFIGS)
         .iter()
         .any(|config| config.id == id);
     if !known {
@@ -352,9 +336,7 @@ pub fn use_config(id: &str) -> Result<Settings> {
     }
 
     let settings = load_selected(id)?;
-    *SELECTED_CONFIG_ID
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(id.to_string());
+    *crate::lock(&SELECTED_CONFIG_ID) = Some(id.to_string());
     Ok(settings)
 }
 
@@ -382,9 +364,7 @@ pub fn refresh(config: &crate::config::Config) -> Result<Option<Settings>> {
     }
 
     let settings = load_selected(&fallback)?;
-    *SELECTED_CONFIG_ID
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(fallback);
+    *crate::lock(&SELECTED_CONFIG_ID) = Some(fallback);
     Ok(Some(settings))
 }
 
@@ -428,9 +408,7 @@ pub fn upload_config(config: &crate::config::Config, id: &str) -> Result<Setting
     let uploaded_id = uploaded_config_id(&remote, &remote_ids, &response_text);
     set_config_list(remote);
     if let Some(uploaded_id) = uploaded_id {
-        *SELECTED_CONFIG_ID
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(uploaded_id);
+        *crate::lock(&SELECTED_CONFIG_ID) = Some(uploaded_id);
     }
     Ok(settings)
 }
@@ -509,9 +487,7 @@ fn set_config_list(mut remote: Vec<RemoteConfig>) {
     }
     entries.extend(preset_entries());
 
-    *CONFIGS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = entries;
+    *crate::lock(&CONFIGS) = entries;
 }
 
 fn fetch_config_list(config: &crate::config::Config) -> Result<Vec<RemoteConfig>> {
@@ -561,9 +537,7 @@ fn read_my_config() -> Result<Settings> {
     ensure_local_config()?;
     let path = local_config_path()?;
     let text = std::fs::read_to_string(&path)?;
-    *MY_CONFIG_TEXT
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(text.clone());
+    *crate::lock(&MY_CONFIG_TEXT) = Some(text.clone());
     match serde_json::from_str::<Settings>(&text) {
         Ok(settings) => Ok(settings),
         Err(error) => {
@@ -583,9 +557,7 @@ pub(crate) fn reload_my_config_if_changed() -> Result<Option<Settings>> {
     let path = local_config_path()?;
     let text = std::fs::read_to_string(&path)?;
     {
-        let mut cached = MY_CONFIG_TEXT
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut cached = crate::lock(&MY_CONFIG_TEXT);
         if cached.as_deref() == Some(text.as_str()) {
             return Ok(None);
         }
@@ -621,9 +593,7 @@ pub(crate) fn write_my_config(settings: &Settings) -> Result<()> {
     }
     let text = serde_json::to_string_pretty(settings)?;
     std::fs::write(&path, &text)?;
-    *MY_CONFIG_TEXT
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(text);
+    *crate::lock(&MY_CONFIG_TEXT) = Some(text);
     Ok(())
 }
 

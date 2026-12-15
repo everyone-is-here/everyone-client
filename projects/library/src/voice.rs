@@ -2,13 +2,14 @@ use std::collections::{HashMap, VecDeque, hash_map::Entry};
 use std::io::ErrorKind;
 use std::net::UdpSocket;
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use opus::{Channels, Decoder, Encoder};
 
+use crate::lock;
 use crate::client::{Client, FRAME_SAMPLES, MAX_QUEUED_SAMPLES, OPUS_MAX_PACKET_SIZE, SAMPLE_RATE};
 use crate::rai_pal;
 
@@ -329,6 +330,3 @@ fn expire_sources(remote_sources: &RemoteSources) {
     sources.retain(|_, source| now.duration_since(source.last_packet) < SOURCE_TIMEOUT);
 }
 
-pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}

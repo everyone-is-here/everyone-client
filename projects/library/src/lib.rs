@@ -17,6 +17,7 @@ mod settings;
 pub mod shapes;
 pub mod user_colors;
 mod spatial;
+mod sync;
 #[cfg(feature = "audio")]
 pub mod voice;
 
@@ -28,6 +29,7 @@ pub use client::{Client, OriginTransform, PetRender, Status, SystemMessageKind};
 pub use config::Config;
 pub use events::{Event, EventQueue};
 pub use local::{LocalState, origin_id};
+pub(crate) use sync::lock;
 
 pub fn set_camera_mode(first_person: Option<bool>) {
     settings::set_camera_mode(first_person);
