@@ -17,6 +17,7 @@ namespace EveryoneClient.Helpers;
 public static class ShaderHelper
 {
     private static Shader _shader;
+    private static string _shaderName;
     private static readonly Dictionary<int, Material> Materials = new();
     private static readonly Dictionary<int, Texture2D> Textures = new();
 
@@ -47,11 +48,14 @@ public static class ShaderHelper
 
     private static Shader FindShader(GameSettings settings)
     {
-        if (_shader == null)
+        var requestedShader = settings.Rendering.ShaderName ?? "";
+        if (_shader == null || _shaderName != requestedShader)
         {
-            if (!settings.Rendering.ShaderName.IsNullOrWhiteSpace())
+            _shader = null;
+            _shaderName = requestedShader;
+            if (!requestedShader.IsNullOrWhiteSpace())
             {
-                _shader = Shader.Find(settings.Rendering.ShaderName);
+                _shader = Shader.Find(requestedShader);
             }
 
             if (_shader == null)
