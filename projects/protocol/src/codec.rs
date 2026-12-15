@@ -39,7 +39,9 @@ impl<'a> IncomingMessage<'a> {
         }
         let slice = &self.bytes[self.count..self.count + len];
         self.count += len;
-        String::from_utf8(slice.to_vec()).map_err(|_| anyhow!("invalid utf8 in message"))
+        std::str::from_utf8(slice)
+            .map(str::to_owned)
+            .map_err(|_| anyhow!("invalid utf8 in message"))
     }
 
     pub fn read_i32(&mut self) -> Result<i32> {

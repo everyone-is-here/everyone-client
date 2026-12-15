@@ -56,18 +56,6 @@ pub enum PlayerFeature {
 }
 
 impl PlayerFeature {
-    pub const ALL: [Self; 9] = [
-        Self::RewardLow,
-        Self::RewardHigh,
-        Self::CollectibleCollector,
-        Self::Notes,
-        Self::Chat,
-        Self::Voice,
-        Self::CollectibleDropper,
-        Self::Twin,
-        Self::CustomColors,
-    ];
-
     const fn bit(self) -> u32 {
         1u32 << (self as u8)
     }
@@ -99,8 +87,10 @@ impl PlayerFeatures {
 
     pub fn from_allowed(mut allowed: impl FnMut(PlayerFeature) -> bool) -> Self {
         let mut result = Self::default();
-        for feature in PlayerFeature::ALL {
-            result.set(feature, allowed(feature));
+        for raw in 0..=u8::MAX {
+            if let Ok(feature) = PlayerFeature::try_from(raw) {
+                result.set(feature, allowed(feature));
+            }
         }
         result
     }
@@ -126,14 +116,17 @@ impl Vector3 {
     }
 
     pub fn from_db_string(value: &str) -> Self {
-        let parts: Vec<&str> = value.split(',').collect();
-        if parts.len() != 3 {
+        let mut parts = value.split(',');
+        let (Some(x), Some(y), Some(z), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
             return Self::default();
+        };
+        Self {
+            x: x.parse::<f32>().unwrap_or(0.0),
+            y: y.parse::<f32>().unwrap_or(0.0),
+            z: z.parse::<f32>().unwrap_or(0.0),
         }
-        let x = parts[0].parse::<f32>().unwrap_or(0.0);
-        let y = parts[1].parse::<f32>().unwrap_or(0.0);
-        let z = parts[2].parse::<f32>().unwrap_or(0.0);
-        Self { x, y, z }
     }
 }
 
