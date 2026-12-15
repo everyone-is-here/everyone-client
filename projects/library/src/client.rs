@@ -818,7 +818,7 @@ fn push_message(client: &Client, message: OutgoingMessage) {
         .outgoing
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    // If the network is down, new input wins over stale.
+
     if queue.len() >= 256 {
         queue.pop_front();
     }

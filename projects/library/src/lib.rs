@@ -33,8 +33,6 @@ pub fn set_camera_mode(first_person: Option<bool>) {
     settings::set_camera_mode(first_person);
 }
 
-// Re-exported so engine bindings can build the local-state types without
-// depending on `everyone-protocol` directly.
 pub use everyone_protocol::message_types::{
     Bool3 as ProtocolBool3, EveryoneCommand, Quaternion as ProtocolQuaternion,
     Vector3 as ProtocolVector3,
@@ -120,7 +118,6 @@ pub struct EveryoneRenderFrame {
     pub collectible_count: i32,
 }
 
-// Fixed-size byte arrays avoid any cross-FFI allocation or ownership question.
 #[repr(C)]
 pub struct EveryoneClientEvent {
     pub kind: i32,
@@ -746,8 +743,7 @@ mod tests {
     #[test]
     fn copies_strings_and_truncates_on_char_boundary() {
         let mut buffer = [0u8; 5];
-        // "aééé" is 7 bytes; a 5-byte buffer can hold 4 bytes, which would
-        // split the third 'é' (bytes 3-4), so the copy must stop at 3 bytes.
+
         let length = copy_string("aééé", buffer.as_mut_slice());
         assert_eq!(length, 3);
         assert_eq!(

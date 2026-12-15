@@ -6,7 +6,6 @@ public static class QuaternionHelper
 {
     private const float Epsilon = 1E-45f;
 
-    // Stolen from here: https://gist.github.com/maxattack/4c7b4de00f5c1b95a33b
     public static Quaternion SmoothDamp(Quaternion rot, Quaternion target, ref Quaternion deriv, float time)
     {
         if (Time.deltaTime < Epsilon)
@@ -14,14 +13,13 @@ public static class QuaternionHelper
             return rot;
         }
 
-        // account for double-cover
         var dot = Quaternion.Dot(rot, target);
         var multi = dot > 0f ? 1f : -1f;
         target.x *= multi;
         target.y *= multi;
         target.z *= multi;
         target.w *= multi;
-        // smooth damp (nlerp approx)
+
         var result = new Vector4(
             Mathf.SmoothDamp(rot.x, target.x, ref deriv.x, time),
             Mathf.SmoothDamp(rot.y, target.y, ref deriv.y, time),
@@ -29,7 +27,6 @@ public static class QuaternionHelper
             Mathf.SmoothDamp(rot.w, target.w, ref deriv.w, time)
         ).normalized;
 
-        // ensure deriv is tangent
         var derivError = Vector4.Project(new Vector4(deriv.x, deriv.y, deriv.z, deriv.w), result);
         deriv.x -= derivError.x;
         deriv.y -= derivError.y;

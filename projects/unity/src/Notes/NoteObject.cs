@@ -78,7 +78,6 @@ public class NoteObject : MonoBehaviour
       Vector3.Distance(EveryoneClientBehaviour.MainCamera.transform.position, transform.position) >= _minDistanceToCamera);
   }
 
-  // Mirrors the server's placement so a draft lines up with the submitted note.
   public void SetPosition(Vector3 position, int origin)
   {
     _note.Position = position.ToEveryone();

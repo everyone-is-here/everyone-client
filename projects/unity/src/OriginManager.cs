@@ -9,15 +9,12 @@ using EveryoneClient.UniverseLib.Utility;
 using Debug = UnityEngine.Debug;
 using System;
 
-
 #if CPP
 using EveryoneClient.UniverseLib.Reflection;
 #endif
 
 namespace EveryoneClient;
 
-// Lets games with a floating origin sync players by their position relative to
-// world objects instead of world position.
 public class OriginManager : MonoBehaviour
 {
 #if CPP
@@ -161,8 +158,6 @@ public class OriginManager : MonoBehaviour
 
         _originCheckTime = Time.realtimeSinceStartup;
 
-        // Origin objects can be part of a scene that gets unloaded and reloaded,
-        // so look them up again if none of the cached ones are still alive.
         if (!HasValidOriginTransforms()) RefreshOrigins();
 
         if (_usesOrigins)

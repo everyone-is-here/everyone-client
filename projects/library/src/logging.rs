@@ -1,5 +1,4 @@
-// BepInEx owns its own log; calling into managed code from a native thread is
-// not safe on Mono, so the library writes its own file.
+
 
 use std::fs::{File, OpenOptions};
 use std::io::Write;

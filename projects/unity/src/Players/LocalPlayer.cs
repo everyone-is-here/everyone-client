@@ -24,8 +24,7 @@ public class LocalPlayer : EveryonePlayer
     protected override void OnDestroy()
     {
         base.OnDestroy();
-        // This wouldn't normally be needed,
-        // but in il2cpp mods accessing this could cause a garbage collector exception.
+
         Instance = null;
     }
 
@@ -33,9 +32,7 @@ public class LocalPlayer : EveryonePlayer
     {
         if (Instance == null)
         {
-            // Since we need to manually reset Instance to null in OnDestroy,
-            // We have to make sure to only set it up again one frame later.
-            // Otherwise the null could override the new instance being created.
+
             Instance = this;
         }
     }

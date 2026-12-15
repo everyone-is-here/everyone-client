@@ -163,7 +163,7 @@ namespace EveryoneClient.Native
             }
 
             _initialized = true;
-            // Unity resolves the auto preset through the camera, which is first person.
+
             SetCameraMode(firstPerson: true);
             SetEngineSpace(1f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 1f, 0f);
             EveryoneClientCore.Log("everyone-library initialized.");
@@ -603,7 +603,7 @@ namespace EveryoneClient.Native
         {
             string directory = Path.GetDirectoryName(typeof(EveryoneNative).Assembly.Location)
                 ?? Directory.GetCurrentDirectory();
-            // Chained Combine: the net35 Mono leg has no four-argument overload.
+
             string path = Path.Combine(
                 Path.Combine(Path.Combine(directory, "native"), GetPlatformFolder()),
                 GetLibraryName());
@@ -627,7 +627,6 @@ namespace EveryoneClient.Native
             return true;
         }
 
-        // Windows runtime here includes Wine/Proton.
         private static bool IsWindows =>
             Environment.OSVersion.Platform == PlatformID.Win32NT;
 
@@ -636,12 +635,9 @@ namespace EveryoneClient.Native
             return IsWindows ? "everyone_library.dll" : "libeveryone_library.so";
         }
 
-        // A 32-bit game cannot load a 64-bit library, and Wine/Proton games are
-        // Windows processes, so pick the folder by OS and process bitness.
         private static string GetPlatformFolder()
         {
-            // IntPtr.Size rather than Environment.Is64BitProcess: the Mono leg
-            // targets .NET 3.5, which predates that property.
+
             bool is64Bit = IntPtr.Size == 8;
 
             if (IsWindows)

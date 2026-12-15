@@ -80,11 +80,8 @@ local SEARCH_LOCAL_PLAYER = 0
 local SEARCH_MAIN_CAMERA = 1
 local SEARCH_ORIGIN = 2
 
--- Reserved component value: resolve to the same object used for rendering the
--- main camera (configured MainCamera actor, else the PlayerCameraManager).
 local MAIN_CAMERA_QUERY = "<MainCamera>"
 
--- Reserved component value: use the engine's default player object (the pawn).
 local PLAYER_QUERY = "<Player>"
 
 local state = {
@@ -311,8 +308,7 @@ local function actor_tags(actor)
 end
 
 local function actor_has_tag(actor, tag)
-  -- ActorHasTag expects an FName and crashes with a plain Lua string on some
-  -- UE4SS builds, so compare against the actor's tag list instead.
+
   for _, actor_tag in ipairs(actor_tags(actor)) do
     if actor_tag == tag then
       return true
@@ -438,7 +434,7 @@ local function configured_camera_actor()
   if not configured or not configured:IsValid() then
     return nil
   end
-  -- Only actors that actually expose a camera can be the MainCamera config.
+
   local ok = pcall(function()
     return configured:GetCameraLocation()
   end)
@@ -452,8 +448,6 @@ local function main_camera_object()
   return configured_camera_actor() or camera_manager()
 end
 
--- Returns true for a first person camera, false for third person, nil when the
--- game gives us no clear signal.
 local function is_first_person_camera(pc)
   local pawn = pc and pc.Pawn
   local manager = camera_manager()
@@ -470,8 +464,7 @@ local function is_first_person_camera(pc)
   local dy = camera_location.Y - pawn_location.Y
   local dz = camera_location.Z - pawn_location.Z
   local horizontal = math.sqrt(dx * dx + dy * dy)
-  -- Unreal world units are centimetres (engine space is set to 100 per meter).
-  -- First person cameras sit on the pawn; third person cameras trail behind it.
+
   if horizontal < 60 and dz > -50 and dz < 200 then
     return true
   end
@@ -508,19 +501,18 @@ local function refresh_searches()
   local first_person = report_camera_mode(is_first_person_camera(controller()))
   local special = local_player_special(SEARCH_LOCAL_PLAYER)
   if special == "camera" then
-    -- Same object update_camera renders from, so the player pose and the
-    -- rendered camera can never disagree.
+
     state.local_player = main_camera_object()
   elseif special == "player" then
-    -- Leaving it unset makes update_player fall back to the player pawn.
+
     state.local_player = nil
   elseif #object_queries(SEARCH_LOCAL_PLAYER, true) > 0 then
     state.local_player = search_one(SEARCH_LOCAL_PLAYER, state.local_player)
   elseif first_person == true then
-    -- Auto preset, first person: anchor the player on the rendered camera.
+
     state.local_player = main_camera_object()
   else
-    -- Auto preset, third person (or unknown): fall back to the player pawn.
+
     state.local_player = nil
   end
 
@@ -710,8 +702,7 @@ local function level_name(world)
 end
 
 local function player_pose(player_actor)
-  -- The PlayerCameraManager has no meaningful actor transform, so a camera
-  -- preset uses its view transform instead.
+
   if class_name_of(player_actor) == "PlayerCameraManager" then
     local location = player_actor:GetCameraLocation()
     local rotation = player_actor:GetCameraRotation()
@@ -1019,8 +1010,7 @@ local function tick()
   end
 
   local now = os.clock()
-  -- Re-evaluate the config every interval so switching configs at runtime takes
-  -- effect without restarting the game.
+
   if not state.searched or now - state.search_check_time > OBJECT_CHECK_INTERVAL then
     state.search_check_time = now
     state.searched = true
@@ -1028,15 +1018,12 @@ local function tick()
         or #object_queries(SEARCH_MAIN_CAMERA, true) > 0
         or #object_queries(SEARCH_ORIGIN, true) > 0
 
-    -- Runs without a config too: the auto preset picks its player anchor from
-    -- the detected camera mode.
     local search_ok, search_error = pcall(refresh_searches)
     if not search_ok then
       log_once("search", "object search failed: %s", tostring(search_error))
     end
   end
 
-  -- Runs even without a config so stale origins are cleared when switching away.
   if now - state.origin_check_time > ORIGIN_CHECK_INTERVAL then
     state.origin_check_time = now
     local origins_ok, origins_error = pcall(refresh_origins)

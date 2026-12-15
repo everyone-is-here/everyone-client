@@ -65,13 +65,13 @@ namespace EveryoneClient
             LogSource.LogError(message);
         }
 
-#if MONO // Mono
+#if MONO
         internal void Awake()
         {
             Init();
         }
 
-#else   // Il2Cpp
+#else
         public override void Load()
         {
             Init();

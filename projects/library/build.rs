@@ -44,7 +44,7 @@ fn main() {
     if env::var_os("EVERYONE_OVERLAY_DEBUG").is_some() {
         build.env("EVERYONE_OVERLAY_DEBUG_LOG", "1");
     } else {
-        // Don't inherit a stale value from the caller's environment.
+
         build.env_remove("EVERYONE_OVERLAY_DEBUG_LOG");
     }
     run(&mut build, "overlay build");
@@ -60,9 +60,7 @@ fn main() {
 
     match env::var("CARGO_CFG_TARGET_OS").as_deref() {
         Ok("windows") => {
-            // llvm-mingw's C++ runtime, statically linked into the cdylib so the
-            // bridge's archives resolve. ImGui's Win32 backend plus the
-            // renderers' dynamic entry points.
+
             for library in ["c++", "c++abi", "unwind"] {
                 println!("cargo:rustc-link-lib=static={library}");
             }
@@ -88,7 +86,6 @@ fn main() {
         source.join("CMakeLists.txt").display()
     );
 
-    // Rebuild when the overlay's own sources change.
     for path in ["bridge", "src", "include", "deps/ImGui", "deps/cimgui"] {
         println!("cargo:rerun-if-changed={}", source.join(path).display());
     }

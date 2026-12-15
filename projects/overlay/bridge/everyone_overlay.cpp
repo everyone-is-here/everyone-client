@@ -99,7 +99,7 @@ void WorkerMain() {
       g_font_atlas);
   DebugLog("[everyone-overlay] StartHook returned %d", hook_started ? 1 : 0);
 }
-} // namespace
+}
 
 extern "C" int everyone_overlay_native_start(const char *native_dir,
                                              const unsigned char *font_data,

@@ -1,8 +1,4 @@
-// The cpal output stream owns an audio thread and is intentionally leaked:
-// `cpal::Stream` is not consistently `Send` across backends, so there is nowhere
-// to keep it that the mod could safely drop. The microphone is different: a
-// dedicated owner thread creates and drops its stream on demand, so selecting a
-// device or disabling voice never leaks a capture stream.
+
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
@@ -18,15 +14,11 @@ use crate::client::{Client, FRAME_SAMPLES, SAMPLE_RATE};
 use crate::spatial::{self, SpatialConfig};
 use crate::voice::{HRTF_BLOCK, HRTF_BLOCK_LEN, HRTF_INTERPOLATION_STEPS};
 
-/// Commands accepted by the microphone owner thread.
 enum MicCommand {
     Select(usize),
     Stop,
 }
 
-/// Microphone devices and selection, shared between the overlay and the owner
-/// thread. The thread re-enumerates devices and picks by index, so no `Device`
-/// handle ever crosses threads.
 pub struct MicManager {
     names: Mutex<Vec<String>>,
     selected: AtomicUsize,
@@ -121,7 +113,6 @@ fn start_mic_manager(host: cpal::Host, client: Arc<Client>) {
         log::warn!("No microphone devices found");
     }
 
-    // The default device is always placed first, so it is selected out of the box.
     let default_index = default_name
         .as_ref()
         .and_then(|name| devices.iter().position(|(candidate, _)| candidate == name))
@@ -176,7 +167,7 @@ fn mic_thread(host: &cpal::Host, client: Arc<Client>, rx: Receiver<MicCommand>) 
     let mut stream: Option<Stream> = None;
 
     while let Ok(command) = rx.recv() {
-        // Dropping the previous stream releases the old device.
+
         drop(stream.take());
 
         let index = match command {
@@ -212,11 +203,6 @@ fn build_input_for_index(host: &cpal::Host, index: usize, client: Arc<Client>) -
     build_input_stream(&device, config, client)
 }
 
-/// Input devices a user can pick from: the system default first, then one entry
-/// per real device. ALSA lists the same card once per plugin and channel layout
-/// and adds virtual devices, which we filter out so the list matches a desktop
-/// sound panel. Both the overlay and the owner thread use this, keeping indices
-/// aligned.
 fn usable_input_devices(host: &cpal::Host) -> Vec<(String, Device)> {
     let mut result: Vec<(String, Device)> = Vec::new();
 
@@ -229,9 +215,6 @@ fn usable_input_devices(host: &cpal::Host) -> Vec<(String, Device)> {
     };
     let devices: Vec<Device> = devices.collect();
 
-    // ALSA generates one `sysdefault:CARD=` entry per physical card. Prefer
-    // those: they collapse the dozens of per-plugin duplicates into one row per
-    // device, which is the list a desktop sound panel shows.
     let mut found_card_default = false;
     for device in &devices {
         if is_alsa_card_default(device) {
@@ -240,8 +223,6 @@ fn usable_input_devices(host: &cpal::Host) -> Vec<(String, Device)> {
         }
     }
 
-    // Other platforms (or ALSA setups without card defaults): list every
-    // distinct device, dropping the virtual/plugin ones.
     if !found_card_default {
         for device in devices {
             if !is_pseudo_input_device(&device) {
@@ -280,10 +261,6 @@ fn push_unique_device(result: &mut Vec<(String, Device)>, device: Device) {
     result.push((name, device));
 }
 
-/// ALSA exposes one entry per plugin and channel layout for the same hardware,
-/// plus a pile of virtual devices. Match on the ALSA driver identifier (the PCM
-/// name) rather than the human-readable description, which is where the plugin
-/// names actually live.
 fn is_pseudo_input_device(device: &Device) -> bool {
     let description = device.description();
     let name = description
@@ -329,8 +306,6 @@ fn is_pseudo_input_device(device: &Device) -> bool {
     }
 }
 
-/// Loopback and monitor sources (PipeWire monitors, Wine's "Monitor of …",
-/// Windows "Stereo Mix") are listed as inputs but cannot capture a microphone.
 fn is_virtual_device_name(name: &str) -> bool {
     name.contains("monitor of")
         || name.contains("stereo mix")
@@ -339,7 +314,6 @@ fn is_virtual_device_name(name: &str) -> bool {
         || name.contains("loopback")
 }
 
-// Prefer stereo output: mono would collapse stereo panning.
 fn pick_config(
     configs: impl Iterator<Item = SupportedStreamConfigRange>,
     preferred_channels: u16,
@@ -390,8 +364,6 @@ fn build_input_stream(
                 buffer.push(sum / divisor);
             }
 
-            // If the encoder thread stalls, drop the oldest audio instead of
-            // growing forever.
             let max_buffered = FRAME_SAMPLES * 100;
             if buffer.len() > max_buffered {
                 let excess = buffer.len() - max_buffered;
@@ -435,8 +407,6 @@ fn build_output_stream(
     Ok(stream)
 }
 
-/// Builds the HRTF renderer from the bundled sphere. A failure here is fatal to
-/// voice audio on purpose: there is no panning fallback.
 fn build_hrtf_processor() -> Result<hrtf::HrtfProcessor> {
     let bytes = include_bytes!("../assets/IRC_1002_C.bin");
     let sphere = hrtf::HrirSphere::new(&bytes[..], SAMPLE_RATE)
@@ -486,8 +456,6 @@ fn mix_network(
     }
 }
 
-/// Renders HRTF blocks until enough stereo frames are queued. The `prev_*`
-/// history stays on the source so overlap-save convolution remains continuous.
 fn render_hrtf(
     source: &mut crate::voice::RemoteSource,
     listener: spatial::Transform,
@@ -510,8 +478,6 @@ fn render_hrtf(
         hrtf.input.extend(samples.drain(..HRTF_BLOCK));
         hrtf.block.fill((0.0, 0.0));
 
-        // On the first block there is no history to interpolate from, so seed
-        // it with the current values to avoid an audible direction/gain sweep.
         let prev_vector = if hrtf.started {
             hrtf.prev_vector
         } else {
@@ -576,9 +542,6 @@ mod tests {
         })
     }
 
-    /// Locks in the head-frame sign convention: a source on the listener's right
-    /// must light up the right ear. This is easy to invert, so it is worth a test
-    /// that runs the real bundled sphere.
     #[test]
     fn hrtf_pans_a_right_source_to_the_right_ear() {
         let listener = spatial::Transform::default();

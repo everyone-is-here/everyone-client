@@ -16,7 +16,7 @@ public static class UnityHelper
     public static string GetSceneName()
     {
 #pragma warning disable CS0618
-        // Application.loadedLevelName is obsolete, but we use it to keep ancient Unity versions compatible.
+
         return Application.loadedLevelName;
 #pragma warning restore CS0618
     }

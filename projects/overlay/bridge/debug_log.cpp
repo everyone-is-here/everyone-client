@@ -29,8 +29,7 @@ namespace
     }
 
 #ifdef EVERYONE_OVERLAY_DEBUG_LOG
-    // Enabling the diagnostic build is enough to get logs, with no env var to
-    // plumb through Steam/Rai Pal. Windows only.
+
     const char* DefaultLogPath()
     {
         static std::string path;

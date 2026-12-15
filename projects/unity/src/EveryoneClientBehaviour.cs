@@ -18,7 +18,6 @@ using EveryoneClient.UniverseLib.Reflection;
 using Il2CppInterop.Runtime.Injection;
 #endif
 
-
 namespace EveryoneClient
 {
   public class EveryoneClientBehaviour : MonoBehaviour
@@ -93,7 +92,7 @@ namespace EveryoneClient
 
     private void Awake()
     {
-      // Update even if window isn't focused, otherwise we don't receive.
+
       Application.runInBackground = true;
 
       try

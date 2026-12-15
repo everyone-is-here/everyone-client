@@ -168,7 +168,6 @@ public static class ObjectFinder
     {
         if (componentName.IsNullOrWhiteSpace()) return false;
 
-        // GetComponent(string) is span-marshalled (and broken) on Unity 6.2; use the Type overload.
         var componentType = ReflectionUtility.GetTypeByName(componentName);
         return componentType != null && GameObjectLookup.GetComponentOfType(gameObject, componentType) != null;
     }
@@ -208,8 +207,6 @@ public static class ObjectFinder
         var byTag = !query.Tag.IsNullOrWhiteSpace();
         var byObjectName = !query.ObjectName.IsNullOrWhiteSpace();
 
-        // GameObject.Find / FindGameObjectsWithTag are span-marshalled on Unity 6.2 and throw
-        // MissingMethodException in the generated interop wrapper, so use the span-free lookups.
         IEnumerable<GameObject> foundGameObjects;
         if (byComponent) foundGameObjects = FindObjectsByComponent(query.Component);
         else if (byTag) foundGameObjects = GameObjectLookup.FindAllWithTag(query.Tag);

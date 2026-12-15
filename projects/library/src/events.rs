@@ -101,7 +101,6 @@ impl Event {
     }
 }
 
-// Bounded so a mod that stops polling can't grow the queue without bound.
 pub struct EventQueue {
     queue: Mutex<VecDeque<Event>>,
     limit: usize,

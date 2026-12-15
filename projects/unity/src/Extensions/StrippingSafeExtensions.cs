@@ -3,8 +3,6 @@ using EveryoneClient.Helpers;
 
 namespace EveryoneClient.Extensions;
 
-// Some games have stripped assemblies. This can lead to many missing Unity methods.
-// These extensions provide alternatives for some useful Unity methods.
 public static class StrippingSafeExtensions
 {
     public static TComponent AddComponentSafe<TComponent>(this GameObject gameObject) where TComponent : Component

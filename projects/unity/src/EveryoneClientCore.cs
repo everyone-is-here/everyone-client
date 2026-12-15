@@ -7,7 +7,7 @@ using EveryoneClient.Helpers;
 
 namespace EveryoneClient
 {
-  // partial because VERSION const is generated at build time (check csproj).
+
   public static partial class EveryoneClientCore
   {
     public const string NAME = "Everyone";
@@ -42,9 +42,6 @@ namespace EveryoneClient
       }
     }
 
-    // Do a delayed setup so that objects aren't destroyed instantly.
-    // This can happen for a multitude of reasons.
-    // Default delay is 1 second which is usually enough.
     static void LateInit()
     {
       Log($"{NAME} {VERSION} ({Universe.Context}) initialized.");

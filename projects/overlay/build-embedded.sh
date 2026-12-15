@@ -26,16 +26,12 @@ if [[ -n "$toolchain" ]]; then
     args+=("-DCMAKE_TOOLCHAIN_FILE=$toolchain")
 fi
 
-# Always passed explicitly: the CMake cache lives under cargo's OUT_DIR, so a
-# stale value would otherwise survive a change of the debug flag.
 if [[ -n "${EVERYONE_OVERLAY_DEBUG_LOG:-}" ]]; then
     args+=("-DEVERYONE_OVERLAY_DEBUG_LOG=ON")
 else
     args+=("-DEVERYONE_OVERLAY_DEBUG_LOG=OFF")
 fi
 
-# Pass the compilers explicitly as well so CMake re-detects them when the
-# environment (and the Nix compiler wrappers) change.
 if [[ "$rust_target" == "i686-unknown-linux-gnu" ]]; then
     if [[ -n "${EVERYONE_I686_CC:-}" ]]; then
         args+=("-DCMAKE_C_COMPILER=$EVERYONE_I686_CC")

@@ -1,6 +1,5 @@
-// rust-analyzer chokes on gdext's `#[godot_api]`/`#[func]` expansions, so under
-// the `rust_analyzer` cfg (set only by the editor, see ../../rust-analyzer.toml)
-// the impl is dropped. The real compiler never sets it.
+
+
 #![allow(unexpected_cfgs)]
 
 use std::sync::Arc;

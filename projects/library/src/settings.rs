@@ -18,8 +18,6 @@ const AUTO_PRESET_LABEL: &str = "[PRESET]: Auto";
 const AUTO_PRESET_FIRST_PERSON_LABEL: &str = "[PRESET]: Auto (First Person)";
 const AUTO_PRESET_THIRD_PERSON_LABEL: &str = "[PRESET]: Auto (Third Person)";
 
-/// Camera mode reported by the engine for the current game:
-/// -1 unknown, 0 third person, 1 first person.
 static CAMERA_MODE: AtomicI8 = AtomicI8::new(-1);
 
 fn camera_mode() -> Option<bool> {
@@ -38,8 +36,6 @@ fn auto_preset_label(first_person: Option<bool>) -> &'static str {
     }
 }
 
-/// Engines report whether the game is first person so the auto preset can say
-/// what it resolves to. Returns true when the mode changed.
 pub fn set_camera_mode(first_person: Option<bool>) -> bool {
     let value = match first_person {
         Some(true) => 1,
@@ -59,24 +55,14 @@ pub fn set_camera_mode(first_person: Option<bool>) -> bool {
     true
 }
 
-/// Reserved component value that each engine resolves to the object it already
-/// uses as the main camera for rendering. It honours that engine's normal main
-/// camera resolution, including the `MainCamera` config, so the player and the
-/// rendered camera can never disagree.
+
 pub const MAIN_CAMERA_QUERY: &str = "<MainCamera>";
 
-/// Reserved component value that each engine resolves to its default local
-/// player object: the object tagged `Player` on Unity and Godot, the player pawn
-/// on Unreal.
 pub const PLAYER_QUERY: &str = "<Player>";
 
-/// Settings for each built-in preset. Presets are configs that ship with the
-/// client instead of coming from the server or the local my-config file.
 fn preset_settings(id: &str) -> Option<Settings> {
     let local_player = match id {
-        // Auto has no queries on purpose: each engine resolves it to its own
-        // default. Unreal anchors third person games on the player pawn and
-        // first person games on the main camera.
+
         PRESET_AUTO_ID => return Some(Settings::default()),
         PRESET_PLAYER_ID => vec![SearchQuery {
             component: PLAYER_QUERY.to_string(),
@@ -97,9 +83,6 @@ fn is_preset(id: &str) -> bool {
     matches!(id, PRESET_AUTO_ID | PRESET_PLAYER_ID | PRESET_CAMERA_ID)
 }
 
-/// Presets are configs that ship with the client instead of coming from the
-/// server or the local my-config file. They can be selected and copied, and
-/// the non-default ones can be shared like any other config.
 fn preset_entries() -> Vec<ConfigEntry> {
     [
         (PRESET_AUTO_ID, auto_preset_label(camera_mode())),
@@ -116,7 +99,7 @@ fn preset_entries() -> Vec<ConfigEntry> {
     .map(|(id, label)| ConfigEntry {
         id: id.to_string(),
         label: label.to_string(),
-        // Auto is the default, so there is nothing to share for it.
+
         can_upload: id != PRESET_AUTO_ID,
         can_copy: true,
         can_edit: false,
@@ -452,9 +435,6 @@ pub fn upload_config(config: &crate::config::Config, id: &str) -> Result<Setting
     Ok(settings)
 }
 
-/// Finds the config the server created for the upload that just finished, so the
-/// caller can select it. Prefers an id echoed in the upload response, then the
-/// newest config that was not in the list before uploading.
 fn uploaded_config_id(
     remote: &[RemoteConfig],
     known_ids: &[String],
@@ -468,8 +448,6 @@ fn uploaded_config_id(
         }
     }
 
-    // Only configs that were not in the list before the upload count as ours;
-    // otherwise leave the selection alone instead of guessing.
     remote
         .iter()
         .filter(|config| !known_ids.contains(&config.id))
@@ -845,7 +823,7 @@ mod tests {
             uploaded_config_id(&list, &known, "created").as_deref(),
             Some("new")
         );
-        // Leaves the selection alone when the server list has no new config.
+
         assert_eq!(
             uploaded_config_id(&list, &["old".to_string(), "new".to_string()], ""),
             None

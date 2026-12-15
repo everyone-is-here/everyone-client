@@ -1,7 +1,4 @@
-// Engine-agnostic spatialization: the mod supplies the listener transform and
-// the local axes that point right (+X in Unity/Godot, +Y in Unreal) and forward
-// (+Z in Unity, -Z in Godot, +X in Unreal), so the library never assumes an
-// engine basis or does euler decomposition.
+
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transform {
@@ -18,7 +15,7 @@ impl Default for Transform {
             position: [0.0; 3],
             rotation: [0.0, 0.0, 0.0, 1.0],
             right_axis: [1.0, 0.0, 0.0],
-            // Unity's forward; Godot and Unreal override it.
+
             forward_axis: [0.0, 0.0, 1.0],
             up_axis: [0.0, 1.0, 0.0],
         }
@@ -40,7 +37,6 @@ impl Default for SpatialConfig {
     }
 }
 
-/// Distance between listener and source.
 pub fn distance(listener: Transform, source_position: [f32; 3]) -> f32 {
     length([
         source_position[0] - listener.position[0],
@@ -49,7 +45,6 @@ pub fn distance(listener: Transform, source_position: [f32; 3]) -> f32 {
     ])
 }
 
-/// Linear distance attenuation applied to the HRTF output.
 pub fn distance_gain(distance: f32, config: &SpatialConfig) -> f32 {
     if distance <= config.min_distance {
         1.0
@@ -59,14 +54,6 @@ pub fn distance_gain(distance: f32, config: &SpatialConfig) -> f32 {
     }
 }
 
-/// Unit vector from `source_position` to the listener, in the listener's head
-/// frame (HRTF convention: +X right, +Y up, +Z forward). This is what the HRTF
-/// renderer consumes, so it only needs positions and orientations.
-///
-/// The X component is negated to match Fyrox's reference integration: the HRTF
-/// sphere puts a source on the right ear at +X, which corresponds to the
-/// negated world right axis here (the renderer's basis uses
-/// `[up.cross(look), up, look]`).
 pub fn head_relative(listener: Transform, source_position: [f32; 3]) -> [f32; 3] {
     let to_listener = [
         listener.position[0] - source_position[0],
@@ -83,7 +70,7 @@ pub fn head_relative(listener: Transform, source_position: [f32; 3]) -> [f32; 3]
         rotate_vector(rotation, listener.forward_axis),
         [0.0, 0.0, 1.0],
     );
-    // Right-handed head frame: up = forward x right.
+
     let up = normalize_or(cross(forward, right), [0.0, 1.0, 0.0]);
 
     normalize_or(
@@ -96,8 +83,6 @@ pub fn head_relative(listener: Transform, source_position: [f32; 3]) -> [f32; 3]
     )
 }
 
-/// World-space camera basis (forward, right, up) for the local listener.
-/// Used to project remote players to the screen in the overlay.
 pub fn camera_basis(listener: Transform) -> ([f32; 3], [f32; 3], [f32; 3]) {
     let rotation = normalize_quaternion(listener.rotation);
     let right = normalize_or(
@@ -113,9 +98,6 @@ pub fn camera_basis(listener: Transform) -> ([f32; 3], [f32; 3], [f32; 3]) {
     (forward, right, up)
 }
 
-/// Rotation that maps the engine's local forward axis onto `forward` and keeps
-/// its local up axis as close to `up` as possible. The engine's local axes are
-/// given as vectors in the canonical shape frame (X right, Y up, Z forward).
 pub(crate) fn look_rotation(
     forward: [f32; 3],
     up: [f32; 3],
@@ -252,8 +234,7 @@ mod tests {
 
     #[test]
     fn head_relative_uses_the_forward_axis() {
-        // Default (Unity) basis: +X right, +Z forward. A source straight ahead
-        // yields a unit vector along -Z (source -> listener points backward).
+
         let ahead = head_relative(Transform::default(), [0.0, 0.0, 2.0]);
         assert!((ahead[0]).abs() < 1e-5);
         assert!((ahead[1]).abs() < 1e-5);
@@ -268,7 +249,7 @@ mod tests {
 
     #[test]
     fn head_relative_honours_godot_forward_axis() {
-        // Godot faces -Z; a source in front also maps to -Z in the head frame.
+
         let listener = Transform {
             forward_axis: [0.0, 0.0, -1.0],
             ..Transform::default()
@@ -293,8 +274,7 @@ mod tests {
 
     #[test]
     fn head_relative_follows_rotation() {
-        // Yaw the listener -90 degrees about Y: its forward (+Z) now points along
-        // world -X, so a source at world -X is straight ahead.
+
         let listener = Transform {
             rotation: yaw(-std::f32::consts::FRAC_PI_2),
             ..Transform::default()

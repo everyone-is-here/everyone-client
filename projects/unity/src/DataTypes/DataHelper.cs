@@ -67,8 +67,6 @@ public static class DataHelper
         return countByteCount + stringByteCount;
     }
 
-    // IntToBytes version that doesn't allocate a new byte[4] each time.
-    // -> important for MMO scale networking performance.
     public static int ToBytes(int value, byte[] bytes, int offset = 0)
     {
         bytes[offset + 0] = (byte)(value >> 24);

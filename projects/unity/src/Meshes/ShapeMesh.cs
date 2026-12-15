@@ -52,32 +52,32 @@ public static class ShapeMesh
   private static Mesh CreateCube() => EveryoneMesh.MakeMesh(
     "EveryoneMesh:shape:cube",
     [
-      // Front
+
       new Vector3(-0.5f, -0.5f, 0.5f),
       new Vector3(0.5f, -0.5f, 0.5f),
       new Vector3(0.5f, 0.5f, 0.5f),
       new Vector3(-0.5f, 0.5f, 0.5f),
-      // Back
+
       new Vector3(0.5f, -0.5f, -0.5f),
       new Vector3(-0.5f, -0.5f, -0.5f),
       new Vector3(-0.5f, 0.5f, -0.5f),
       new Vector3(0.5f, 0.5f, -0.5f),
-      // Left
+
       new Vector3(-0.5f, -0.5f, -0.5f),
       new Vector3(-0.5f, -0.5f, 0.5f),
       new Vector3(-0.5f, 0.5f, 0.5f),
       new Vector3(-0.5f, 0.5f, -0.5f),
-      // Right
+
       new Vector3(0.5f, -0.5f, 0.5f),
       new Vector3(0.5f, -0.5f, -0.5f),
       new Vector3(0.5f, 0.5f, -0.5f),
       new Vector3(0.5f, 0.5f, 0.5f),
-      // Top
+
       new Vector3(-0.5f, 0.5f, 0.5f),
       new Vector3(0.5f, 0.5f, 0.5f),
       new Vector3(0.5f, 0.5f, -0.5f),
       new Vector3(-0.5f, 0.5f, -0.5f),
-      // Bottom
+
       new Vector3(-0.5f, -0.5f, -0.5f),
       new Vector3(0.5f, -0.5f, -0.5f),
       new Vector3(0.5f, -0.5f, 0.5f),

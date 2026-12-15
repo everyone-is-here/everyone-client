@@ -17,15 +17,10 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(2);
 const SOCKET_READ_TIMEOUT: Duration = Duration::from_millis(5);
 const SOURCE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// HRTF renders in fixed blocks of `interpolation_steps * block_len` samples per
-/// call. 960 == FRAME_SAMPLES, so one incoming Opus frame is one HRTF block.
 pub const HRTF_BLOCK_LEN: usize = 120;
 pub const HRTF_INTERPOLATION_STEPS: usize = 8;
 pub const HRTF_BLOCK: usize = HRTF_BLOCK_LEN * HRTF_INTERPOLATION_STEPS;
 
-/// Per-source state for block-based HRTF rendering. The `prev_*` buffers must
-/// persist across blocks: the renderer uses them for overlap-save convolution
-/// continuity.
 pub struct HrtfState {
     pub input: Vec<f32>,
     pub block: Vec<(f32, f32)>,
@@ -50,12 +45,11 @@ impl HrtfState {
     }
 }
 
-// Opus decoder state is per-stream, so each speaker owns one.
 pub struct RemoteSource {
     pub decoder: Decoder,
     pub samples: VecDeque<f32>,
     pub position: [f32; 3],
-    /// Stereo frames rendered for this source, consumed by the output callback.
+
     pub output: VecDeque<(f32, f32)>,
     pub hrtf: HrtfState,
     pub last_packet: Instant,
@@ -84,9 +78,7 @@ pub fn remote_sources() -> RemoteSources {
 }
 
 impl Client {
-    /// Turns voice chat on or off. Nothing is started until the first enable.
-    /// If audio cannot be opened (including a broken HRTF sphere) voice stays
-    /// off rather than running without playback.
+
     pub fn set_voice_enabled(self: &Arc<Self>, enabled: bool) {
         if enabled && !self.ensure_voice_audio() {
             self.voice_enabled.store(false, Ordering::Release);
@@ -105,13 +97,10 @@ impl Client {
         }
     }
 
-    /// Chooses which microphone to capture from. Applied immediately when voice
-    /// is enabled; otherwise it is remembered for the next enable.
     pub fn set_mic_index(&self, index: usize) {
         self.mic.select(index);
     }
 
-    /// Mutes only the microphone. Remote audio keeps playing.
     pub fn set_mic_muted(&self, muted: bool) {
         self.voice_mic_muted.store(muted, Ordering::Release);
         if muted {
@@ -127,8 +116,6 @@ impl Client {
         self.voice_mic_muted.load(Ordering::Acquire)
     }
 
-    /// Toggles RNNoise suppression of the outgoing microphone signal. Applies to
-    /// frames captured after the change; the encoder state is untouched.
     pub fn set_noise_suppression(&self, enabled: bool) {
         self.voice_noise_suppression
             .store(enabled, Ordering::Release);
@@ -138,9 +125,6 @@ impl Client {
         self.voice_noise_suppression.load(Ordering::Acquire)
     }
 
-    /// Opens the audio devices once, on first enable. cpal streams are leaked
-    /// on purpose (see `audio.rs`), so they cannot be restarted after a stop.
-    /// Returns whether audio is available; a failure is fatal to voice.
     fn ensure_voice_audio(self: &Arc<Self>) -> bool {
         if self.voice_audio_started.swap(true, Ordering::AcqRel) {
             return true;
@@ -167,7 +151,6 @@ impl Client {
                     log::warn!("Everyone voice error: {error:#}. Reconnecting...");
                 }
 
-                // Back off before reconnecting, but stay responsive to a disable.
                 let deadline = Instant::now() + RETRY_INTERVAL;
                 while Instant::now() < deadline
                     && !client.is_shutdown()
@@ -179,8 +162,6 @@ impl Client {
 
             client.voice_thread_running.store(false, Ordering::Release);
 
-            // If it was re-enabled while this thread was exiting, a thread is
-            // needed again; without this the enable would be lost.
             if client.is_voice_enabled() && !client.is_shutdown() {
                 client.spawn_voice_if_needed();
             }
@@ -268,11 +249,9 @@ fn take_mic_frame(mic_buffer: &Mutex<Vec<f32>>, mic_frame: &mut Vec<f32>) -> boo
 }
 
 const DENOISE_FRAME: usize = nnnoiseless::DenoiseState::FRAME_SIZE;
-// RNNoise expects samples in i16 range, not the usual [-1, 1] float range.
+
 const DENOISE_SCALE: f32 = 32768.0;
 
-/// Denoises one `FRAME_SAMPLES` (960) microphone frame in place. RNNoise works
-/// on 480-sample (10 ms) windows, so the frame is processed in two passes.
 fn denoise_frame(denoise: &mut nnnoiseless::DenoiseState<'static>, frame: &mut [f32]) {
     let mut input = [0.0_f32; DENOISE_FRAME];
     let mut output = [0.0_f32; DENOISE_FRAME];

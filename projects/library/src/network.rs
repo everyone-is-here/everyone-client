@@ -85,8 +85,6 @@ fn run_session(client: &Arc<Client>) -> Result<()> {
     #[cfg(feature = "overlay")]
     report_connecting(client);
 
-    // Any failure here means we could not authenticate with Rai Pal, whether it
-    // is not running, not listening, or not signed in.
     let token = match rai_pal::fetch_token(&client.config) {
         Ok(token) => token,
         Err(err) => {

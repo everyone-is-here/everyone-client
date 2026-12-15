@@ -1,8 +1,4 @@
-// Godot 3 predates GDExtension and has no maintained Rust bindings (`gdnative`
-// is archived), so this is hand-rolled over the versioned GDNative C API. The
-// function indices below only matter for correctness: Godot only ever appends
-// to the tables, so they are stable across 3.x (taken from the Godot 3.6
-// `gdnative_api_struct.gen.h`).
+
 
 #![allow(
     non_snake_case,

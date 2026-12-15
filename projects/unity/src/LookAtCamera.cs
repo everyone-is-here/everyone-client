@@ -5,7 +5,7 @@ namespace EveryoneClient;
 
 public class LookAtCamera : MonoBehaviour
 {
-    // Padding so objects spawned under the player (notes) stay visible.
+
     private const float TargetForwardOffset = -0.1f;
 
 #if CPP

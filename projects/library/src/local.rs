@@ -1,4 +1,4 @@
-// Atomics keep the audio callback free of locks the network thread could hold.
+
 
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 
@@ -189,9 +189,7 @@ impl LocalState {
         {
             slot.store(value.to_bits(), Ordering::Relaxed);
         }
-        // Orthographic scale is pixels per engine unit, so it needs the same
-        // metre conversion as the position. Perspective scale is a unitless
-        // ratio and is left as-is.
+
         let scale_units = if fov <= 0.0 { units } else { 1.0 };
         self.camera_scale_x
             .store((scale_x * scale_units).to_bits(), Ordering::Relaxed);
