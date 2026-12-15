@@ -260,66 +260,54 @@ fn apply_actions(client: &Arc<Client>, actions: ui::Actions) {
     }
 
     if let Some(id) = actions.use_config {
-        let client = Arc::clone(client);
-        std::thread::spawn(move || match client.use_config(&id) {
-            Ok(()) => client.add_system_chat(
-                &format!("Using config {}.", short_config_id(&id)),
-                SystemMessageKind::Success,
-            ),
-            Err(error) => client.add_system_chat(
-                &format!("Failed to use config: {error}"),
-                SystemMessageKind::Error,
-            ),
-        });
+        let label = short_config_id(&id).to_string();
+        spawn_config_task(
+            client,
+            move |client| client.use_config(&id),
+            move || format!("Using config {label}."),
+            "Failed to use config",
+            || {},
+        );
     }
 
     if let Some(id) = actions.copy_config {
-        let client = Arc::clone(client);
-        std::thread::spawn(move || match client.copy_to_my_config(&id) {
-            Ok(()) => {
-                client.add_system_chat("Copied config to my config.", SystemMessageKind::Success)
-            }
-            Err(error) => client.add_system_chat(
-                &format!("Failed to copy config: {error}"),
-                SystemMessageKind::Error,
-            ),
-        });
+        spawn_config_task(
+            client,
+            move |client| client.copy_to_my_config(&id),
+            || "Copied config to my config.".to_string(),
+            "Failed to copy config",
+            || {},
+        );
     }
 
     if let Some(id) = actions.delete_config {
-        let client = Arc::clone(client);
-        std::thread::spawn(move || match client.delete_config(&id) {
-            Ok(()) => client.add_system_chat("Deleted config.", SystemMessageKind::Success),
-            Err(error) => client.add_system_chat(
-                &format!("Failed to delete config: {error}"),
-                SystemMessageKind::Error,
-            ),
-        });
+        spawn_config_task(
+            client,
+            move |client| client.delete_config(&id),
+            || "Deleted config.".to_string(),
+            "Failed to delete config",
+            || {},
+        );
     }
 
     if let Some(id) = actions.upload_config {
-        let client = Arc::clone(client);
-        std::thread::spawn(move || {
-            match client.upload_config(&id) {
-                Ok(()) => client.add_system_chat("Shared config.", SystemMessageKind::Success),
-                Err(error) => client.add_system_chat(
-                    &format!("Failed to share config: {error}"),
-                    SystemMessageKind::Error,
-                ),
-            }
-            state().upload_pending = false;
-        });
+        spawn_config_task(
+            client,
+            move |client| client.upload_config(&id),
+            || "Shared config.".to_string(),
+            "Failed to share config",
+            || state().upload_pending = false,
+        );
     }
 
     if actions.refresh_configs {
-        let client = Arc::clone(client);
-        std::thread::spawn(move || match client.refresh_configs() {
-            Ok(()) => client.add_system_chat("Config list refreshed.", SystemMessageKind::Success),
-            Err(error) => client.add_system_chat(
-                &format!("Failed to refresh configs: {error}"),
-                SystemMessageKind::Error,
-            ),
-        });
+        spawn_config_task(
+            client,
+            |client| client.refresh_configs(),
+            || "Config list refreshed.".to_string(),
+            "Failed to refresh configs",
+            || {},
+        );
     }
 
     if let Some(values) = actions.config_edit
@@ -352,6 +340,25 @@ fn apply_actions(client: &Arc<Client>, actions: ui::Actions) {
     if let Some(enabled) = actions.render_local {
         client.set_render_local_player(enabled);
     }
+}
+
+fn spawn_config_task(
+    client: &Arc<Client>,
+    run: impl FnOnce(&Client) -> anyhow::Result<()> + Send + 'static,
+    on_success: impl FnOnce() -> String + Send + 'static,
+    failure: &'static str,
+    after: impl FnOnce() + Send + 'static,
+) {
+    let client = Arc::clone(client);
+    std::thread::spawn(move || {
+        match run(&client) {
+            Ok(()) => client.add_system_chat(&on_success(), SystemMessageKind::Success),
+            Err(error) => {
+                client.add_system_chat(&format!("{failure}: {error}"), SystemMessageKind::Error)
+            }
+        }
+        after();
+    });
 }
 
 fn apply_global_settings(client: &Arc<Client>, settings: crate::global_settings::GlobalSettings) {
