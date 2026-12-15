@@ -29,6 +29,7 @@
 #include <backends/imgui_impl_opengl3.h>
 
 #include "../../bridge/debug_log.h"
+#include "../../bridge/overlay_paths.h"
 
 namespace InGameOverlay {
 
@@ -117,6 +118,7 @@ void OpenGLXHook_t::_PrepareForOverlay(Display* display, GLXDrawable drawable)
     {
         if (ImGui::GetCurrentContext() == nullptr)
             ImGui::CreateContext(reinterpret_cast<ImFontAtlas*>(_ImGuiFontAtlas));
+            ImGui::GetIO().IniFilename = EveryoneOverlayIniPath();
 
         //int attributes[] = { //can't be const b/c X11 doesn't like it.  Not sure if that's intentional or just stupid.
         //    GLX_RGBA, //apparently nothing comes after this?

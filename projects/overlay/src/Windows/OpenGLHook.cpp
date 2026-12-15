@@ -27,6 +27,7 @@
 #include <glad/gl.h>
 
 #include "../../bridge/debug_log.h"
+#include "../../bridge/overlay_paths.h"
 
 namespace InGameOverlay {
 
@@ -137,6 +138,7 @@ void OpenGLHook_t::_PrepareForOverlay(HDC hDC)
     {
         if (ImGui::GetCurrentContext() == nullptr)
             ImGui::CreateContext(reinterpret_cast<ImFontAtlas*>(_ImGuiFontAtlas));
+            ImGui::GetIO().IniFilename = EveryoneOverlayIniPath();
 
         ImGui_ImplOpenGL3_Init();
 

@@ -152,9 +152,8 @@ namespace EveryoneClient.Native
             }
 
             using (var raiPalPtr = new Utf8String(raiPalHost))
-            using (var logPtr = new Utf8String(GetLogPath()))
             {
-                int result = _init(raiPalPtr.Pointer, logPtr.Pointer);
+                int result = _init(raiPalPtr.Pointer);
                 if (result != 0)
                 {
                     EveryoneClientCore.LogError($"everyone-library failed to initialize (code {result}).");
@@ -598,13 +597,6 @@ namespace EveryoneClient.Native
             }
 
             return result;
-        }
-
-        private static string GetLogPath()
-        {
-            string directory = Path.GetDirectoryName(typeof(EveryoneNative).Assembly.Location)
-                ?? Directory.GetCurrentDirectory();
-            return Path.Combine(directory, "everyone-library.log");
         }
 
         private static bool LoadLibrary()

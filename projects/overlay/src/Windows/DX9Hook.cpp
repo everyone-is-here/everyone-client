@@ -26,6 +26,8 @@
 #include <imgui_internal.h>
 #include <backends/imgui_impl_dx9.h>
 
+#include "../../bridge/overlay_paths.h"
+
 namespace InGameOverlay {
 
 // The hook members are declared as member function pointers, but LoadFunctions
@@ -253,6 +255,7 @@ void DX9Hook_t::_PrepareForOverlay(IDirect3DDevice9 *pDevice, HWND destWindow)
 
         if (ImGui::GetCurrentContext() == nullptr)
             ImGui::CreateContext(reinterpret_cast<ImFontAtlas*>(_ImGuiFontAtlas));
+            ImGui::GetIO().IniFilename = EveryoneOverlayIniPath();
 
         ImGui_ImplDX9_Init(pDevice);
 

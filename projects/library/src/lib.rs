@@ -53,7 +53,7 @@ pub struct ShapeBox {
 use everyone_protocol::message_types::{Bool3, Quaternion, Vector3};
 
 pub const VERSION: &str = env!("EVERYONE_VERSION");
-pub const ABI_VERSION: i32 = 4;
+pub const ABI_VERSION: i32 = 5;
 
 pub const KIND_PLAYER_JOIN: i32 = 0;
 pub const KIND_PLAYER_UPDATE: i32 = 1;
@@ -136,13 +136,8 @@ pub struct EveryoneClientEvent {
 
 static CLIENT: OnceLock<Arc<Client>> = OnceLock::new();
 
-pub fn start_client(rai_pal_host: Option<&str>, log_path: Option<&str>) -> Arc<Client> {
-    if let Some(log_path) = log_path {
-        logging::init_file(log_path);
-    }
-
-    #[cfg(feature = "overlay")]
-    crate::overlay::set_log_path(log_path);
+pub fn start_client(rai_pal_host: Option<&str>) -> Arc<Client> {
+    logging::init_file();
 
     let config = Config::new(rai_pal_host);
     global_settings::load(&config);
@@ -175,19 +170,15 @@ pub extern "C" fn everyone_library_abi_version() -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn everyone_library_init(
-    rai_pal_host: *const c_char,
-    log_path: *const c_char,
-) -> i32 {
+pub extern "C" fn everyone_library_init(rai_pal_host: *const c_char) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         if CLIENT.get().is_some() {
             return 0;
         }
 
         let rai_pal_host = c_string(rai_pal_host);
-        let log_path = c_string(log_path);
 
-        let client = start_client(rai_pal_host.as_deref(), log_path.as_deref());
+        let client = start_client(rai_pal_host.as_deref());
         let _ = CLIENT.set(client);
         0
     }))

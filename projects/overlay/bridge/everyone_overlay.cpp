@@ -8,6 +8,7 @@
 
 #include "debug_log.h"
 #include "everyone_overlay.h"
+#include "overlay_paths.h"
 
 namespace {
 std::mutex g_mutex;
@@ -100,13 +101,14 @@ void WorkerMain() {
 }
 } // namespace
 
-extern "C" int everyone_overlay_native_start(const char *log_path,
+extern "C" int everyone_overlay_native_start(const char *native_dir,
                                              const unsigned char *font_data,
                                              int font_size) {
   if (g_started.exchange(true))
     return 0;
 
-  DebugLogSetPath(log_path);
+  EveryoneOverlaySetNativeDir(native_dir);
+  DebugLogSetPath(EveryoneOverlayLogPath());
   SetupFontAtlas(font_data, font_size);
   g_worker = new std::thread(WorkerMain);
   return 0;

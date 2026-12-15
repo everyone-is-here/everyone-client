@@ -10,8 +10,6 @@ end
 local source = debug.getinfo(1, "S").source or ""
 local script_path = source:gsub("^@", "")
 local scripts_dir = script_path:match("^(.*)[/\\][^/\\]+$") or "."
-local mod_dir = scripts_dir:match("^(.*)[/\\][^/\\]+$") or scripts_dir
-local log_path = mod_dir .. "\\everyone-library.log"
 
 local function load_native_module()
   local ok, module = pcall(require, "everyone_lua")
@@ -54,7 +52,7 @@ log(
   tostring(number_size), tostring(integer_size), tostring(handle),
   tostring(exports_ok))
 
-local start_ok, start_error = pcall(everyone.start, "127.0.0.1", log_path)
+local start_ok, start_error = pcall(everyone.start, "127.0.0.1")
 if not start_ok then
   log("FAILED native start: %s", tostring(start_error))
   return

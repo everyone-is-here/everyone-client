@@ -27,14 +27,13 @@ impl Log for FileLogger {
             return;
         };
 
-        let _ = writeln!(
-            file,
-            "{} [{}] {}",
+        let line = format!(
+            "{} [{}] {}\n",
             unix_millis(),
             record.level(),
             record.args()
         );
-        let _ = file.flush();
+        let _ = file.write_all(line.as_bytes());
     }
 
     fn flush(&self) {
@@ -44,11 +43,18 @@ impl Log for FileLogger {
     }
 }
 
-pub fn init_file(path: &str) {
+pub fn init_file() {
+    let Ok(directory) = crate::settings::logs_dir() else {
+        return;
+    };
+    if std::fs::create_dir_all(&directory).is_err() {
+        return;
+    }
+    let path = directory.join("everyone-native.log");
     let Ok(file) = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(Path::new(path))
+        .open(Path::new(&path))
     else {
         return;
     };
@@ -59,7 +65,10 @@ pub fn init_file(path: &str) {
 
     if log::set_logger(logger).is_ok() {
         log::set_max_level(LevelFilter::Debug);
-        log::info!("everyone-library starting; logging to {path}");
+        log::info!(
+            "everyone-library starting; logging to {}",
+            path.display()
+        );
     }
 }
 

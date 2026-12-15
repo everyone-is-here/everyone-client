@@ -892,13 +892,11 @@ unsafe extern "C" fn method_invoke(
 
         match method_data as usize {
             METHOD_START => {
-                if instance.client.is_none() && count >= 2 {
+                if instance.client.is_none() && count >= 1 {
                     let rai_pal_host = read_string(arg(0));
-                    let log_path = read_string(arg(1));
-                    instance.client = Some(everyone_library::start_client(
-                        Some(rai_pal_host.as_str()),
-                        Some(log_path.as_str()),
-                    ));
+                    instance.client = Some(everyone_library::start_client(Some(
+                        rai_pal_host.as_str(),
+                    )));
                 }
             }
             METHOD_STOP => {

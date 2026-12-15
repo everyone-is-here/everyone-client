@@ -14,7 +14,7 @@ namespace CsBindgen
     {
         const string __DllName = "everyone_library";
 
-        internal const int ABI_VERSION = 4;
+        internal const int ABI_VERSION = 5;
         internal const int KIND_PLAYER_JOIN = 0;
         internal const int KIND_PLAYER_UPDATE = 1;
         internal const int KIND_NOTE = 2;
@@ -39,7 +39,7 @@ namespace CsBindgen
         internal static extern int everyone_library_abi_version();
 
         [DllImport(__DllName, EntryPoint = "everyone_library_init", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-        internal static extern int everyone_library_init(byte* rai_pal_host, byte* log_path);
+        internal static extern int everyone_library_init(byte* rai_pal_host);
 
         [DllImport(__DllName, EntryPoint = "everyone_library_submit_scene_dump", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         internal static extern void everyone_library_submit_scene_dump(byte* scene_name, byte* text);

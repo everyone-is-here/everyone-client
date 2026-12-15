@@ -51,42 +51,15 @@ var _secondary_color := Color(0.0, 0.0, 0.0)
 var _origin_manager: OriginManager
 var _origin_check_time := ORIGIN_CHECK_INTERVAL
 var _last_scene := 0
-var _log_file: FileAccess = null
-var _log_path := ""
-var _process_count := 0
-
 func _ready() -> void:
 	process_priority = 1000
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_log_path = OS.get_user_data_dir().path_join("everyone-godot.log")
-	_open_log()
-	_log("EveryoneClient: _ready start")
+	print("[Everyone] _ready start")
 	if not _load_extension():
-		_log("EveryoneClient: extension load failed")
+		push_error("[Everyone] extension load failed")
 		return
 	_start_client()
-	_log("EveryoneClient: _ready complete")
-
-func _open_log() -> void:
-	if _log_path == "":
-		return
-	if FileAccess.file_exists(_log_path):
-		_log_file = FileAccess.open(_log_path, FileAccess.READ_WRITE)
-	else:
-		_log_file = FileAccess.open(_log_path, FileAccess.WRITE)
-	if _log_file != null:
-		_log_file.seek_end()
-
-func _log(message) -> void:
-	var line := "%s %s" % [Time.get_datetime_string_from_system(true), str(message)]
-	print(line)
-	if _log_file != null:
-		_log_file.store_line(line)
-		_log_file.flush()
-
-func _log_error(message) -> void:
-	_log("ERROR: " + str(message))
-	push_error(str(message))
+	print("[Everyone] _ready complete")
 
 func _exit_tree() -> void:
 	if _client:
@@ -98,46 +71,41 @@ func _extension_path() -> String:
 
 func _load_extension() -> bool:
 	var extension_path := _extension_path()
-	_log("EveryoneClient: extension path=" + extension_path)
+	print("[Everyone] extension path=" + extension_path)
 	if not GDExtensionManager.is_extension_loaded(extension_path):
 		var status := GDExtensionManager.load_extension(extension_path)
-		_log("EveryoneClient: extension load status=" + str(status))
+		print("[Everyone] extension load status=" + str(status))
 		if status != OK:
-			_log_error("EveryoneClient: failed to load " + extension_path)
+			push_error("[Everyone] failed to load " + extension_path)
 			return false
 	if not ClassDB.class_exists(NATIVE_CLASS):
-		_log_error("EveryoneClient: native class " + NATIVE_CLASS + " not registered")
+		push_error("[Everyone] native class " + NATIVE_CLASS + " not registered")
 		return false
 	return true
 
 func _start_client() -> void:
-	_log("EveryoneClient: _start_client")
+	print("[Everyone] _start_client")
 	var instance = ClassDB.instantiate(NATIVE_CLASS)
 	if instance == null:
-		_log_error("EveryoneClient: failed to instantiate " + NATIVE_CLASS)
+		push_error("[Everyone] failed to instantiate " + NATIVE_CLASS)
 		return
 	_client = instance
 
-	var log_path := OS.get_user_data_dir().path_join("everyone-library.log")
-	_client.start(RAI_PAL_HOST, log_path)
-	_log("EveryoneClient: native start returned, log=" + log_path)
+	_client.start(RAI_PAL_HOST)
+	print("[Everyone] native start returned")
 	# Godot resolves the auto preset through the active camera (first person).
 	_client.set_camera_mode(true)
 	_client.set_engine_space(1.0, ENGINE_RIGHT, ENGINE_FORWARD, ENGINE_UP)
 	_units_per_meter = _client.units_per_meter()
-	_log("EveryoneClient: units_per_meter=" + str(_units_per_meter))
+	print("[Everyone] units_per_meter=" + str(_units_per_meter))
 
 	_update_colors()
 	_origin_manager = OriginManager.new(self, _client)
-	_log("EveryoneClient: _start_client complete")
+	print("[Everyone] _start_client complete")
 
 func _process(delta: float) -> void:
 	if _client == null:
 		return
-
-	_process_count += 1
-	if _process_count == 1 or _process_count % 300 == 0:
-		_log("EveryoneClient: process frame " + str(_process_count))
 
 	_update_colors()
 	_update_local_state()
@@ -214,7 +182,7 @@ func _scale_signs(node: Node) -> Vector3:
 	return Vector3(1.0 if scale.x >= 0.0 else -1.0, 1.0 if scale.y >= 0.0 else -1.0, 1.0 if scale.z >= 0.0 else -1.0)
 
 func _handle_event(event: Dictionary) -> void:
-	_log("EveryoneClient: event kind=" + str(event.get("kind", -1)))
+	print("[Everyone] event kind=" + str(event.get("kind", -1)))
 	match event["kind"]:
 		EventKind.PLAYER_JOIN, EventKind.PLAYER_UPDATE:
 			_handle_player_event(event)

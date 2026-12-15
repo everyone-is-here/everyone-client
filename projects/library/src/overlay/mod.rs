@@ -5,7 +5,6 @@ mod theme;
 mod ui;
 mod world;
 
-use std::ffi::CString;
 use std::os::raw::c_int;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -13,7 +12,6 @@ use everyone_protocol::message_types::{EveryoneCommand, PlayerFeature};
 
 use crate::client::{Client, SystemMessageKind};
 
-const OVERLAY_LOG_FILE: &str = "everyone-overlay.log";
 const STARTUP_MESSAGE_SECONDS: f64 = 5.0;
 const TOGGLE_KEY: char = '\\';
 
@@ -86,7 +84,6 @@ impl Default for OverlayState {
 }
 
 static CLIENT: OnceLock<Arc<Client>> = OnceLock::new();
-static LOG_PATH: OnceLock<CString> = OnceLock::new();
 static STATE: Mutex<OverlayState> = Mutex::new(OverlayState::new());
 fn state() -> std::sync::MutexGuard<'static, OverlayState> {
     STATE
@@ -98,26 +95,22 @@ pub fn is_connected() -> bool {
     CLIENT.get().is_some_and(|client| client.is_connected())
 }
 
-pub fn set_log_path(log_path: Option<&str>) {
-    let Some(log_path) = log_path else {
-        return;
-    };
-
-    let path = std::path::Path::new(log_path).with_file_name(OVERLAY_LOG_FILE);
-    if let Ok(path) = CString::new(path.to_string_lossy().into_owned()) {
-        let _ = LOG_PATH.set(path);
-    }
-}
-
 pub fn start(client: Arc<Client>) -> bool {
     let _ = CLIENT.set(Arc::clone(&client));
-    let log_path = LOG_PATH
-        .get()
+    let native_dir = crate::settings::native_dir().ok();
+    if let Ok(logs_dir) = crate::settings::logs_dir() {
+        let _ = std::fs::create_dir_all(logs_dir);
+    }
+    let native_dir = native_dir.and_then(|path| {
+        std::ffi::CString::new(path.to_string_lossy().into_owned()).ok()
+    });
+    let native_dir = native_dir
+        .as_ref()
         .map_or(std::ptr::null(), |path| path.as_ptr());
     let font_data = theme::FONT_DATA;
     unsafe {
         bridge_ffi::everyone_overlay_native_start(
-            log_path,
+            native_dir,
             font_data.as_ptr(),
             font_data.len() as c_int,
         ) == 0

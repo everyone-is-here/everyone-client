@@ -54,7 +54,7 @@ namespace
                         path.resize(slash + 1);
                     else
                         path.clear();
-                    path += "everyone-overlay.log";
+                    path += "everyone-native.log";
                 }
             }
 #endif
@@ -86,14 +86,27 @@ void DebugLog(const char* format, ...)
     if (resolved == nullptr)
         return;
 
+    va_list args;
+    va_start(args, format);
+    va_list copied;
+    va_copy(copied, args);
+    const int length = std::vsnprintf(nullptr, 0, format, copied);
+    va_end(copied);
+    if (length < 0)
+    {
+        va_end(args);
+        return;
+    }
+
+    std::string line(static_cast<size_t>(length) + 1, '\0');
+    std::vsnprintf(line.data(), line.size(), format, args);
+    va_end(args);
+    line.back() = '\n';
+
     std::FILE* file = std::fopen(resolved, "a");
     if (file == nullptr)
         return;
 
-    va_list args;
-    va_start(args, format);
-    std::vfprintf(file, format, args);
-    va_end(args);
-    std::fputc('\n', file);
+    std::fwrite(line.data(), 1, line.size(), file);
     std::fclose(file);
 }

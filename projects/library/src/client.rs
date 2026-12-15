@@ -312,15 +312,6 @@ impl Client {
 
     pub fn write_my_config_json(&self, text: &str) -> Result<Settings> {
         let settings = crate::settings::write_my_config_json(text)?;
-        let shared_text = serde_json::to_string_pretty(&settings)?;
-        if let Err(error) = crate::rai_pal::write_shared_file(
-            &self.config,
-            crate::global_settings::MOD_ID,
-            "my-config.json",
-            &shared_text,
-        ) {
-            log::warn!("Failed to write my-config.json through Rai Pal: {error:#}");
-        }
         if crate::settings::selected_config_id().as_deref() == Some(crate::settings::MY_CONFIG_ID) {
             self.apply_settings(settings.clone());
         }

@@ -27,6 +27,8 @@
 
 #include <glad/gl.h>
 
+#include "../../bridge/overlay_paths.h"
+
 namespace InGameOverlay {
 
 #define TRY_HOOK_FUNCTION_OR_FAIL(NAME) do { if (!HookFunc(std::make_pair<void**, void*>(&(void*&)_##NAME, (void*)&OpenGLHook_t::_My##NAME))) { \
@@ -141,6 +143,7 @@ void OpenGLHook_t::_PrepareForOverlay()
 
         if(ImGui::GetCurrentContext() == nullptr)
             ImGui::CreateContext(reinterpret_cast<ImFontAtlas*>(_ImGuiFontAtlas));
+            ImGui::GetIO().IniFilename = EveryoneOverlayIniPath();
 
         _OpenGLDriver.ImGuiInit();
 

@@ -4,7 +4,7 @@
 #include "everyone_library.h"
 
 typedef int32_t (*everyone_library_abi_version_fn)(void);
-typedef int32_t (*everyone_library_init_fn)(const char *rai_pal_host, const char *log_path);
+typedef int32_t (*everyone_library_init_fn)(const char *rai_pal_host);
 typedef void (*everyone_library_submit_scene_dump_fn)(const char *scene_name, const char *text);
 typedef void (*everyone_library_shutdown_fn)(void);
 typedef void (*everyone_library_set_camera_mode_fn)(int32_t first_person);

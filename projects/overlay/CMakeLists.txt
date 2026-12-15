@@ -282,6 +282,7 @@ set_target_properties(ingame_overlay PROPERTIES EXPORT_NAME InGameOverlay)
 add_library(everyone_overlay_embedded STATIC
     bridge/everyone_overlay.cpp
     bridge/debug_log.cpp
+    bridge/overlay_paths.cpp
 )
 
 target_link_libraries(everyone_overlay_embedded

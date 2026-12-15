@@ -661,6 +661,10 @@ pub fn native_dir() -> Result<PathBuf> {
         .ok_or_else(|| anyhow!("failed to locate the native config directory"))
 }
 
+pub fn logs_dir() -> Result<PathBuf> {
+    Ok(native_dir()?.join("logs"))
+}
+
 #[cfg(target_os = "windows")]
 fn module_path() -> Result<PathBuf> {
     use std::ffi::OsString;

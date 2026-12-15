@@ -26,6 +26,8 @@
 #include <imgui_internal.h>
 #include <backends/imgui_impl_dx11.h>
 
+#include "../../bridge/overlay_paths.h"
+
 #ifdef EVERYONE_OVERLAY_DEBUG_LOG
 #include "../../bridge/debug_log.h"
 #endif
@@ -371,6 +373,7 @@ void DX11Hook_t::_PrepareForOverlay(IDXGISwapChain* pSwapChain, UINT flags)
 
         if (ImGui::GetCurrentContext() == nullptr)
             ImGui::CreateContext(reinterpret_cast<ImFontAtlas*>(_ImGuiFontAtlas));
+            ImGui::GetIO().IniFilename = EveryoneOverlayIniPath();
 
         ImGui_ImplDX11_Init(_Device, _DeviceContext);
 #ifdef EVERYONE_OVERLAY_DEBUG_LOG

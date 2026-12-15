@@ -7,7 +7,7 @@ using System;
 namespace EveryoneClient.Native
 {
     internal delegate int AbiVersionDelegate();
-    internal delegate int InitDelegate(IntPtr rai_pal_host, IntPtr log_path);
+    internal delegate int InitDelegate(IntPtr rai_pal_host);
     internal delegate void SubmitSceneDumpDelegate(IntPtr scene_name, IntPtr text);
     internal delegate void ShutdownDelegate();
     internal delegate void SetCameraModeDelegate(int first_person);

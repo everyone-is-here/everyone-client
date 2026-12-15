@@ -24,6 +24,8 @@
 #include <imgui_internal.h>
 #include <backends/imgui_impl_dx12.h>
 
+#include "../../bridge/overlay_paths.h"
+
 #include <cstring>
 
 namespace InGameOverlay {
@@ -583,6 +585,7 @@ void DX12Hook_t::_PrepareForOverlay(IDXGISwapChain* pSwapChain, ID3D12CommandQue
 
         if (ImGui::GetCurrentContext() == nullptr)
             ImGui::CreateContext(reinterpret_cast<ImFontAtlas*>(_ImGuiFontAtlas));
+            ImGui::GetIO().IniFilename = EveryoneOverlayIniPath();
 
         ImGui_ImplDX12_InitInfo initInfo{};
         initInfo.CommandQueue = pCommandQueue;

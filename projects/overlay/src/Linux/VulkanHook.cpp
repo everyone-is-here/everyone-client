@@ -28,6 +28,7 @@
 #include <backends/imgui_impl_vulkan.h>
 
 #include "../VulkanHelpers.h"
+#include "../../bridge/overlay_paths.h"
 
 #include <unistd.h>
 
@@ -830,6 +831,7 @@ void VulkanHook_t::_PrepareForOverlay(VkQueue queue, const VkPresentInfoKHR* pPr
 
         if (ImGui::GetCurrentContext() == nullptr)
             ImGui::CreateContext(reinterpret_cast<ImFontAtlas*>(_ImGuiFontAtlas));
+            ImGui::GetIO().IniFilename = EveryoneOverlayIniPath();
 
         if (!X11Hook_t::Inst()->SetInitialWindowSize((Window)_Window))
             return;

@@ -26,6 +26,8 @@
 #include <imgui_internal.h>
 #include <backends/imgui_impl_dx10.h>
 
+#include "../../bridge/overlay_paths.h"
+
 namespace InGameOverlay {
 
 // Hook members store plain function addresses read from the device/swapchain
@@ -273,6 +275,7 @@ void DX10Hook_t::_PrepareForOverlay(IDXGISwapChain* pSwapChain, UINT flags)
 
         if (ImGui::GetCurrentContext() == nullptr)
             ImGui::CreateContext(reinterpret_cast<ImFontAtlas*>(_ImGuiFontAtlas));
+            ImGui::GetIO().IniFilename = EveryoneOverlayIniPath();
 
         ImGui_ImplDX10_Init(_Device);
 

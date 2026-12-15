@@ -24,6 +24,8 @@
 #include <imgui_internal.h>
 #include <backends/imgui_impl_metal.h>
 
+#include "../../bridge/overlay_paths.h"
+
 namespace InGameOverlay {
 
 MetalHook_t* MetalHook_t::_Instance = nullptr;
@@ -132,6 +134,7 @@ void MetalHook_t::_PrepareForOverlay(id<MTLDrawable> drawable, id<MTLTexture> te
     {
         if(ImGui::GetCurrentContext() == nullptr)
             ImGui::CreateContext(reinterpret_cast<ImFontAtlas*>(_ImGuiFontAtlas));
+            ImGui::GetIO().IniFilename = EveryoneOverlayIniPath();
         
         _MetalDevice = [commandBuffer device];
 

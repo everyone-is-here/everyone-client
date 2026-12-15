@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-#define ABI_VERSION 4
+#define ABI_VERSION 5
 
 #define KIND_PLAYER_JOIN 0
 
@@ -226,7 +226,7 @@ typedef struct ShapeBox {
 
 int32_t everyone_library_abi_version(void);
 
-int32_t everyone_library_init(const char *rai_pal_host, const char *log_path);
+int32_t everyone_library_init(const char *rai_pal_host);
 
 void everyone_library_submit_scene_dump(const char *scene_name, const char *text);
 

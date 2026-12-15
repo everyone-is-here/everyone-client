@@ -120,13 +120,12 @@ static int l_ping(lua_State *L) {
 
 static int l_start(lua_State *L) {
   const char *host = luaL_optstring(L, 1, "127.0.0.1");
-  const char *log_path = luaL_optstring(L, 2, NULL);
 
   if (g_init == NULL) {
     g_init = (everyone_library_init_fn)(void *)resolve(L, "everyone_library_init");
   }
 
-  const int32_t result = g_init(host, log_path);
+  const int32_t result = g_init(host);
   if (result != 0) {
     return luaL_error(L, "everyone_library_init returned %d", (int)result);
   }

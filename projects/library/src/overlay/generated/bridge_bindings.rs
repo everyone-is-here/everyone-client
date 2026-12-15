@@ -2,7 +2,7 @@
 
 unsafe extern "C" {
     pub fn everyone_overlay_native_start(
-        log_path: *const ::std::os::raw::c_char,
+        native_dir: *const ::std::os::raw::c_char,
         font_data: *const ::std::os::raw::c_uchar,
         font_size: ::std::os::raw::c_int,
     ) -> ::std::os::raw::c_int;

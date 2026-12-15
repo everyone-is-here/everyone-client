@@ -53,14 +53,14 @@ struct EveryoneClient {
 #[godot_api]
 impl EveryoneClient {
     #[func]
-    fn start(&mut self, rai_pal_host: GString, log_path: GString) {
+    fn start(&mut self, rai_pal_host: GString) {
         if self.client.is_some() {
             return;
         }
-        self.client = Some(everyone_library::start_client(
-            Some(rai_pal_host.to_string().as_str()),
-            Some(log_path.to_string().as_str()),
-        ));
+        let rai_pal_host = rai_pal_host.to_string();
+        self.client = Some(everyone_library::start_client(Some(
+            rai_pal_host.as_str(),
+        )));
     }
 
     #[func]
