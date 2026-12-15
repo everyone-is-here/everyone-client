@@ -439,11 +439,9 @@ dependencies = [
  "log",
  "nnnoiseless",
  "opus",
- "regex",
  "serde",
  "serde_json",
  "serde_urlencoded",
- "unicode-normalization",
  "ureq",
 ]
 
@@ -469,6 +467,8 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "num_enum",
+ "regex",
+ "unicode-normalization",
 ]
 
 [[package]]

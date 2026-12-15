@@ -6,3 +6,5 @@ edition = "2024"
 [dependencies]
 anyhow = "=1.0.100"
 num_enum = "=0.7.5"
+regex = "1"
+unicode-normalization = "0.1"

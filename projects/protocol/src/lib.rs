@@ -1,4 +1,5 @@
 pub mod codec;
+pub mod game_name;
 pub mod message_types;
 pub mod payloads;
 pub mod voice;
