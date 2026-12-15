@@ -212,6 +212,7 @@ fn dispatch(client: &Arc<Client>, frame: &[u8]) -> Result<()> {
                 client.set_local_info(payload.collected);
                 client.set_self_name(payload.player_name);
                 if !payload.features.allows(PlayerFeature::Voice) {
+                    #[cfg(feature = "audio")]
                     client.set_voice_enabled(false);
                 }
             } else {
