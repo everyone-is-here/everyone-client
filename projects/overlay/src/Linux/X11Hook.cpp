@@ -544,6 +544,15 @@ bool X11Hook_t::PrepareForOverlay(Window wnd)
     if (!_OverlayInputsHidden)
     {
         ImGui_ImplX11_NewFrame();
+
+        const ImVec2 displaySize = ImGui::GetIO().DisplaySize;
+        std::lock_guard<std::mutex> lock(_VirtualCursorMutex);
+        _WindowWidth = static_cast<int>(displaySize.x);
+        _WindowHeight = static_cast<int>(displaySize.y);
+        if (_WindowWidth > 0)
+            _VirtualCursorX = std::clamp(_VirtualCursorX, 0.0, static_cast<double>(_WindowWidth));
+        if (_WindowHeight > 0)
+            _VirtualCursorY = std::clamp(_VirtualCursorY, 0.0, static_cast<double>(_WindowHeight));
     }
 
     return true;
