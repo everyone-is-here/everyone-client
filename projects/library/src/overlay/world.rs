@@ -470,7 +470,7 @@ pub fn draw(client: &Client, frame: &Frame, startup_keys: Option<&[String]>) {
 
     let (camera_forward, camera_right, camera_up) = spatial::camera_basis(*camera);
     let camera_position = camera.position;
-    let (camera_scale_x, camera_scale_y, camera_fov) = (
+    let (mut camera_scale_x, mut camera_scale_y, camera_fov) = (
         projection_values[0],
         projection_values[1],
         projection_values[2],
@@ -497,6 +497,8 @@ pub fn draw(client: &Client, frame: &Frame, startup_keys: Option<&[String]>) {
                     offset_y + viewport_origin[1] * scale,
                 ];
                 viewport_size = [viewport_size[0] * scale, viewport_size[1] * scale];
+                camera_scale_x *= scale;
+                camera_scale_y *= scale;
             }
         }
     }
