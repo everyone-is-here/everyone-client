@@ -698,7 +698,8 @@ fn draw_chat_tab(
         let input_active = imgui::is_item_active();
         imgui::same_line();
         shortcut_prompt_text("Enter");
-        let submitted = input_submitted || imgui::button("Send");
+        let send_clicked = imgui::button("Send");
+        let submitted = input_submitted || send_clicked;
 
         if !chat_available {
             imgui::text_disabled("Chat is unavailable");
