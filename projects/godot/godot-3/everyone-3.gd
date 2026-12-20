@@ -157,10 +157,14 @@ func _update_local_state() -> void:
 	var camera := _get_camera_node()
 	if camera != null:
 		var scale := _camera_scale(camera)
+		var viewport := _camera_viewport(camera)
 		_client.set_camera_pose(
 			_origin_manager.to_local_position(_camera_position(camera)),
 			_origin_manager.to_local_rotation(_camera_rotation(camera)),
-			scale.x, scale.y, _camera_horizontal_fov(camera))
+			scale.x, scale.y, _camera_horizontal_fov(camera),
+			viewport.position.x, viewport.position.y,
+			viewport.size.x, viewport.size.y,
+			viewport.size.x, viewport.size.y)
 
 	var scene_hash := 0
 	if get_tree().current_scene and get_tree().current_scene.filename != "":
@@ -590,6 +594,12 @@ func _camera_scale(camera: Node) -> Vector2:
 	if scale.x <= 0.0 or scale.y <= 0.0:
 		return Vector2.ZERO
 	return scale
+
+func _camera_viewport(camera: Node) -> Rect2:
+	var viewport := camera.get_viewport()
+	if viewport == null:
+		return Rect2(0.0, 0.0, 0.0, 0.0)
+	return viewport.get_visible_rect()
 
 func _camera_horizontal_fov(camera: Node) -> float:
 	if not camera is Camera:

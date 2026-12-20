@@ -13,8 +13,7 @@ namespace EveryoneClient.Native
     internal delegate void SetCameraModeDelegate(int first_person);
     internal delegate void SetEngineSpaceDelegate(float units_per_meter, float right_x, float right_y, float right_z, float forward_x, float forward_y, float forward_z, float up_x, float up_y, float up_z);
     internal delegate void SetPlayerPoseDelegate(float position_x, float position_y, float position_z, float rotation_x, float rotation_y, float rotation_z, float rotation_w);
-    internal delegate void SetCameraDelegate(float position_x, float position_y, float position_z, float rotation_x, float rotation_y, float rotation_z, float rotation_w, float scale_x, float scale_y, float fov);
-    internal delegate void SetCameraViewportDelegate(float x, float y, float width, float height, float screen_width, float screen_height);
+    internal delegate void SetCameraDelegate(float position_x, float position_y, float position_z, float rotation_x, float rotation_y, float rotation_z, float rotation_w, float projection_scale_x, float projection_scale_y, float fov, float viewport_x, float viewport_y, float viewport_width, float viewport_height, float screen_width, float screen_height);
     internal delegate void SetLocalSceneDelegate(int scene, int origin, int scale_sign_x, int scale_sign_y, int scale_sign_z);
     internal delegate void SetOverlayRenderingDelegate(int enabled);
     internal delegate float UnitsPerMeterDelegate();

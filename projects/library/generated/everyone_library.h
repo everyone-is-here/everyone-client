@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-#define ABI_VERSION 5
+#define ABI_VERSION 6
 
 #define KIND_PLAYER_JOIN 0
 
@@ -260,16 +260,15 @@ void everyone_library_set_camera(float position_x,
                                  float rotation_y,
                                  float rotation_z,
                                  float rotation_w,
-                                 float scale_x,
-                                 float scale_y,
-                                 float fov);
-
-void everyone_library_set_camera_viewport(float x,
-                                          float y,
-                                          float width,
-                                          float height,
-                                          float screen_width,
-                                          float screen_height);
+                                 float projection_scale_x,
+                                 float projection_scale_y,
+                                 float fov,
+                                 float viewport_x,
+                                 float viewport_y,
+                                 float viewport_width,
+                                 float viewport_height,
+                                 float screen_width,
+                                 float screen_height);
 
 void everyone_library_set_local_scene(int32_t scene,
                                       int32_t origin,

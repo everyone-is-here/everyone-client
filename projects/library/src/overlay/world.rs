@@ -43,6 +43,46 @@ const FACES: [[usize; 4]; 6] = [
 
 const LIGHT: [f32; 3] = [-0.4, 0.6, -0.7];
 
+struct ViewportTransform {
+    scale: f32,
+    offset: [f32; 2],
+}
+
+impl ViewportTransform {
+    fn fit(display_size: [f32; 2], screen_size: [f32; 2]) -> Self {
+        if display_size[0] <= 0.0
+            || display_size[1] <= 0.0
+            || screen_size[0] <= 0.0
+            || screen_size[1] <= 0.0
+        {
+            return Self {
+                scale: 1.0,
+                offset: [0.0, 0.0],
+            };
+        }
+
+        let scale = (display_size[0] / screen_size[0]).min(display_size[1] / screen_size[1]);
+        Self {
+            scale,
+            offset: [
+                (display_size[0] - screen_size[0] * scale) * 0.5,
+                (display_size[1] - screen_size[1] * scale) * 0.5,
+            ],
+        }
+    }
+
+    fn point(&self, point: [f32; 2]) -> [f32; 2] {
+        [
+            self.offset[0] + point[0] * self.scale,
+            self.offset[1] + point[1] * self.scale,
+        ]
+    }
+
+    fn size(&self, size: [f32; 2]) -> [f32; 2] {
+        [size[0] * self.scale, size[1] * self.scale]
+    }
+}
+
 struct Projection {
     origin: [f32; 2],
     size: [f32; 2],
@@ -479,28 +519,17 @@ pub fn draw(client: &Client, frame: &Frame, startup_keys: Option<&[String]>) {
     let mut viewport_origin = [0.0, 0.0];
     let mut viewport_size = [display_size.x, display_size.y];
     if let Some(viewport) = frame.viewport
-        && viewport[2] > 0.0
-        && viewport[3] > 0.0
+        && viewport.size[0] > 0.0
+        && viewport.size[1] > 0.0
     {
-        {
-            viewport_origin = [viewport[0], viewport[1]];
-            viewport_size = [viewport[2], viewport[3]];
-            if viewport[4] > 0.0
-                && viewport[5] > 0.0
-                && (viewport[4] != display_size.x || viewport[5] != display_size.y)
-            {
-                let scale = (display_size.x / viewport[4]).min(display_size.y / viewport[5]);
-                let offset_x = (display_size.x - viewport[4] * scale) * 0.5;
-                let offset_y = (display_size.y - viewport[5] * scale) * 0.5;
-                viewport_origin = [
-                    offset_x + viewport_origin[0] * scale,
-                    offset_y + viewport_origin[1] * scale,
-                ];
-                viewport_size = [viewport_size[0] * scale, viewport_size[1] * scale];
-                camera_scale_x *= scale;
-                camera_scale_y *= scale;
-            }
-        }
+        let transform = ViewportTransform::fit(
+            [display_size.x, display_size.y],
+            viewport.screen_size,
+        );
+        viewport_origin = transform.point(viewport.origin);
+        viewport_size = transform.size(viewport.size);
+        camera_scale_x *= transform.scale;
+        camera_scale_y *= transform.scale;
     }
 
     let tan_half_x = (camera_fov * 0.5).tan();

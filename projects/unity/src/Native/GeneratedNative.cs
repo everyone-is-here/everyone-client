@@ -14,7 +14,7 @@ namespace CsBindgen
     {
         const string __DllName = "everyone_library";
 
-        internal const int ABI_VERSION = 5;
+        internal const int ABI_VERSION = 6;
         internal const int KIND_PLAYER_JOIN = 0;
         internal const int KIND_PLAYER_UPDATE = 1;
         internal const int KIND_NOTE = 2;
@@ -57,10 +57,7 @@ namespace CsBindgen
         internal static extern void everyone_library_set_player_pose(float position_x, float position_y, float position_z, float rotation_x, float rotation_y, float rotation_z, float rotation_w);
 
         [DllImport(__DllName, EntryPoint = "everyone_library_set_camera", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-        internal static extern void everyone_library_set_camera(float position_x, float position_y, float position_z, float rotation_x, float rotation_y, float rotation_z, float rotation_w, float scale_x, float scale_y, float fov);
-
-        [DllImport(__DllName, EntryPoint = "everyone_library_set_camera_viewport", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
-        internal static extern void everyone_library_set_camera_viewport(float x, float y, float width, float height, float screen_width, float screen_height);
+        internal static extern void everyone_library_set_camera(float position_x, float position_y, float position_z, float rotation_x, float rotation_y, float rotation_z, float rotation_w, float projection_scale_x, float projection_scale_y, float fov, float viewport_x, float viewport_y, float viewport_width, float viewport_height, float screen_width, float screen_height);
 
         [DllImport(__DllName, EntryPoint = "everyone_library_set_local_scene", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
         internal static extern void everyone_library_set_local_scene(int scene, int origin, int scale_sign_x, int scale_sign_y, int scale_sign_z);

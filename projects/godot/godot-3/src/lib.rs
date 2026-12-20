@@ -949,7 +949,7 @@ unsafe extern "C" fn method_invoke(
                 if let Some(client) = &instance.client {
                     let position = read_vector3(arg(0));
                     let rotation = read_quat(arg(1));
-                    client.local.set_camera_pose(
+                    client.local.set_camera(
                         everyone_library::ProtocolVector3 {
                             x: position.x,
                             y: position.y,
@@ -964,6 +964,11 @@ unsafe extern "C" fn method_invoke(
                         read_real(arg(2)) as f32,
                         read_real(arg(3)) as f32,
                         read_real(arg(4)) as f32,
+                        everyone_library::CameraViewport {
+                            origin: [read_real(arg(5)) as f32, read_real(arg(6)) as f32],
+                            size: [read_real(arg(7)) as f32, read_real(arg(8)) as f32],
+                            screen_size: [read_real(arg(9)) as f32, read_real(arg(10)) as f32],
+                        },
                     );
                 }
             }

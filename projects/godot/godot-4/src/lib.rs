@@ -121,11 +121,17 @@ impl EveryoneClient {
         scale_x: f64,
         scale_y: f64,
         fov: f64,
+        viewport_x: f64,
+        viewport_y: f64,
+        viewport_width: f64,
+        viewport_height: f64,
+        screen_width: f64,
+        screen_height: f64,
     ) {
         let Some(client) = &self.client else {
             return;
         };
-        client.local.set_camera_pose(
+        client.local.set_camera(
             ProtocolVector3 {
                 x: position.x,
                 y: position.y,
@@ -140,6 +146,11 @@ impl EveryoneClient {
             scale_x as f32,
             scale_y as f32,
             fov as f32,
+            everyone_library::CameraViewport {
+                origin: [viewport_x as f32, viewport_y as f32],
+                size: [viewport_width as f32, viewport_height as f32],
+                screen_size: [screen_width as f32, screen_height as f32],
+            },
         );
     }
 

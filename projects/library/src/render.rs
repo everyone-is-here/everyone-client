@@ -1,6 +1,7 @@
 use std::time::{Duration, Instant};
 
 use crate::client::{Client, OriginTransform, PetRender, SystemMessageKind};
+use crate::local::CameraViewport;
 use crate::spatial::{Transform, quaternion_multiply, rotate_vector};
 use everyone_protocol::message_types::PlayerColors;
 
@@ -48,7 +49,7 @@ pub struct FrameChat {
 
 pub struct Frame {
     pub camera: Option<(Transform, [f32; 3])>,
-    pub viewport: Option<[f32; 6]>,
+    pub viewport: Option<CameraViewport>,
     pub players: Vec<FramePlayer>,
     pub local_pets: Vec<PetRender>,
     pub notes: Vec<FrameNote>,

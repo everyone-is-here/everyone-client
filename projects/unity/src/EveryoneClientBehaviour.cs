@@ -318,31 +318,23 @@ namespace EveryoneClient
       var originManager = OriginManager.Instance;
       if (MainCamera == null || originManager.IsNullOrDestroyed())
       {
-        EveryoneNative.SetCameraViewport(0f, 0f, 0f, 0f, 0f, 0f);
         return;
       }
 
       var cameraTransform = MainCamera.transform;
       var targetTexture = MainCamera.targetTexture;
+      var screenWidth = (float)Screen.width;
+      var screenHeight = (float)Screen.height;
       GetCameraProjection(MainCamera, out var scaleX, out var scaleY, out var fov);
 
-      if (TryGetCameraViewport(MainCamera, targetTexture, out var viewport))
+      var viewport = TryGetCameraViewport(MainCamera, targetTexture, out var cameraViewport)
+        ? cameraViewport
+        : new Rect(0f, 0f, screenWidth, screenHeight);
+
+      if (targetTexture != null && targetTexture.width > 0 && targetTexture.height > 0)
       {
-        if (targetTexture != null && targetTexture.width > 0 && targetTexture.height > 0)
-        {
-          scaleX *= viewport.width / targetTexture.width;
-          scaleY *= viewport.height / targetTexture.height;
-        }
-        EveryoneNative.SetCameraViewport(viewport.x, viewport.y, viewport.width, viewport.height, Screen.width, Screen.height);
-      }
-      else
-      {
-        if (targetTexture != null && targetTexture.width > 0 && targetTexture.height > 0)
-        {
-          scaleX *= (float)Screen.width / targetTexture.width;
-          scaleY *= (float)Screen.height / targetTexture.height;
-        }
-        EveryoneNative.SetCameraViewport(0f, 0f, 0f, 0f, 0f, 0f);
+        scaleX *= viewport.width / targetTexture.width;
+        scaleY *= viewport.height / targetTexture.height;
       }
 
       EveryoneNative.SetCameraPose(
@@ -350,7 +342,13 @@ namespace EveryoneClient
         originManager.GetLocalRotation(cameraTransform.rotation),
         scaleX,
         scaleY,
-        fov);
+        fov,
+        viewport.x,
+        viewport.y,
+        viewport.width,
+        viewport.height,
+        screenWidth,
+        screenHeight);
     }
 
     private const float CameraSampleDistance = 1f;

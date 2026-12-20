@@ -89,7 +89,6 @@ namespace EveryoneClient.Native
         private static SetEngineSpaceDelegate _setEngineSpace;
         private static SetPlayerPoseDelegate _setPlayerPose;
         private static SetCameraDelegate _setCamera;
-        private static SetCameraViewportDelegate _setCameraViewport;
         private static SetLocalSceneDelegate _setLocalScene;
         private static ShapeBoxCountDelegate _shapeBoxCount;
         private static ShapeBoxDelegate _shapeBox;
@@ -129,7 +128,6 @@ namespace EveryoneClient.Native
             _setEngineSpace = GetExport<SetEngineSpaceDelegate>(nameof(NativeMethods.everyone_library_set_engine_space));
             _setPlayerPose = GetExport<SetPlayerPoseDelegate>(nameof(NativeMethods.everyone_library_set_player_pose));
             _setCamera = GetExport<SetCameraDelegate>(nameof(NativeMethods.everyone_library_set_camera));
-            _setCameraViewport = GetExport<SetCameraViewportDelegate>(nameof(NativeMethods.everyone_library_set_camera_viewport));
             _setLocalScene = GetExport<SetLocalSceneDelegate>(nameof(NativeMethods.everyone_library_set_local_scene));
             _shapeBoxCount = GetExport<ShapeBoxCountDelegate>(nameof(NativeMethods.everyone_library_shape_box_count));
             _shapeBox = GetExport<ShapeBoxDelegate>(nameof(NativeMethods.everyone_library_shape_box));
@@ -215,7 +213,13 @@ namespace EveryoneClient.Native
             UnityEngine.Quaternion rotation,
             float scaleX,
             float scaleY,
-            float fov)
+            float fov,
+            float viewportX,
+            float viewportY,
+            float viewportWidth,
+            float viewportHeight,
+            float screenWidth,
+            float screenHeight)
         {
             if (_setCamera == null)
             {
@@ -225,17 +229,9 @@ namespace EveryoneClient.Native
             _setCamera(
                 position.x, position.y, position.z,
                 rotation.x, rotation.y, rotation.z, rotation.w,
-                scaleX, scaleY, fov);
-        }
-
-        public static void SetCameraViewport(float x, float y, float width, float height, float screenWidth, float screenHeight)
-        {
-            if (_setCameraViewport == null)
-            {
-                return;
-            }
-
-            _setCameraViewport(x, y, width, height, screenWidth, screenHeight);
+                scaleX, scaleY, fov,
+                viewportX, viewportY, viewportWidth, viewportHeight,
+                screenWidth, screenHeight);
         }
 
         public static void SetLocalScene(int scene, int origin, bool signX, bool signY, bool signZ)

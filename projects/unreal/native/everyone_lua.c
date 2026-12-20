@@ -191,7 +191,10 @@ static int l_set_camera(lua_State *L) {
       (float)luaL_checknumber(L, 3), (float)luaL_checknumber(L, 4),
       (float)luaL_checknumber(L, 5), (float)luaL_checknumber(L, 6),
       (float)luaL_checknumber(L, 7), (float)luaL_checknumber(L, 8),
-      (float)luaL_checknumber(L, 9), (float)luaL_checknumber(L, 10));
+      (float)luaL_checknumber(L, 9), (float)luaL_checknumber(L, 10),
+      (float)luaL_checknumber(L, 11), (float)luaL_checknumber(L, 12),
+      (float)luaL_checknumber(L, 13), (float)luaL_checknumber(L, 14),
+      (float)luaL_checknumber(L, 15), (float)luaL_checknumber(L, 16));
   return 0;
 }
 

@@ -9,6 +9,13 @@ use crate::spatial::Transform;
 pub const LISTENER_PLAYER: i32 = 0;
 pub const LISTENER_CAMERA: i32 = 1;
 
+#[derive(Clone, Copy)]
+pub struct CameraViewport {
+    pub origin: [f32; 2],
+    pub size: [f32; 2],
+    pub screen_size: [f32; 2],
+}
+
 pub fn origin_id(path: &str) -> i32 {
     let mut hash: u32 = 2_166_136_261;
     for byte in path.as_bytes() {
@@ -58,17 +65,6 @@ fn load3(slots: &[AtomicU32; 3]) -> [f32; 3] {
         f32::from_bits(slots[0].load(Ordering::Relaxed)),
         f32::from_bits(slots[1].load(Ordering::Relaxed)),
         f32::from_bits(slots[2].load(Ordering::Relaxed)),
-    ]
-}
-
-fn load6(slots: &[AtomicU32; 6]) -> [f32; 6] {
-    [
-        f32::from_bits(slots[0].load(Ordering::Relaxed)),
-        f32::from_bits(slots[1].load(Ordering::Relaxed)),
-        f32::from_bits(slots[2].load(Ordering::Relaxed)),
-        f32::from_bits(slots[3].load(Ordering::Relaxed)),
-        f32::from_bits(slots[4].load(Ordering::Relaxed)),
-        f32::from_bits(slots[5].load(Ordering::Relaxed)),
     ]
 }
 
@@ -168,13 +164,14 @@ impl LocalState {
         self.has_player.store(true, Ordering::Release);
     }
 
-    pub fn set_camera_pose(
+    pub fn set_camera(
         &self,
         position: Vector3,
         rotation: Quaternion,
         scale_x: f32,
         scale_y: f32,
         fov: f32,
+        viewport: CameraViewport,
     ) {
         let units = self.units_per_meter();
         let inv = 1.0 / units;
@@ -196,35 +193,38 @@ impl LocalState {
         self.camera_scale_y
             .store((scale_y * scale_units).to_bits(), Ordering::Relaxed);
         self.camera_fov.store(fov.to_bits(), Ordering::Relaxed);
-        self.has_camera.store(true, Ordering::Release);
-    }
 
-    pub fn set_camera_viewport(
-        &self,
-        x: f32,
-        y: f32,
-        width: f32,
-        height: f32,
-        screen_width: f32,
-        screen_height: f32,
-    ) {
-        for (slot, value) in self
-            .camera_viewport
-            .iter()
-            .zip([x, y, width, height, screen_width, screen_height])
-        {
+        for (slot, value) in self.camera_viewport.iter().zip([
+            viewport.origin[0],
+            viewport.origin[1],
+            viewport.size[0],
+            viewport.size[1],
+            viewport.screen_size[0],
+            viewport.screen_size[1],
+        ]) {
             slot.store(value.to_bits(), Ordering::Relaxed);
         }
         self.has_camera_viewport.store(
-            width > 0.0 && height > 0.0 && screen_width > 0.0 && screen_height > 0.0,
-            Ordering::Release,
+            viewport.size[0] > 0.0
+                && viewport.size[1] > 0.0
+                && viewport.screen_size[0] > 0.0
+                && viewport.screen_size[1] > 0.0,
+            Ordering::Relaxed,
         );
+        self.has_camera.store(true, Ordering::Release);
     }
 
-    pub fn camera_viewport(&self) -> Option<[f32; 6]> {
-        self.has_camera_viewport
-            .load(Ordering::Acquire)
-            .then(|| load6(&self.camera_viewport))
+    pub fn camera_viewport(&self) -> Option<CameraViewport> {
+        self.has_camera_viewport.load(Ordering::Acquire).then(|| {
+            let value = |index: usize| {
+                f32::from_bits(self.camera_viewport[index].load(Ordering::Relaxed))
+            };
+            CameraViewport {
+                origin: [value(0), value(1)],
+                size: [value(2), value(3)],
+                screen_size: [value(4), value(5)],
+            }
+        })
     }
 
     pub fn set_overlay_rendering(&self, enabled: bool) {
@@ -404,7 +404,7 @@ mod tests {
             },
             identity_rotation(),
         );
-        state.set_camera_pose(
+        state.set_camera(
             Vector3 {
                 x: 4.0,
                 y: 5.0,
@@ -414,6 +414,11 @@ mod tests {
             10.0,
             20.0,
             1.5,
+            CameraViewport {
+                origin: [0.0, 0.0],
+                size: [1280.0, 720.0],
+                screen_size: [1280.0, 720.0],
+            },
         );
         state.set_scene(
             7,
@@ -472,7 +477,7 @@ mod tests {
     fn converts_orthographic_camera_scale_to_metres() {
         let state = LocalState::new();
         state.set_base_scale(2.0);
-        state.set_camera_pose(
+        state.set_camera(
             Vector3 {
                 x: 0.0,
                 y: 0.0,
@@ -482,6 +487,11 @@ mod tests {
             10.0,
             20.0,
             0.0,
+            CameraViewport {
+                origin: [0.0, 0.0],
+                size: [1280.0, 720.0],
+                screen_size: [1280.0, 720.0],
+            },
         );
 
         let (_, projection) = state.camera().expect("camera");

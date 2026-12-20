@@ -910,6 +910,24 @@ local function camera_projection_scale(pc, camera, quat)
   return scale_x, scale_y
 end
 
+local function viewport_size(pc)
+  local statics = gameplay_statics()
+  local attempts = {
+    function() return pc:GetViewportSize() end,
+    function() return statics:GetViewportSize(pc) end,
+  }
+  for _, call in ipairs(attempts) do
+    local ok, a, b, c = pcall(call)
+    if ok then
+      local x, y = result_vec2(a, b, c)
+      if x and y and x > 0.0 and y > 0.0 then
+        return x, y
+      end
+    end
+  end
+  return 0.0, 0.0
+end
+
 local function update_camera(pc)
   local camera = main_camera_object()
   if not camera then
@@ -928,9 +946,15 @@ local function update_camera(pc)
       log("camera projection scale: %.2f x %.2f", scale_x, scale_y)
     end
   end
+  local viewport_width, viewport_height = viewport_size(pc)
+  if viewport_width <= 0.0 or viewport_height <= 0.0 then
+    viewport_width, viewport_height = 0.0, 0.0
+  end
   everyone.set_camera(local_position.x, local_position.y, local_position.z,
                       local_rotation.x, local_rotation.y, local_rotation.z,
-                      local_rotation.w, scale_x, scale_y, fov)
+                      local_rotation.w, scale_x, scale_y, fov,
+                      0.0, 0.0, viewport_width, viewport_height,
+                      viewport_width, viewport_height)
 end
 
 local function dump_actors()

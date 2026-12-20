@@ -28,7 +28,7 @@ use std::sync::{Arc, OnceLock};
 pub use client::{Client, OriginTransform, PetRender, Status, SystemMessageKind};
 pub use config::Config;
 pub use events::{Event, EventQueue};
-pub use local::{LocalState, origin_id};
+pub use local::{CameraViewport, LocalState, origin_id};
 pub(crate) use sync::lock;
 
 pub fn set_camera_mode(first_person: Option<bool>) {
@@ -53,7 +53,7 @@ pub struct ShapeBox {
 use everyone_protocol::message_types::{Bool3, Quaternion, Vector3};
 
 pub const VERSION: &str = env!("EVERYONE_VERSION");
-pub const ABI_VERSION: i32 = 5;
+pub const ABI_VERSION: i32 = 6;
 
 pub const KIND_PLAYER_JOIN: i32 = 0;
 pub const KIND_PLAYER_UPDATE: i32 = 1;
@@ -282,13 +282,19 @@ pub extern "C" fn everyone_library_set_camera(
     rotation_y: f32,
     rotation_z: f32,
     rotation_w: f32,
-    scale_x: f32,
-    scale_y: f32,
+    projection_scale_x: f32,
+    projection_scale_y: f32,
     fov: f32,
+    viewport_x: f32,
+    viewport_y: f32,
+    viewport_width: f32,
+    viewport_height: f32,
+    screen_width: f32,
+    screen_height: f32,
 ) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if let Some(client) = CLIENT.get() {
-            client.local.set_camera_pose(
+            client.local.set_camera(
                 Vector3 {
                     x: position_x,
                     y: position_y,
@@ -300,28 +306,15 @@ pub extern "C" fn everyone_library_set_camera(
                     z: rotation_z,
                     w: rotation_w,
                 },
-                scale_x,
-                scale_y,
+                projection_scale_x,
+                projection_scale_y,
                 fov,
+                CameraViewport {
+                    origin: [viewport_x, viewport_y],
+                    size: [viewport_width, viewport_height],
+                    screen_size: [screen_width, screen_height],
+                },
             );
-        }
-    }));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn everyone_library_set_camera_viewport(
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
-    screen_width: f32,
-    screen_height: f32,
-) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        if let Some(client) = CLIENT.get() {
-            client
-                .local
-                .set_camera_viewport(x, y, width, height, screen_width, screen_height);
         }
     }));
 }
