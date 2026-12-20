@@ -8,6 +8,7 @@ extern "C" {
 int everyone_overlay_native_start(const char *native_dir,
                                   const unsigned char *font_data, int font_size);
 void everyone_overlay_native_set_input_capture(int open);
+float everyone_overlay_native_dpi_scale(void);
 
 void everyone_overlay_draw(void);
 void everyone_overlay_toggle(void);

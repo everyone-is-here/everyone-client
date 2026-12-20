@@ -11,6 +11,9 @@ unsafe extern "C" {
     pub fn everyone_overlay_native_set_input_capture(open: ::std::os::raw::c_int);
 }
 unsafe extern "C" {
+    pub fn everyone_overlay_native_dpi_scale() -> f32;
+}
+unsafe extern "C" {
     pub fn everyone_overlay_draw();
 }
 unsafe extern "C" {

@@ -182,7 +182,8 @@ pub extern "C" fn everyone_overlay_draw() {
 
     client.advance_render();
     let global = crate::global_settings::get();
-    theme::apply(global.ui_scale, global.background_opacity);
+    let dpi_scale = unsafe { bridge_ffi::everyone_overlay_native_dpi_scale() };
+    theme::apply(global.ui_scale, dpi_scale, global.background_opacity);
     let frame = crate::render::frame(&client);
 
     let mut actions = ui::Actions::default();

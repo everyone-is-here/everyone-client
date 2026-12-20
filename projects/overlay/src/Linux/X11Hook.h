@@ -79,6 +79,8 @@ private:
     double _VirtualCursorY;
     int _WindowWidth;
     int _WindowHeight;
+    float _DpiScale;
+    uint32_t _DpiCheckCountdown;
     decltype(::XEventsQueued)* _XEventsQueued;
     decltype(::XPending)* _XPending;
     // Unity (among others) never calls XEventsQueued/XPending in its event loop;
@@ -105,6 +107,7 @@ public:
 
     void ResetRenderState(OverlayHookState state);
     bool SetInitialWindowSize(Window wnd);
+    float GetDpiScale() const;
     bool PrepareForOverlay(Window wnd);
     std::vector<Window> FindApplicationX11Window(int32_t processId);
 

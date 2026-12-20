@@ -19,6 +19,12 @@
 
 #include "X11Hook.h"
 
+#include "../DpiScale.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <dlfcn.h>
 #include <thread>
 
@@ -35,6 +41,218 @@ extern int ImGui_ImplX11_EventHandler(XEvent& event, XEvent* nextEvent);
 namespace InGameOverlay {
 
 static constexpr const char X11_DLL_NAME[] = "libX11.so";
+
+static uint16_t ReadXSettings16(const unsigned char* data, bool littleEndian)
+{
+    if (littleEndian)
+        return static_cast<uint16_t>(data[0] | (data[1] << 8));
+    return static_cast<uint16_t>((data[0] << 8) | data[1]);
+}
+
+static uint32_t ReadXSettings32(const unsigned char* data, bool littleEndian)
+{
+    if (littleEndian)
+        return static_cast<uint32_t>(data[0])
+            | (static_cast<uint32_t>(data[1]) << 8)
+            | (static_cast<uint32_t>(data[2]) << 16)
+            | (static_cast<uint32_t>(data[3]) << 24);
+    return (static_cast<uint32_t>(data[0]) << 24)
+        | (static_cast<uint32_t>(data[1]) << 16)
+        | (static_cast<uint32_t>(data[2]) << 8)
+        | static_cast<uint32_t>(data[3]);
+}
+
+static float ParseXftDpiResource(const char* resources)
+{
+    if (resources == nullptr)
+        return 0.0f;
+
+    const char* cursor = resources;
+    while (*cursor != '\0')
+    {
+        const char* line = cursor;
+        const char* end = std::strchr(cursor, '\n');
+        if (end == nullptr)
+            end = cursor + std::strlen(cursor);
+
+        while (line < end && (*line == ' ' || *line == '\t'))
+            ++line;
+
+        const char* colon = std::strchr(line, ':');
+        if (colon != nullptr && colon < end)
+        {
+            const char* keyEnd = colon;
+            while (keyEnd > line && (keyEnd[-1] == ' ' || keyEnd[-1] == '\t' || keyEnd[-1] == '\r'))
+                --keyEnd;
+
+            if (keyEnd - line == 7 && std::strncmp(line, "Xft.dpi", 7) == 0)
+            {
+                const char* value = colon + 1;
+                while (value < end && (*value == ' ' || *value == '\t'))
+                    ++value;
+
+                char* valueEnd = nullptr;
+                float dpi = std::strtof(value, &valueEnd);
+                if (valueEnd != value && dpi > 0.0f)
+                    return dpi;
+            }
+        }
+
+        cursor = *end != '\0' ? end + 1 : end;
+    }
+
+    return 0.0f;
+}
+
+static float ReadXSettingsScale(Display* display)
+{
+    const char* scalingFactorName = "Gdk/WindowScalingFactor";
+    const char* xftDpiName = "Xft/DPI";
+    int screen = DefaultScreen(display);
+    char selectionName[32];
+    std::snprintf(selectionName, sizeof(selectionName), "_XSETTINGS_S%d", screen);
+
+    Atom selectionAtom = XInternAtom(display, selectionName, True);
+    if (selectionAtom == None)
+        return 0.0f;
+
+    Window owner = XGetSelectionOwner(display, selectionAtom);
+    if (owner == None)
+        return 0.0f;
+
+    Atom settingsAtom = XInternAtom(display, "_XSETTINGS_SETTINGS", True);
+    if (settingsAtom == None)
+        return 0.0f;
+
+    Atom actualType = None;
+    int actualFormat = 0;
+    unsigned long itemCount = 0;
+    unsigned long bytesAfter = 0;
+    unsigned char* data = nullptr;
+    int status = XGetWindowProperty(display, owner, settingsAtom, 0, 256 * 1024, False, settingsAtom,
+        &actualType, &actualFormat, &itemCount, &bytesAfter, &data);
+    if (status != Success || data == nullptr || actualFormat != 8 || itemCount < 12)
+    {
+        if (data != nullptr)
+            XFree(data);
+        return 0.0f;
+    }
+
+    float bestScale = 0.0f;
+    const unsigned char* cursor = data;
+    const unsigned char* end = data + itemCount;
+    bool littleEndian = cursor[0] == LSBFirst;
+    uint32_t settingCount = ReadXSettings32(cursor + 8, littleEndian);
+    cursor += 12;
+
+    for (uint32_t i = 0; i < settingCount && cursor + 8 <= end; ++i)
+    {
+        uint8_t type = cursor[0];
+        uint16_t nameLength = ReadXSettings16(cursor + 2, littleEndian);
+        cursor += 4;
+        if (cursor + nameLength > end)
+            break;
+
+        const char* name = reinterpret_cast<const char*>(cursor);
+        bool isScalingFactor = nameLength == std::strlen(scalingFactorName)
+            && std::memcmp(name, scalingFactorName, nameLength) == 0;
+        bool isXftDpi = nameLength == std::strlen(xftDpiName)
+            && std::memcmp(name, xftDpiName, nameLength) == 0;
+
+        cursor += nameLength;
+        cursor += (4 - (nameLength & 3)) & 3;
+        if (cursor + 4 > end)
+            break;
+        cursor += 4;
+
+        if (type == 0)
+        {
+            if (cursor + 4 > end)
+                break;
+
+            int32_t value = static_cast<int32_t>(ReadXSettings32(cursor, littleEndian));
+            cursor += 4;
+
+            if (value > 0)
+            {
+                if (isScalingFactor)
+                {
+                    bestScale = std::max(bestScale, static_cast<float>(value));
+                }
+                else if (isXftDpi)
+                {
+                    float dpi = value >= 1000 ? static_cast<float>(value) / 1024.0f : static_cast<float>(value);
+                    bestScale = std::max(bestScale, dpi / 96.0f);
+                }
+            }
+        }
+        else if (type == 1)
+        {
+            if (cursor + 4 > end)
+                break;
+
+            uint32_t valueLength = ReadXSettings32(cursor, littleEndian);
+            cursor += 4;
+            if (cursor + valueLength > end)
+                break;
+            cursor += valueLength;
+            cursor += (4 - (valueLength & 3)) & 3;
+        }
+        else if (type == 2)
+        {
+            if (cursor + 8 > end)
+                break;
+            cursor += 8;
+        }
+        else
+        {
+            break;
+        }
+    }
+
+    XFree(data);
+    return bestScale;
+}
+
+static float ParseEnvScale(const char* name)
+{
+    const char* value = std::getenv(name);
+    if (value == nullptr || *value == '\0')
+        return 0.0f;
+
+    char* valueEnd = nullptr;
+    float scale = std::strtof(value, &valueEnd);
+    if (valueEnd == value || !(scale > 0.0f))
+        return 0.0f;
+
+    return scale;
+}
+
+static float DetectDpiScale(Display* display)
+{
+    float bestScale = 1.0f;
+    if (display != nullptr)
+    {
+        float xftDpi = ParseXftDpiResource(XResourceManagerString(display));
+        if (xftDpi > 0.0f)
+            bestScale = std::max(bestScale, xftDpi / 96.0f);
+        bestScale = std::max(bestScale, ReadXSettingsScale(display));
+    }
+
+    bestScale = std::max(bestScale, ParseEnvScale("GDK_SCALE"));
+    bestScale = std::max(bestScale, ParseEnvScale("QT_SCALE_FACTOR"));
+    return std::clamp(bestScale, 1.0f, 4.0f);
+}
+
+float X11Hook_t::GetDpiScale() const
+{
+    return _DpiScale;
+}
+
+float GetOverlayDpiScale()
+{
+    return X11Hook_t::Inst()->GetDpiScale();
+}
 
 X11Hook_t* X11Hook_t::_inst = nullptr;
 
@@ -251,6 +469,8 @@ void X11Hook_t::ResetRenderState(OverlayHookState state)
 
     _Display = nullptr;
     _GameWnd = 0;
+    _DpiScale = 1.0f;
+    _DpiCheckCountdown = 0;
 
     HideAppInputs(false);
     HideOverlayInputs(true);
@@ -292,6 +512,8 @@ bool X11Hook_t::PrepareForOverlay(Window wnd)
     if (!_Initialized)
     {
         _GameWnd = wnd;
+        _DpiScale = DetectDpiScale(_Display);
+        _DpiCheckCountdown = 60;
 
         unsigned int width, height;
         Window unused_window;
@@ -307,6 +529,16 @@ bool X11Hook_t::PrepareForOverlay(Window wnd)
         ImGui_ImplX11_Init(_Display, (void*)wnd, (void*)&X11Hook_t::MyOverlayXQueryPointer);
 
         _Initialized = true;
+    }
+
+    if (_DpiCheckCountdown == 0)
+    {
+        _DpiScale = DetectDpiScale(_Display);
+        _DpiCheckCountdown = 60;
+    }
+    else
+    {
+        --_DpiCheckCountdown;
     }
 
     if (!_OverlayInputsHidden)
@@ -424,6 +656,9 @@ int X11Hook_t::_CheckForOverlay(Display *d, int num_events)
 
 bool X11Hook_t::_ProcessEvent(Display* d, XEvent& event, XEvent* nextEvent)
 {
+    if (event.type == ConfigureNotify && event.xconfigure.window == _GameWnd)
+        _DpiCheckCountdown = 0;
+
     char szKey[32];
 
     bool hide_app_inputs = _ApplicationInputsHidden;
@@ -718,6 +953,8 @@ X11Hook_t::X11Hook_t() :
     _VirtualCursorY(0.0),
     _WindowWidth(0),
     _WindowHeight(0),
+    _DpiScale(1.0f),
+    _DpiCheckCountdown(0),
     _XEventsQueued(nullptr),
     _XPending(nullptr),
     _XCheckIfEvent(nullptr),

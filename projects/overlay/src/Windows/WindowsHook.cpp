@@ -29,11 +29,66 @@
 
 #include "WindowsGamingInputVTables.h"
 
+#include "../DpiScale.h"
+
 extern LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 namespace InGameOverlay {
 
 constexpr decltype(WindowsHook_t::DLL_NAME) WindowsHook_t::DLL_NAME;
+
+static float DetectDpiScale(HWND hwnd)
+{
+    using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
+    using SetThreadDpiAwarenessContextFn = HANDLE(WINAPI*)(HANDLE);
+
+    HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    auto getDpiForWindow = user32 != nullptr
+        ? reinterpret_cast<GetDpiForWindowFn>(reinterpret_cast<void*>(GetProcAddress(user32, "GetDpiForWindow")))
+        : nullptr;
+    auto setThreadDpiAwarenessContext = user32 != nullptr
+        ? reinterpret_cast<SetThreadDpiAwarenessContextFn>(reinterpret_cast<void*>(GetProcAddress(user32, "SetThreadDpiAwarenessContext")))
+        : nullptr;
+
+    HANDLE oldContext = nullptr;
+    if (setThreadDpiAwarenessContext != nullptr)
+        oldContext = setThreadDpiAwarenessContext(reinterpret_cast<HANDLE>(static_cast<intptr_t>(-4)));
+
+    UINT dpi = 0;
+    if (hwnd != nullptr)
+    {
+        if (getDpiForWindow != nullptr)
+            dpi = getDpiForWindow(hwnd);
+
+        if (dpi == 0)
+        {
+            HDC hdc = GetDC(hwnd);
+            if (hdc != nullptr)
+            {
+                dpi = static_cast<UINT>(GetDeviceCaps(hdc, LOGPIXELSX));
+                ReleaseDC(hwnd, hdc);
+            }
+        }
+    }
+
+    if (oldContext != nullptr)
+        setThreadDpiAwarenessContext(oldContext);
+
+    if (dpi == 0)
+        return 1.0f;
+
+    return static_cast<float>(dpi) / 96.0f;
+}
+
+float WindowsHook_t::GetDpiScale() const
+{
+    return _DpiScale;
+}
+
+float GetOverlayDpiScale()
+{
+    return WindowsHook_t::Inst()->GetDpiScale();
+}
 
 WindowsHook_t* WindowsHook_t::_inst = nullptr;
 
@@ -234,6 +289,8 @@ void WindowsHook_t::ResetRenderState(OverlayHookState state)
         return;
 
     _Initialized = false;
+    _DpiMonitor = nullptr;
+    _DpiCheckCountdown = 0;
 
     HideAppInputs(false);
     HideOverlayInputs(true);
@@ -273,9 +330,25 @@ bool WindowsHook_t::PrepareForOverlay(HWND hWnd)
         if (hWnd == nullptr)
             return false;
 
+        _DpiMonitor = MonitorFromWindow(_GameHwnd, MONITOR_DEFAULTTONEAREST);
+        _DpiScale = DetectDpiScale(_GameHwnd);
+        _DpiCheckCountdown = 60;
+
         ImGui_ImplWin32_Init(_GameHwnd, &WindowsHook_t::_ImGuiGetKeyState);
 
         _Initialized = true;
+    }
+
+    HMONITOR monitor = MonitorFromWindow(_GameHwnd, MONITOR_DEFAULTTONEAREST);
+    if (monitor != _DpiMonitor || _DpiCheckCountdown == 0)
+    {
+        _DpiMonitor = monitor;
+        _DpiScale = DetectDpiScale(_GameHwnd);
+        _DpiCheckCountdown = 60;
+    }
+    else
+    {
+        --_DpiCheckCountdown;
     }
 
     if (_Initialized)
@@ -392,6 +465,15 @@ void WindowsHook_t::_RawEvent(RAWINPUT& raw)
 
 bool WindowsHook_t::_HandleEvent(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
+    if (uMsg == WM_DPICHANGED && hWnd == _GameHwnd)
+    {
+        UINT dpi = HIWORD(wParam);
+        if (dpi != 0)
+            _DpiScale = static_cast<float>(dpi) / 96.0f;
+        _DpiMonitor = MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST);
+        _DpiCheckCountdown = 60;
+    }
+
     bool hide_app_inputs = _ApplicationInputsHidden;
     bool hide_overlay_inputs = _OverlayInputsHidden;
     
@@ -836,6 +918,9 @@ WindowsHook_t::WindowsHook_t() :
     _OverlayInputsHidden(true),
     _RenderWidth(0),
     _RenderHeight(0),
+    _DpiScale(1.0f),
+    _DpiMonitor(nullptr),
+    _DpiCheckCountdown(0),
     _KeyCombinationPushed(false),
     _WindowEvents(512),
     _TranslateMessage(nullptr),

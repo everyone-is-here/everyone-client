@@ -18,12 +18,18 @@
  */
 
 #include "NSViewHook.h"
+#include "../DpiScale.h"
 
 #include <imgui.h>
 #include <backends/imgui_impl_osx.h>
 #include <System/Library.h>
 
 namespace InGameOverlay {
+
+float GetOverlayDpiScale()
+{
+    return 1.0f;
+}
 
 static bool GetKeyState( unsigned short inKeyCode )
 {

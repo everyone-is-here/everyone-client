@@ -109,6 +109,7 @@ const COLORS: &[(u32, [f32; 4])] = &[
 pub(crate) const WINDOW_MARGIN: f32 = 16.0;
 pub(crate) const MIN_UI_SCALE: f32 = 0.5;
 pub(crate) const MAX_UI_SCALE: f32 = 3.0;
+const MAX_DPI_SCALE: f32 = 8.0;
 pub(crate) const FONT_DATA: &[u8] =
     include_bytes!("../../../overlay/deps/ImGui/misc/fonts/Roboto-Medium.ttf");
 pub(crate) const SUCCESS: Color = 0xFF78_DC78;
@@ -140,12 +141,20 @@ pub(crate) fn sanitize_ui_scale(scale: f32) -> f32 {
     }
 }
 
+fn sanitize_dpi_scale(scale: f32) -> f32 {
+    if scale.is_finite() && scale > 0.0 {
+        scale.min(MAX_DPI_SCALE)
+    } else {
+        1.0
+    }
+}
+
 pub(crate) fn window_margin() -> f32 {
     WINDOW_MARGIN * imgui::ui_scale()
 }
 
-pub(crate) fn apply(ui_scale: f32, background_opacity: f32) {
-    let scale = sanitize_ui_scale(ui_scale);
+pub(crate) fn apply(ui_scale: f32, dpi_scale: f32, background_opacity: f32) {
+    let scale = sanitize_ui_scale(ui_scale) * sanitize_dpi_scale(dpi_scale);
     let background_opacity = global_settings::sanitize_background_opacity(background_opacity);
     let style = unsafe { &mut *raw::igGetStyle() };
 

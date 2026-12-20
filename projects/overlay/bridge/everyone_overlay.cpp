@@ -9,6 +9,7 @@
 #include "debug_log.h"
 #include "everyone_overlay.h"
 #include "overlay_paths.h"
+#include "../src/DpiScale.h"
 
 namespace {
 std::mutex g_mutex;
@@ -117,4 +118,9 @@ extern "C" int everyone_overlay_native_start(const char *native_dir,
 extern "C" void everyone_overlay_native_set_input_capture(int open) {
   std::lock_guard<std::mutex> lock(g_mutex);
   ApplyInputCaptureLocked(open != 0);
+}
+
+extern "C" float everyone_overlay_native_dpi_scale(void) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return InGameOverlay::GetOverlayDpiScale();
 }
